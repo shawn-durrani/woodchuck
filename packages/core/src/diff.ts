@@ -89,7 +89,7 @@ export function diffDesigns(before: Design, after: Design, opts: { names?: boole
 function partChange(a: Panel, b: Panel): string[] {
   const fields = changedFields(a, b).filter((f) => f !== "cuts");
   const out = fields.length ? [`Changed part ${b.id}: ${fields.join(", ")}`] : [];
-  const kind = (c: { kind: string }) => (c.kind === "edge" ? "edge cut" : "cutout");
+  const kind = (c: { kind: string }) => (c.kind === "edge" ? "edge cut" : c.kind);
   section(out, "cut", a.cuts ?? [], b.cuts ?? [], "id", (c) => `${c.id} (${kind(c)}) on ${b.id}`, (x, y) => `Changed cut ${y.id} on ${b.id}: ${changedFields(x, y).join(", ")}`);
   if (!out.length) out.push(`Changed the order of the cuts on ${b.id}`);
   return out;

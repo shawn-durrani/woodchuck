@@ -111,7 +111,7 @@ const cutSpan = (axis: string): Schema => ({
   additionalProperties: false,
 });
 
-/** Which panel and which of its cuts, for the three cut tools. */
+/** Which panel and which of its cuts, for the four cut tools. */
 const cutIds: Record<string, Schema> = {
   id: { type: "string", description: "The panel to cut. Name the original part: an array's copies repeat its cuts" },
   cut: { type: "string", description: "Lowercase id for the cut, such as slope or cable_hole. Unique on its panel; the same id again replaces that cut" },
@@ -135,6 +135,13 @@ const CUTOUT_HELP =
   `Example, a 35 mm cable hole in a back whose thickness runs along z: {"id": "back", "cut": "cable", "shape": "circle", "centre": {"x": {"at": "300"}, "y": {"face": "back.top", "offset": "-80"}}, "diameter": "35"}. ` +
   `Example, a toe kick in a side whose thickness runs along x: {"id": "side_l", "cut": "kick", "shape": "rect", "y": {"start": {"face": "side_l.bottom"}, "size": "kick_height"}, "z": {"end": {"face": "side_l.front"}, "size": "kick_depth"}}. ` +
   `The box stays the blank you cut from, and joints need uncut wood where their parts meet. A cut on an array's original repeats on every copy.`;
+
+const BEVEL_HELP =
+  `Bevel an edge of a panel: cut the corner off between the edge and one broad face, the whole length of the edge, such as a finger pull behind a drawer front's top edge. ` +
+  `edge is the edge it runs along. side is the broad face it comes off. across is how far it goes into the thickness at the edge, and down is how far it reaches over that face from the edge. Equal sizes make 45°. ` +
+  `Example, a front whose thickness runs along z, with a 12 × 12 bevel behind its top edge: {"id": "front", "cut": "pull", "edge": "top", "side": "back", "across": "12", "down": "12"}. An 18 mm front keeps 6 mm square at the front. ` +
+  `The blank, the outline and every face stay put, so gap_x, gap_y and gap_z measure as if the bevel weren't cut. ` +
+  `It can't follow a sloped edge or run on an edge in a housing.`;
 
 function obj(properties: Record<string, Schema>, required: string[]): Anthropic.Beta.BetaTool.InputSchema {
   return { type: "object", properties, required, additionalProperties: false } as Anthropic.Beta.BetaTool.InputSchema;
@@ -264,7 +271,7 @@ export const TOOLS: Tool[] = [
     name: "add_panel",
     description:
       "Add a part as the box of its blank: a panel, board, shelf, side, drawer part and so on. Position it against other parts' faces where you can, so it follows them when they change. " +
-      "To shape it, such as a sloped edge, a hole or a notch, add cuts with set_edge_cut and set_cutout once it's there.",
+      "To shape it, such as a sloped edge, a hole, a notch or a bevel, add cuts with set_edge_cut and set_cutout, or set_edge_bevel, once it's there.",
     input_schema: obj(panelProps, ["id", "name", "material", "thickness_axis", "grain_axis", "x", "y", "z"]),
   },
   {
@@ -314,6 +321,21 @@ export const TOOLS: Tool[] = [
         note: { type: "string", description: "What it's for, in a few words" },
       },
       ["id", "cut", "shape"],
+    ),
+  },
+  {
+    name: "set_edge_bevel",
+    description: BEVEL_HELP,
+    input_schema: obj(
+      {
+        ...cutIds,
+        edge: { type: "string", enum: [...FACES], description: "The edge the bevel runs along. One of the panel's four edges, never a broad face" },
+        side: { type: "string", enum: [...FACES], description: "The broad face it takes wood from, on the panel's thickness axis. The square edge left is on the other one" },
+        across: expr("How far it goes into the thickness at the edge, in mm. At least 1 mm of square edge has to stay"),
+        down: expr("How far it reaches over the broad face from the edge, in mm"),
+        note: { type: "string", description: "What it's for, in a few words" },
+      },
+      ["id", "cut", "edge", "side", "across", "down"],
     ),
   },
   {
@@ -686,6 +708,7 @@ export const EDIT_TOOLS = new Set([
   "delete_part",
   "set_edge_cut",
   "set_cutout",
+  "set_edge_bevel",
   "delete_cut",
   "add_joint",
   "delete_joint",

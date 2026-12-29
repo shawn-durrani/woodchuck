@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { applyOps, derive, emptyDesign, FACES, signedArea, type DerivedPart, type Face } from "@woodchuck/core";
+import { applyOps, derive, emptyDesign, FACES, signedArea, type DerivedPart, type Face, type Op } from "@woodchuck/core";
 import { cutAwayPath } from "../src/cutAway.js";
 import { FACE_ATTRIBUTE, faceOfHit, faceSheetGeometry, shapeGeometry } from "../src/shapeMesh.js";
 import { makeWoodMaterial } from "../src/wood.js";
@@ -228,5 +228,53 @@ describe("a shaped part on the cutting layout", () => {
     expect(cutAwayPath(shape, { ...blank, rotated: true }, 0, 0, 150, 380)).toBe("M0.00,0.00h150.00v380.00h-150.00ZM0.00,0.00L150.00,0.00L80.00,380.00L0.00,380.00Z");
     // A length is drawn thicker than life, and the outline stretches with it.
     expect(cutAwayPath(shape, { ...blank, rotated: false }, 0, 0, 380, 30)).toContain("L380.00,16.00");
+  });
+});
+
+describe("a bevelled front's mesh", () => {
+  const at = (...more: Op[]) =>
+    derive(
+      applyOps(emptyDesign("Bevel"), [
+        { op: "define_material", id: "ply18", name: "18 mm birch ply", kind: "sheet", thickness_mm: 18, grained: true },
+        { op: "add_panel", id: "front", name: "Drawer front", material: "ply18", thickness_axis: "z", grain_axis: "x", x: { start: { at: "0" }, size: "600" }, y: { start: { at: "0" }, size: "200" }, z: { start: { at: "0" } } },
+        { op: "set_edge_bevel", id: "front", cut: "pull", edge: "top", side: "back", across: "12", down: "12" },
+        ...more,
+      ]),
+    ).byId.get("front")!;
+
+  it("is closed and faces outwards, less the corner the bevel took", () => {
+    const g = shapeGeometry(at())!;
+    expect(windsWithNormals(g)).toBe(true);
+    expect(signedVolume(g)).toBeCloseTo(600 * 200 * 18 - (12 * 12 * 600) / 2, 1);
+    g.computeBoundingBox();
+    expect(g.boundingBox!.max.toArray()).toEqual([300, 100, 9]);
+    // The top is its square edge and its slope. Each end has five corners.
+    expect(faceCounts(g)).toEqual({ left: 3, right: 3, back: 2, top: 4, front: 2, bottom: 2 });
+  });
+
+  it("takes a click on the slope as the top edge, leaning the way it's cut", () => {
+    const p = at();
+    const g = shapeGeometry(p)!;
+    const [h] = hit(meshOf(p, g), [300, 194, -100], [0, 0, 1]);
+    expect(h!.point.z).toBeCloseTo(6, 4);
+    expect(faceOfHit(g, h!)).toBe("top");
+    const n = vertex(g, "normal", h!.face!.a);
+    expect(n[1]).toBeCloseTo(Math.SQRT1_2, 6);
+    expect(n[2]).toBeCloseTo(-Math.SQRT1_2, 6);
+  });
+
+  it("stays closed with a mitred corner, a bevel off the front, a hole and a notch", () => {
+    const p = at(
+      { op: "set_edge_bevel", id: "front", cut: "end", edge: "left", side: "back", across: "12", down: "12" },
+      { op: "set_edge_bevel", id: "front", cut: "low", edge: "bottom", side: "front", across: "5", down: "9" },
+      { op: "set_cutout", id: "front", cut: "hole", shape: "circle", centre: { x: { at: "150" }, y: { at: "100" } }, diameter: "40" },
+      { op: "set_cutout", id: "front", cut: "grip", shape: "rect", x: { start: { at: "250" }, size: "100" }, y: { start: { at: "150" }, end: { at: "210" } } },
+    );
+    const g = shapeGeometry(p)!;
+    expect(windsWithNormals(g)).toBe(true);
+    const hole = Math.abs(signedArea(p.profile!.holes[0]!.points_mm));
+    // The notch leaves 500 of the top edge's bevel. Two equal bevels share a pyramid at their corner, counted once.
+    const taken = (72 * 500 + 72 * 200 - (12 * 12 * 12) / 3) + (5 * 9 * 600) / 2;
+    expect(signedVolume(g)).toBeCloseTo((600 * 200 - hole - 100 * 50) * 18 - taken, 0);
   });
 });

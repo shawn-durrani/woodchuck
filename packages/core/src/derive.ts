@@ -12,6 +12,7 @@ import { evaluate, evaluateNumber, ExprError, fmt, refsOf, type GapResolver, typ
 import { canStop, DOMINO_WALL_MM, dominoGuestDepth, dominoSize, housingWord, JOINT_LIBRARY, slotShape, type JointCheck, type JointContext, type JointParam, type SlotWall } from "./joints.js";
 import { contactWood, cutsInBox, fastenerStretches, slotWallsOnShape, spreadOver, type CutInBox } from "./jointShape.js";
 import { placeBox } from "./library.js";
+import { bevelJointIssues, unhoused } from "./bevel.js";
 import { partPrism, profileFor, solveFace, type CutValues, type PartProfile, type SolvedFace } from "./profile.js";
 import { prismGap, prismsOverlap, type Loop } from "./shape.js";
 import {
@@ -1334,7 +1335,8 @@ export function derive(design: Design): DeriveResult {
   const shapeOf = (host: DerivedPart, guest: DerivedPart): JointShape | null => {
     const whole = (p: DerivedPart) => {
       const f = faceFor(p);
-      return f && !f.severed ? f : null;
+      // A bevel takes nothing a joint is placed by, so a part with only bevels joins as its blank.
+      return f && !f.severed && f.regions.length ? f : null;
     };
     const h = whole(host);
     const g = whole(guest);
@@ -1588,9 +1590,11 @@ export function derive(design: Design): DeriveResult {
 
   // Each profile carries its own part's housings, over the stretches of each end no cut touched.
   for (const p of parts) {
-    const face = faceFor(p);
+    const solved = faceFor(p);
+    const face = solved && unhoused(solved, p, issues);
     if (face) p.profile = profileFor(face, p.extensions);
   }
+  bevelJointIssues(joints, byId, issues);
 
   const hardware: DerivedHardware[] = [];
   for (const h of design.hardware as Hardware[]) {

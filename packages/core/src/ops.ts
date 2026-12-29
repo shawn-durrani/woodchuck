@@ -25,6 +25,7 @@ import {
   type Bound,
   type Cutout,
   type Design,
+  type EdgeBevel,
   type EdgeCut,
   type Face,
   type Hardware,
@@ -68,6 +69,8 @@ export type Op =
   | ({ op: "set_edge_cut"; id: string; cut: string } & Omit<EdgeCut, "id" | "kind">)
   /** Adds or replaces a rectangle or circle cut right through a panel. */
   | ({ op: "set_cutout"; id: string; cut: string } & Omit<Cutout, "id" | "kind">)
+  /** Adds or replaces a bevel along an edge of a panel, off one of its broad faces. */
+  | ({ op: "set_edge_bevel"; id: string; cut: string } & Omit<EdgeBevel, "id" | "kind">)
   | { op: "delete_cut"; id: string; cut: string }
   | ({ op: "add_joint" } & Joint)
   | { op: "delete_joint"; id: string }
@@ -320,6 +323,14 @@ const CUT_FIELDS = {
   edge: ["id", "kind", "edge", "start", "end", "start_along", "end_along", "note"],
   rect: ["id", "kind", "shape", "x", "y", "z", "radius", "note"],
   circle: ["id", "kind", "shape", "centre", "diameter", "note"],
+  bevel: ["id", "kind", "edge", "side", "across", "down", "note"],
+};
+
+/** Each kind of cut in words, and the operation that sets it. */
+const CUT_KINDS: Record<PanelCut["kind"], [name: string, op: string]> = {
+  edge: ["an edge cut", "set_edge_cut"],
+  cutout: ["a cutout", "set_cutout"],
+  bevel: ["a bevel", "set_edge_bevel"],
 };
 
 const given = (v: unknown) => v !== undefined && v !== null && !(typeof v === "string" && v.trim() === "");
@@ -392,7 +403,33 @@ function checkCut(d: Design, p: Pick<Panel, "id" | "thickness_axis">, raw: unkno
     if (given(c.note)) cut.note = String(c.note);
     return cut;
   }
-  if (c.kind !== "cutout") throw new OpError(`${what} kind must be "edge" or "cutout"`);
+  if (c.kind === "bevel") {
+    only(CUT_FIELDS.bevel, "a bevel");
+    const edges = faceAxes.flatMap((a) => AXIS_FACES[a]);
+    const broad = AXIS_FACES[p.thickness_axis];
+    const edge = oneOf(c.edge, FACES, `${what} edge`);
+    if (FACE_AXIS[edge] === p.thickness_axis) {
+      throw new OpError(`${what} can't run along the ${edge} face, which is a broad face of ${p.id}. Pick one of its edges: ${edges.join(", ")}`);
+    }
+    const side = oneOf(c.side, FACES, `${what} side`);
+    if (FACE_AXIS[side] !== p.thickness_axis) {
+      throw new OpError(`${what} can't come off the ${side} side, which is an edge of ${p.id}. Its side is a broad face: ${broad.join(" or ")}`);
+    }
+    if (!given(c.across) || !given(c.down)) {
+      throw new OpError(`${what} needs across and down: how far it goes into the thickness, and how far it reaches over the ${side} face from the ${edge} edge, both in mm`);
+    }
+    const cut: EdgeBevel = {
+      id,
+      kind: "bevel",
+      edge,
+      side,
+      across: checkCutExpr(d, p.id, c.across, `${what} across`),
+      down: checkCutExpr(d, p.id, c.down, `${what} down`),
+    };
+    if (given(c.note)) cut.note = String(c.note);
+    return cut;
+  }
+  if (c.kind !== "cutout") throw new OpError(`${what} kind must be "edge", "cutout" or "bevel"`);
   const shape = oneOf(c.shape, ["rect", "circle"] as const, `${what} shape`);
   if (given(c[p.thickness_axis]) || (typeof c.centre === "object" && c.centre !== null && given((c.centre as Record<string, unknown>)[p.thickness_axis]))) {
     throw new OpError(`${what} goes right through ${p.id}, and ${p.thickness_axis} is its thickness axis. Give it only ${faceAxes.join(" and ")}`);
@@ -425,6 +462,7 @@ function checkCut(d: Design, p: Pick<Panel, "id" | "thickness_axis">, raw: unkno
 
 /** The axes a cut is drawn on, which have to be the panel's face axes. */
 function cutStranded(c: PanelCut, thickness: Axis): string | null {
+  if (c.kind === "bevel") return FACE_AXIS[c.side] === thickness ? null : `comes off its ${c.side} face`;
   if (c.kind === "edge") {
     if (FACE_AXIS[c.edge] === thickness) return `takes wood from its ${c.edge} face`;
     if (c.start_along || c.end_along) return "is placed along its old run";
@@ -517,6 +555,7 @@ function panelFor(d: Design, id: unknown): Panel {
 /** Every position and size a cut uses, for finding what it depends on. */
 function cutRefs(c: PanelCut): { bounds: Bound[]; exprs: string[] } {
   if (c.kind === "edge") return { bounds: [c.start, c.end, c.start_along, c.end_along].filter((b): b is Bound => !!b), exprs: [] };
+  if (c.kind === "bevel") return { bounds: [], exprs: [c.across, c.down] };
   const spans = AXES.map((a) => c[a]).filter((s): s is AxisSpec => !!s);
   return {
     bounds: [...spans.flatMap((s) => [s.start, s.end]), ...Object.values(c.centre ?? {})].filter((b): b is Bound => !!b),
@@ -936,14 +975,15 @@ function change(d: Design, op: Op): Design {
       return { ...d, parts: d.parts.map((x) => (x.id === op.id ? p : x)) };
     }
     case "set_edge_cut":
-    case "set_cutout": {
+    case "set_cutout":
+    case "set_edge_bevel": {
       const panel = panelFor(d, op.id);
-      const kind = op.op === "set_edge_cut" ? "edge" : "cutout";
+      const kind = op.op === "set_edge_cut" ? "edge" : op.op === "set_cutout" ? "cutout" : "bevel";
       const { op: _op, id: _id, cut: cutId, ...fields } = op as Record<string, unknown>;
       const cut = checkCut(d, panel, { ...fields, id: cutId, kind });
       const old = panel.cuts?.find((c) => c.id === cut.id);
       if (old && old.kind !== cut.kind) {
-        const [name, tool] = old.kind === "edge" ? ["an edge cut", "set_edge_cut"] : ["a cutout", "set_cutout"];
+        const [name, tool] = CUT_KINDS[old.kind];
         throw new OpError(`${panel.id} already has ${name} called ${cut.id}. Change it with ${tool}, or delete_cut it first`);
       }
       const next = checkPanel(d, { ...panel, cuts: upsert(panel.cuts ?? [], cut, (c) => c.id === cut.id) });

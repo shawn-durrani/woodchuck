@@ -100,7 +100,7 @@ describe("a shaped part's solid", () => {
     const side = solidOf(d.byId.get("side_l")!)!;
     expect(side.t_mm).toEqual([0, 15]);
     expect(side.caps.map((c) => c.face)).toEqual(["left", "right"]);
-    expect(side.caps[1].loops[0]).toEqual([
+    expect(side.caps[1]!.loops[0]).toEqual([
       [15, 0, 0],
       [15, 150, 0],
       [15, 80, 380],

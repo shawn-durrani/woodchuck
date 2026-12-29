@@ -94,7 +94,7 @@ describe("the level a turn gets", () => {
 });
 
 describe("the tools that need judgement", () => {
-  it.each(["list_joints", "show_joint", "add_joint", "set_hardware", "set_edge_cut", "set_cutout", "delete_cut", "propose_library_part", "request_tool", "ask_user", "submit_plan", "preview_change", "web_search", "web_fetch"])(
+  it.each(["list_joints", "show_joint", "add_joint", "set_hardware", "set_edge_cut", "set_cutout", "set_edge_bevel", "delete_cut", "propose_library_part", "request_tool", "ask_user", "submit_plan", "preview_change", "web_search", "web_fetch"])(
     "%s raises the level",
     (name) => {
       expect(needsJudgement(["set_finish", name])).toBe(true);

@@ -68,6 +68,18 @@ The record console's two sides have their grooves at the back. One is
 turned over, and the tests hold both sheets to naming their views and to
 giving the grooves the same place from their face edge, the front.
 
+### Bevels
+
+An invented 600 × 200 × 18 drawer front has a 12 × 12 bevel behind its top
+edge. It's held to 6 mm left square and 45° in its solid, its areas, the
+cut list and its sheet, with the blank unchanged. A bevel that isn't 45° is
+tried on all four edges, off both faces, with the part lying each of three
+ways. Each refusal has its words pinned, and so do the warnings where a
+bevel takes wood from a joint or its screws. The copies in an array keep
+the bevel, and a plain front keeps off its row. The mesh is held to a
+closed solid with the volume the bevels leave, through a mitred corner, a
+hole and a notch.
+
 ### Details and centres on a part's sheet
 
 An invented record rack's rail, 1500 long and 45 wide with three pairs of
@@ -197,8 +209,8 @@ a tall back to a low front. Each tool is held to the shape it leaves, to
 the words of each refusal and to undoing with the turn. A list of edits
 builds a sloped side and a holed back, and a refused cut stops it with the
 edits before it kept. A suggested slope waits for Apply, and an edit's
-result names a part whose shape alone changed. A pin on the slope or on a
-hole's wall names its cut, and another chat reads each part's shape. A
+result names a part whose shape alone changed. A pin on the slope, on a
+hole's wall or on a bevel names its cut, and another chat reads each part's shape. A
 scripted Claude slopes the sides and measures the room under a rail with
 `gap_y`, and the checks find nothing wrong.
 

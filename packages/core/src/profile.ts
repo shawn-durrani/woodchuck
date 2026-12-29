@@ -10,9 +10,14 @@
 // stays convex. Cutouts come off after, as holes inside the outline or as
 // notches where they reach it. An array copy shares its original's profile,
 // the same way it shares the original's joints.
+//
+// A bevel slopes through the thickness, which an outline can't show, so it
+// leaves the outline alone. The profile lists it beside the outline, and
+// bevel.ts works out the solid it leaves.
 
 import { fmt } from "./expr.js";
 import type { Box, DeriveIssue, DerivedPart, Extension, Step } from "./derive.js";
+import { bevelledBody, solveBevels, type SolvedBevel } from "./bevel.js";
 import {
   CURVE_TOLERANCE_MM,
   circleLoop,
@@ -45,13 +50,13 @@ export interface ProfileHole {
 
 export interface ProfileCut {
   id: string;
-  kind: "slope" | "chamfer" | "hole" | "notch";
+  kind: "slope" | "chamfer" | "hole" | "notch" | "bevel";
   /** An edge cut: the wood left across the part at the start and the end of its run, from the blank's opposite edge. */
   start_mm?: number;
   end_mm?: number;
-  /** An edge cut: how far its new edge runs along the part. */
+  /** An edge cut or a bevel: how far it runs along the part. */
   run_mm?: number;
-  /** An edge cut: the new edge's angle to the blank's edge. Reported only, never an input. */
+  /** An edge cut: the new edge's angle to the blank's edge. A bevel: its tilt from square. Reported only, never an input. */
   angle_deg?: number;
   /** The cut in workshop words, for the cut list. */
   text: string;
@@ -85,6 +90,8 @@ export interface PartProfile {
   extensions: ProfileExtension[];
   /** The cuts that took wood, in the design's order. */
   cuts: ProfileCut[];
+  /** Bevels along the blank's edges, which the outline doesn't show. Only a part with one has the list. */
+  bevels?: SolvedBevel[];
 }
 
 /** What a profile needs from derive: a cut's positions and sizes, each with its working. */
@@ -111,7 +118,8 @@ export interface SolvedFace {
   edge_faces: Face[];
   holes: ProfileHole[];
   cuts: ProfileCut[];
-  /** What each cut that took wood took, for placing joints. */
+  bevels: SolvedBevel[];
+  /** What each cut through the thickness took, for placing joints. A bevel isn't one. */
   regions: CutRegion[];
   /** The cuts split it, and the outline is its biggest piece. */
   severed: boolean;
@@ -236,7 +244,7 @@ export function solveFace(panel: Panel, nominal: Box, values: CutValues, issues:
     taken.push(shape);
   }
 
-  if (!made.size && !taken.length) return null;
+  if (!made.size && !taken.length && !cuts.some((c) => c.kind === "bevel")) return null;
 
   // Each cutout's box, widened past where a corner's edges could still read as within ON, so a point is
   // only tested against the cutouts it could be in or on. Every cutout's corners are 90° or more.
@@ -334,7 +342,12 @@ export function solveFace(panel: Panel, nominal: Box, values: CutValues, issues:
     }
   }
 
-  return { u, v, size, outline, edge_faces, holes, cuts: cuts.flatMap((c) => made.get(c.id) ?? []), regions, severed: pieces.length > 1 };
+  // Bevels go last, along what's left of the blank's own edges.
+  const bevelled = solveBevels({ panel, nominal, u, v, size, outline, regions, number: values.number, problem, name: side });
+  for (const c of bevelled.cuts) made.set(c.id, c);
+  if (!made.size) return null;
+
+  return { u, v, size, outline, edge_faces, holes, cuts: cuts.flatMap((c) => made.get(c.id) ?? []), bevels: bevelled.bevels, regions, severed: pieces.length > 1 };
 
   /** The line an edge cut clips along, and how it reads on the cut list. */
   function edgeLine(cut: EdgeCut): [Line, ProfileCut] {
@@ -562,6 +575,9 @@ function startAtCorner(loop: Loop): Loop {
   return [...pts.slice(best), ...pts.slice(0, best)];
 }
 
+/** Whether a part's bevels are all that's cut, so its outline is still the whole blank. */
+export const onlyBevelled = (p: Pick<DerivedPart, "profile">): boolean => !!p.profile && p.profile.cuts.every((c) => c.kind === "bevel");
+
 /** A derived part's profile: its original's face, with this part's own housing extensions over the uncut stretches of each end. */
 export function profileFor(face: SolvedFace, extensions: Extension[]): PartProfile {
   const ext: ProfileExtension[] = [];
@@ -579,7 +595,16 @@ export function profileFor(face: SolvedFace, extensions: Extension[]): PartProfi
     const along = uncut.flatMap(([a, b]): [number, number][] => (Math.min(b, hi) - Math.max(a, lo) > EPS ? [[Math.max(a, lo), Math.min(b, hi)]] : []));
     ext.push({ joint: e.joint, face: faceOf(e.axis, e.side === "end"), depth_mm: e.depth_mm, along_mm: along, notch_mm: e.notch_mm });
   }
-  return { u: face.u, v: face.v, outline_mm: face.outline, edge_faces: face.edge_faces, holes: face.holes, extensions: ext, cuts: face.cuts };
+  return {
+    u: face.u,
+    v: face.v,
+    outline_mm: face.outline,
+    edge_faces: face.edge_faces,
+    holes: face.holes,
+    extensions: ext,
+    cuts: face.cuts,
+    ...(face.bevels.length ? { bevels: face.bevels } : {}),
+  };
 }
 
 /** The tongues a profile's extensions add, as rectangles from nominal.min. */
@@ -647,20 +672,38 @@ export function shapeKey(p: Profiled): string {
       .map(([x, y]) => `${fmt(x)},${fmt(y)}`)
       .join(" ");
   };
-  return [loop(cut.outline), ...cut.holes.map(loop).sort()].join(" | ");
+  const bevels = (pr.bevels ?? []).map((b) => `bevel ${b.edge} ${b.side} ${fmt(r1(b.across_mm))} ${fmt(r1(b.down_mm))}`);
+  return [loop(cut.outline), ...cut.holes.map(loop).sort(), ...bevels.sort()].join(" | ");
 }
 
 /**
  * The area of each face you see on a profiled part, in mm². The broad faces
  * are the outline less its holes. An edge counts its length times the
  * part's thickness, on the face it counts as, and a hole's walls count on
- * the faces they look towards.
+ * the faces they look towards. A bevel counts on its edge's face, since
+ * that's the edge it shapes.
  */
 export function faceAreas(p: Pick<DerivedPart, "profile" | "nominal" | "thickness_axis">): Record<Face, number> {
   const out = Object.fromEntries(FACES.map((f) => [f, 0])) as Record<Face, number>;
   const pr = p.profile;
   if (!pr) return out;
   const t = sizeOn(p, p.thickness_axis);
+  if (pr.bevels) {
+    const loops = [pr.outline_mm, ...pr.holes.map((h) => h.points_mm)];
+    const body = bevelledBody(loops, pr.bevels, pr.u, [sizeOn(p, pr.u), sizeOn(p, pr.v)], t);
+    const flat = (ls: Loop[]) => ls.reduce((s, l) => s + signedArea(l), 0);
+    ([false, true] as const).forEach((max, k) => (out[faceOf(p.thickness_axis, max)] += body.caps[k]!.reduce((s, ls) => s + flat(ls), 0)));
+    // A facet leans, so it's bigger than the patch it covers on the face.
+    for (const f of body.facets) out[f.bevel.edge] += flat(f.loops) / Math.abs(f.normal[2]);
+    loops.forEach((loop, li) =>
+      loop.forEach((a, i) => {
+        const b = loop[(i + 1) % loop.length]!;
+        const face = li ? facing(a, b, pr.u, pr.v) : pr.edge_faces[i]!;
+        out[face] += Math.hypot(b[0] - a[0], b[1] - a[1]) * Math.abs(signedArea(body.wall(a, b)));
+      }),
+    );
+    return out;
+  }
   const area = Math.abs(signedArea(pr.outline_mm)) - pr.holes.reduce((s, h) => s + Math.abs(signedArea(h.points_mm)), 0);
   out[faceOf(p.thickness_axis, false)] += area;
   out[faceOf(p.thickness_axis, true)] += area;
@@ -677,7 +720,10 @@ export function faceAreas(p: Pick<DerivedPart, "profile" | "nominal" | "thicknes
 /**
  * A part's solid in world mm, for the checks: its outline and holes carried
  * through its thickness. As seen, it's the part you look at. As cut, it adds
- * each housing's tongue. A part with no cuts is its box either way.
+ * each housing's tongue. A part with no cuts is its box either way. A bevel
+ * is left out of both, so a gap is measured as if it weren't cut, and an
+ * overlap can only be found too readily. Whoever calls it says so, or asks
+ * bevelledAway about the wood in question.
  */
 export function partPrism(p: Pick<DerivedPart, "profile" | "nominal" | "box" | "thickness_axis" | "grain_axis">, as: "seen" | "cut"): Prism {
   const [u, v] = faceAxes(p.thickness_axis);

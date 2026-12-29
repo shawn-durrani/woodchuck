@@ -102,7 +102,7 @@ const input = ({ op: _op, ...rest }: Block) => rest;
 
 describe("the cut tools", () => {
   it("are edit tools, so apply_edits and preview_change take them", () => {
-    for (const name of ["set_edge_cut", "set_cutout", "delete_cut"]) {
+    for (const name of ["set_edge_cut", "set_cutout", "set_edge_bevel", "delete_cut"]) {
       expect(TOOLS.some((t) => t.name === name)).toBe(true);
       expect(EDIT_TOOLS.has(name)).toBe(true);
     }
@@ -113,6 +113,9 @@ describe("the cut tools", () => {
     expect(tool("set_edge_cut").input_schema.required).toEqual(["id", "cut", "edge", "start", "end"]);
     expect(Object.keys(tool("set_cutout").input_schema.properties!)).toEqual(["id", "cut", "shape", "x", "y", "z", "radius", "centre", "diameter", "note"]);
     expect(tool("set_cutout").input_schema.required).toEqual(["id", "cut", "shape"]);
+    expect(tool("set_edge_bevel").description).toMatch(/^Bevel an edge of a panel/);
+    expect(Object.keys(tool("set_edge_bevel").input_schema.properties!)).toEqual(["id", "cut", "edge", "side", "across", "down", "note"]);
+    expect(tool("set_edge_bevel").input_schema.required).toEqual(["id", "cut", "edge", "side", "across", "down"]);
     expect(tool("delete_cut").input_schema.required).toEqual(["id", "cut"]);
     expect(tool("add_panel").description).not.toContain("rectangular");
     expect(tool("add_panel").description).toContain("set_edge_cut and set_cutout");
@@ -132,6 +135,30 @@ describe("the cut tools", () => {
     expect(texts("side_l")).toEqual(["chamfer: top front corner cut off 30 along the top edge and 30 along the front end, 45°"]);
     expect(texts("back")).toEqual(["hole: 35 mm hole, centre 288 from the left and 70 from the bottom"]);
     expect(texts("side_r")).toEqual(["notch: 30 × 40 notch out of the bottom front corner"]);
+  });
+
+  it("bevel an edge, refuse one that can't be cut, take it off again, and undo with the turn", async () => {
+    // The front is 12 thick, so 8 across leaves 4 square. Its ends sit in the sides' dados, so its top edge is free.
+    store.project.change("you", "Drawer box", asOps(box));
+    const pull = { id: "front", cut: "pull", edge: "top", side: "back", across: "8", down: "8" };
+    const client = scriptedClient([
+      [call("b1", "set_edge_bevel", pull), call("b2", "set_edge_bevel", { ...pull, cut: "wrong", side: "left" }), call("b3", "set_edge_bevel", pull)],
+      [call("k1", "check_design", {}), call("g1", "get_part", { id: "front" }), call("l1", "get_cut_list", {})],
+      [{ type: "text", text: "There's a finger pull behind the front's top edge." }],
+    ]);
+    await turn(client).run({ text: "Put a finger pull behind the drawer front", selection: [] });
+    const text = "bevel along the top edge, 8 mm across the thickness and 8 mm down the back face, 45°, leaving 4 mm square at the front";
+    expect(resultOf(client, 1, "b1").is_error).toBeUndefined();
+    expect(String(resultOf(client, 1, "b1").content)).toContain(text);
+    expect(resultOf(client, 1, "b2").is_error).toBe(true);
+    expect(String(resultOf(client, 1, "b2").content)).toContain("front cut wrong can't come off the left side");
+    // The same call twice leaves one cut.
+    expect(store.project.design.parts.find((p) => p.id === "front")!.cuts).toHaveLength(1);
+    for (const id of ["g1", "l1"]) expect(String(resultOf(client, 2, id).content)).toContain(text);
+    // The bevel runs out through both housed ends, and Claude hears it.
+    expect(String(resultOf(client, 2, "k1").content)).toContain("the bevel takes wood from joint front_l");
+    store.project.undo();
+    expect(store.project.design.parts.find((p) => p.id === "front")!.cuts).toBeUndefined();
   });
 
   it("each make a cut, are refused with the reason, and undo with the turn", async () => {
@@ -331,6 +358,14 @@ describe("a pin on a cut", () => {
     expect(pinnedCut(design, d, pin("side_r", "front", [334, 15, 340]))).toBe("on the edge of the notch from cut kick");
   });
 
+  it("names the bevel whose slope it sits on, and not the square edge beside it", () => {
+    // The front spans z 368 to 380 and stands 80 high, so the slope passes 4 in and 4 down.
+    const bevelled = drawer([{ op: "set_edge_bevel", id: "front", cut: "pull", edge: "top", side: "back", across: "8", down: "8" }]);
+    const b = derive(bevelled);
+    expect(pinnedCut(bevelled, b, pin("front", "top", [170, 76, 372]))).toBe("on the bevel from cut pull");
+    expect(pinnedCut(bevelled, b, pin("front", "top", [170, 80, 378]))).toBe("");
+  });
+
   it("names nothing on wood no cut touched, on a broad face, or on a part with no cuts", () => {
     expect(pinnedCut(design, d, pin("side_l", "bottom", [6, 0, 190]))).toBe("");
     expect(pinnedCut(design, d, pin("side_l", "back", [6, 100, 0]))).toBe("");
@@ -360,6 +395,8 @@ describe("another chat reads the shape", () => {
     expect(lines).toContain("- side_r (Drawer side, right): 380 × 150 × 12, ply12, 1 notch");
     expect(lines).toContain("- back (Drawer back): 316 × 150 × 12, ply12, 2 holes");
     expect(lines).toContain("- front (Drawer front): 316 × 80 × 12, ply12");
+    const bevelled = drawer([{ op: "set_edge_bevel", id: "front", cut: "pull", edge: "top", side: "back", across: "8", down: "8" }]);
+    expect(designText({ ...s, design: bevelled }).split("\n")).toContain("- front (Drawer front): 316 × 80 × 12, ply12, 1 bevel");
   });
 });
 

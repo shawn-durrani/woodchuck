@@ -128,7 +128,27 @@ export interface Cutout {
   note?: string;
 }
 
-export type PanelCut = EdgeCut | Cutout;
+/**
+ * A bevel along an edge of the blank, such as the slope behind a drawer
+ * front's top edge that your fingers pull on. It cuts the corner off
+ * between the `edge` and the broad face on `side`, the whole length of the
+ * edge. The square edge that's left is on the other broad face.
+ */
+export interface EdgeBevel {
+  id: string;
+  kind: "bevel";
+  /** The edge it runs along. Never a broad face, on the thickness axis. */
+  edge: Face;
+  /** The broad face it takes wood from, on the thickness axis. */
+  side: Face;
+  /** How far it goes into the thickness from that face, in mm, at the edge. */
+  across: string;
+  /** How far it reaches over that face from the edge, in mm. */
+  down: string;
+  note?: string;
+}
+
+export type PanelCut = EdgeCut | Cutout | EdgeBevel;
 
 export interface Panel {
   id: string;
@@ -144,7 +164,7 @@ export interface Panel {
   /** Props for presentation. Never on the cut list or plans. */
   decor?: boolean;
   note?: string;
-  /** Edge cuts first, in order, then cutouts. With none, the part is its blank. */
+  /** Edge cuts first, in order, then cutouts, then bevels along what's left. With none, the part is its blank. */
   cuts?: PanelCut[];
 }
 

@@ -71,7 +71,16 @@ export interface RectFields {
   radius: string;
   note: string;
 }
-export type CutFields = EdgeFields | CircleFields | RectFields;
+/** A bevel's two sizes. Its edge and its face stay as they were made. */
+export interface BevelFields {
+  kind: "bevel";
+  edge: Face;
+  side: Face;
+  across: string;
+  down: string;
+  note: string;
+}
+export type CutFields = EdgeFields | CircleFields | RectFields | BevelFields;
 
 const blank: SpanFields = { start: "", end: "", size: "" };
 
@@ -208,6 +217,7 @@ export function fieldsOf(cut: PanelCut, panel: Pick<Panel, "thickness_axis">): C
   if (cut.kind === "edge") {
     return { kind: "edge", edge: cut.edge, start: boundText(cut.start), end: boundText(cut.end), start_along: boundText(cut.start_along), end_along: boundText(cut.end_along), note };
   }
+  if (cut.kind === "bevel") return { kind: "bevel", edge: cut.edge, side: cut.side, across: cut.across, down: cut.down, note };
   const axes = faceAxesOf(panel);
   if (cut.shape === "circle") {
     return { kind: "circle", centre: Object.fromEntries(axes.map((a) => [a, boundText(cut.centre?.[a])])), diameter: cut.diameter ?? "", note };
@@ -225,6 +235,7 @@ export function fieldValue(f: CutFields, key: string): string {
   const [head, tail] = key.split(".") as [string, string | undefined];
   if (key === "note") return f.note;
   if (f.kind === "edge") return key in f ? String(f[key as keyof EdgeFields]) : "";
+  if (f.kind === "bevel") return key === "across" || key === "down" ? f[key] : "";
   if (f.kind === "circle") return head === "centre" && tail ? (f.centre[tail as Axis] ?? "") : key === "diameter" ? f.diameter : "";
   if (key === "radius") return f.radius;
   return tail ? (f.spans[head as Axis]?.[tail as keyof SpanFields] ?? "") : "";
@@ -235,6 +246,7 @@ export function withField(f: CutFields, key: string, text: string): CutFields {
   const [head, tail] = key.split(".") as [string, string | undefined];
   if (key === "note") return { ...f, note: text };
   if (f.kind === "edge") return key === "edge" ? f : { ...f, [key]: text };
+  if (f.kind === "bevel") return key === "across" || key === "down" ? { ...f, [key]: text } : f;
   if (f.kind === "circle") {
     if (head === "centre" && tail) return { ...f, centre: { ...f.centre, [tail]: text } };
     return key === "diameter" ? { ...f, diameter: text } : f;
@@ -249,7 +261,7 @@ export function withField(f: CutFields, key: string, text: string): CutFields {
 export const sameFields = (a: CutFields, b: CutFields) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * The operation the fields make: set_edge_cut or set_cutout, with each box
+ * The operation the fields make: set_edge_cut, set_cutout or set_edge_bevel, with each box
  * read the way a part's own sizes are. An empty box is left out, and the
  * design says what's missing.
  */
@@ -266,6 +278,12 @@ export function opOf(panelId: string, cutId: string, f: CutFields): Op {
     bound("end", f.end);
     bound("start_along", f.start_along);
     bound("end_along", f.end_along);
+  } else if (f.kind === "bevel") {
+    op.op = "set_edge_bevel";
+    op.edge = f.edge;
+    op.side = f.side;
+    if (f.across.trim()) op.across = f.across.trim();
+    if (f.down.trim()) op.down = f.down.trim();
   } else if (f.kind === "circle") {
     op.op = "set_cutout";
     op.shape = "circle";
@@ -338,6 +356,18 @@ export function fieldGroups(panel: Pick<Panel, "id" | "thickness_axis">, f: CutF
       note,
     ];
   }
+  if (f.kind === "bevel") {
+    return [
+      {
+        title: `Bevel along the ${f.edge} edge, off the ${f.side} face`,
+        fields: [
+          { key: "across", label: "across the thickness", placeholder: "12" },
+          { key: "down", label: `over the ${f.side} face`, placeholder: "12" },
+        ],
+      },
+      note,
+    ];
+  }
   const axes = faceAxesOf(panel);
   if (f.kind === "circle") {
     return [
@@ -372,6 +402,7 @@ function holeSize(part: Pick<DerivedPart, "profile"> | undefined, cutId: string)
 export function cutTitle(cut: PanelCut, part: Pick<DerivedPart, "profile"> | undefined): string {
   const solved = solvedCut(part, cut.id);
   if (cut.kind === "edge") return solved?.kind === "chamfer" ? "Corner cut" : solved ? "Sloped edge" : "Edge cut";
+  if (cut.kind === "bevel") return "Bevelled edge";
   const notch = solved?.kind === "notch";
   if (cut.shape === "circle") return notch ? "Round notch" : "Round hole";
   if (notch) return "Notch";
@@ -383,7 +414,7 @@ export function cutTitle(cut: PanelCut, part: Pick<DerivedPart, "profile"> | und
 }
 
 /** The problem codes that are about a part's shape. */
-const SHAPE_CODES = new Set(["cut_error", "cut_removes_nothing", "cut_severs", "cut_thin", "cut_web", "cut_joint", "joint_on_cut", "rule_reads_cut_face"]);
+const SHAPE_CODES = new Set(["cut_error", "cut_removes_nothing", "cut_severs", "cut_thin", "cut_web", "cut_joint", "joint_on_cut", "rule_reads_cut_face", "bevel_joint", "bevel_meets_cut"]);
 
 /** The cuts a problem names, as "cut slope" or "cuts slot and kick". */
 export function cutsNamed(message: string): string[] {
@@ -433,7 +464,7 @@ export interface DrawnEdge {
   y1: number;
   x2: number;
   y2: number;
-  /** The edge a slope takes wood from. */
+  /** The edge a slope takes wood from, or a bevel runs along. */
   on: boolean;
   label: { x: number; y: number; anchor: "start" | "middle" | "end" };
 }

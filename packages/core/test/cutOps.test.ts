@@ -141,7 +141,7 @@ describe("a panel keeps its cuts", () => {
     expect(part(added, "copy").cuts).toHaveLength(1);
     expect(refused(base(), { op: "update_panel", id: "side", cuts: [cuts[0]!, cuts[0]!] })).toBe("side has two cuts called slope. Give each its own id");
     expect(refused(base(), { op: "update_panel", id: "side", cuts: [{ ...cuts[0]!, kind: "groove" } as never] })).toBe(
-      'side cut slope kind must be "edge" or "cutout"',
+      'side cut slope kind must be "edge", "cutout" or "bevel"',
     );
     expect(part(applyOps(base(), [slope, { op: "update_panel", id: "side", cuts: [] }]), "side").cuts).toBeUndefined();
   });

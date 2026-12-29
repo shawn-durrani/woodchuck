@@ -191,7 +191,7 @@ describe("where each tool shows", () => {
   const notch: Op = { op: "set_cutout", id: "shelf_slat", cut: "finger", shape: "circle", centre: { x: { face: "shelf_slat.left", offset: "30" }, z: { face: "shelf_slat.front" } }, diameter: "25" };
 
   it("opens Edit on the part a cut shapes, and frames its copies too", () => {
-    for (const t of ["set_edge_cut", "set_cutout", "delete_cut"]) expect(PLACES[t]).toBe("part");
+    for (const t of ["set_edge_cut", "set_cutout", "set_edge_bevel", "delete_cut"]) expect(PLACES[t]).toBe("part");
     expect(placeOf(line("set_edge_cut", "set edge cut seat"))).toEqual({ tool: "set_edge_cut", area: "part", id: "seat" });
     expect(describePlace(place("set_edge_cut", "set edge cut seat"), look)).toEqual({
       caption: "Claude cut an edge of Seat in Edit",
@@ -203,6 +203,7 @@ describe("where each tool shows", () => {
     const cutout = describePlace(place("set_cutout", "set cutout shelf_slat"), look);
     expect(cutout).toMatchObject({ caption: "Claude made a cutout in Shelf slat in Edit", pick: ["shelf_slat"] });
     expect(cutout.frame).toEqual(["shelf_slat", "shelf_slat#2", "shelf_slat#3", "shelf_slat#4"]);
+    expect(describePlace(place("set_edge_bevel", "set edge bevel seat"), look).caption).toBe("Claude bevelled an edge of Seat in Edit");
     expect(describePlace(place("delete_cut", "delete cut seat"), look).caption).toBe("Claude removed a cut from Seat in Edit");
     expect(placeOf(line("set_cutout", "set cutout seat: seat cut grip goes right through seat", true))).toBeNull();
   });

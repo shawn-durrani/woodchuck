@@ -152,7 +152,7 @@ Joints, the checks and a design's rules read it. A part with no cuts gets
 no shape worked out, and a test holds every example to the same output
 byte for byte.
 
-Edge cuts go first, then cutouts. An array copy shares its original's
+Edge cuts go first, then cutouts, then [bevels](#a-bevel-slopes-through-the-thickness). An array copy shares its original's
 shape. A housing joint goes into its host only along the stretches of the
 end that no cut has touched. A cut that misses the wood is a warning, and
 one that splits a part in two is an error.
@@ -185,6 +185,48 @@ end, and places and sizes each hole. Its notes give a slope's two ends and a
 hole's centre or corners, along from an end and across from the face edge.
 A part turned over for its machining turns its shape over too. The cutting layout still places
 the blanks, and draws each part's outline inside its own.
+
+## A bevel slopes through the thickness
+
+A bevel cuts the corner off between an edge and a broad face, such as the
+slope behind a drawer front's top edge that your fingers pull on. It names
+the edge it runs along and the face it comes off. Two sizes set it, how far
+it goes across the thickness and how far it reaches over the face. A
+12 × 12 bevel off the back of an 18 mm front leaves 6 mm square at the
+front, at 45°.
+
+It's the one cut that doesn't go square through the part, so the outline
+can't show it. The blank, the outline, the cut size and every face stay as
+they were, and the bevel sits beside the outline as its own data. The 3D
+view, the plan views and the drawings all draw the sloped face it leaves.
+That face counts as the edge's, so a bevelled top takes the top's finish.
+
+A bevel runs the whole length of its edge and always leaves at least 1 mm
+of that edge square. Two on one face mitre where they meet at a corner.
+Woodchuck refuses the ones it can't work out and says why:
+
+- two bevels that meet across the face, or that come from opposite faces
+  and leave under 1 mm between them
+- a bevel on an edge a slope has replaced
+- a bevel on an edge that goes into a housing.
+
+A bevel on an edge with a corner cut off gets a warning, since it runs
+straight along the blank's edge and doesn't turn to follow the cut.
+
+Joints are placed as if the bevel weren't there. One that takes wood from
+where two parts meet, from a joint's own cuts or from round a fastener is a
+warning that names the joint, and one that takes all the wood there is an
+error. The checks know an overlap or a resting place that lies wholly in
+the wood a bevel took. Anything else is checked as if the bevel weren't
+cut, which can only find an overlap too readily. `gap_x`, `gap_y` and
+`gap_z` measure that way too, so a gap beside a bevel reads smaller than it
+is.
+
+A part's sheet shows where the bevel starts on the face and its true slope
+in the end view. Under the views it draws the edge again, full size where
+there's room, with both sizes, the angle and the square edge that's left. A
+bevelled edge gives up being the face edge when the one opposite is whole.
+Bevelled and plain parts keep rows of their own on the cut list.
 
 ## A part's sheet names its sides as they sit in the piece
 
@@ -286,8 +328,8 @@ the ends.
 ## Claude cuts a part with its own tools
 
 Claude slopes, tapers or chamfers an edge with `set_edge_cut`. It cuts a
-hole, a slot or a notch with `set_cutout`, and takes a cut off with
-`delete_cut`. Each one checks its input through the same operations as
+hole, a slot or a notch with `set_cutout`, and a bevel along an edge with
+`set_edge_bevel`. It takes any of them off with `delete_cut`. Each one checks its input through the same operations as
 any other edit, so a list of edits or a suggested change can carry cuts
 too. Claude's instructions say that a face still means the blank, that
 joints sit on uncut wood, and that a slope is a cut. Stepped boxes and
@@ -295,7 +337,7 @@ stand-ins never make one.
 
 An edit's result gives each shaped part's cuts in workshop words, such as
 a slope's two ends and its angle. A pin the woodworker puts on a cut edge
-or a hole's wall names that cut. An arched edge or a pocket cut into a
+or a hole's wall, or on a bevel's slope, names that cut. An arched edge or a pocket cut into a
 face, such as a recessed pull, still needs a tool Claude asks for.
 
 ## The checks see the wood a cut leaves

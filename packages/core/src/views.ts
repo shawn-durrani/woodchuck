@@ -14,7 +14,7 @@
 import { AXIS_INDEX, type Box, type DeriveResult, type DerivedPart, type Vec3 } from "./derive.js";
 import { fmt } from "./expr.js";
 import { finishedFaceColour } from "./finishes.js";
-import { solidOf, type Solid, type SolidWall } from "./outline.js";
+import { solidOf, type Solid, type SolidCap, type SolidWall } from "./outline.js";
 import { sliceIntervals, type Pt } from "./shape.js";
 import type { Design, Face } from "./types.js";
 
@@ -295,7 +295,7 @@ function lightOf(n: Vec3): number {
  * cuts is its box. A shaped part shows the walls round its outline and its
  * holes that face the camera, farthest first, then the broad face towards
  * the camera with its holes open. Nothing on the far side of the broad face
- * can hide it, so it always goes last.
+ * can hide it, so it always goes last, after any bevels on the same side.
  */
 export function partFaces(view: ViewName, p: Pick<DerivedPart, "nominal" | "profile">): ViewFace[] {
   const solid = solidOf(p);
@@ -310,10 +310,15 @@ export function partFaces(view: ViewName, p: Pick<DerivedPart, "nominal" | "prof
     .map((w) => ({ at: depth(w.corners), face: { pts: w.corners.map(flat), light: lightOf(w.normal), face: w.face } }))
     .sort((a, b) => a.at - b.at)
     .map((w) => w.face);
-  const cap = solid.caps.find((c) => facing(c.normal));
-  if (!cap) return walls;
-  const [outline, ...holes] = cap.loops.map((l) => l.map(flat));
-  return [...walls, { pts: outline!, ...(holes.length ? { holes } : {}), light: lightOf(cap.normal), face: cap.face }];
+  const open = (c: SolidCap): ViewFace => {
+    const [outline, ...holes] = c.loops.map((l) => l.map(flat));
+    return { pts: outline!, ...(holes.length ? { holes } : {}), light: lightOf(c.normal), face: c.face };
+  };
+  const caps = solid.caps.filter((c) => facing(c.normal));
+  // A bevel on the far side shows only past the walls, and one on the near side sits in front of them.
+  const near = new Set(caps.map((c) => c.face));
+  const facets = solid.facets.filter((f) => facing(f.normal));
+  return [...facets.filter((f) => !near.has(f.bevel.side)).map(open), ...walls, ...facets.filter((f) => near.has(f.bevel.side)).map(open), ...caps.map(open)];
 }
 
 /**
@@ -324,7 +329,8 @@ export function partFaces(view: ViewName, p: Pick<DerivedPart, "nominal" | "prof
  */
 function behindWood(solid: Solid, v: [number, number, number]): (w: SolidWall) => boolean {
   const d: Pt = [v[AXIS_INDEX[solid.u]], v[AXIS_INDEX[solid.v]]];
-  if (v[AXIS_INDEX[solid.t]] !== 0 || (d[0] !== 0 && d[1] !== 0)) return () => false;
+  // Wood thinned by a bevel hides only some of what's behind it, so there every wall draws and what's in front covers it.
+  if (solid.facets.length || v[AXIS_INDEX[solid.t]] !== 0 || (d[0] !== 0 && d[1] !== 0)) return () => false;
   const k: 0 | 1 = d[0] !== 0 ? 0 : 1;
   const sign = d[k];
   const blocked = (q: Pt) =>
