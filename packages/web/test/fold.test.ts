@@ -179,7 +179,7 @@ describe("a turn's timing line", () => {
     written: 160,
     output: 1_200,
     at,
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     route: "build",
     ms,
     tool_ms: 300,
@@ -196,7 +196,7 @@ describe("a turn's timing line", () => {
     const u = timed("n1", 38_400, [round(12_000, 2), round(20_000, 3, 1), round(6_400, 0)]);
     expect(turnTime(u)).toEqual({
       line: "38 s · 3 rounds",
-      title: "Claude took 38 s over 3 requests, with 5 tool calls. The tools took 0.3 s of it. 1 request was tried again. 1,200 tokens written out by claude-sonnet-5-5 at high effort.",
+      title: "Claude took 38 s over 3 requests, with 5 tool calls. The tools took 0.3 s of it. 1 request was tried again. 1,200 tokens written out by claude-sonnet-5-6 at high effort.",
     });
     expect(turnTime(timed("n2", 4_250))!.line).toBe("4.3 s · 1 round");
     expect(turnTime(timed("n3", 125_000))!.line).toBe("2 min 5 s · 1 round");
@@ -205,7 +205,7 @@ describe("a turn's timing line", () => {
   it("names each change of level in order, and the edits made in batches", () => {
     const u = timed("n1", 9_000, [{ ...round(3_000, 1, undefined, "low"), edits: 12 }, round(3_000, 1, undefined, "high"), round(3_000, 0, undefined, "high")]);
     expect(turnTime(u)!.title).toBe(
-      "Claude took 9 s over 3 requests, with 2 tool calls, making 12 edits in batches. The tools took 0.3 s of it. 1,200 tokens written out by claude-sonnet-5-5 at low, then high effort.",
+      "Claude took 9 s over 3 requests, with 2 tool calls, making 12 edits in batches. The tools took 0.3 s of it. 1,200 tokens written out by claude-sonnet-5-6 at low, then high effort.",
     );
   });
 

@@ -102,7 +102,7 @@ export function stateOf(design: Design, more: Partial<ServerState> = {}): Server
     chat: [],
     waiting: [],
     busy: false,
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     models: [],
     has_key: true,
     has_openai_key: false,

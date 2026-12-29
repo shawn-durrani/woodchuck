@@ -37,7 +37,7 @@ import { searchCountry, type Workshop } from "./workshop.js";
 
 /** Models the chat can use. All take the same request: adaptive thinking, effort, effort messages and fallbacks. */
 export const MODELS = [
-  { id: "claude-sonnet-5-5", label: "Sonnet 5.5", note: "the default, the quickest and the cheapest" },
+  { id: "claude-sonnet-5-6", label: "Sonnet 5.6", note: "the default, the quickest and the cheapest" },
   { id: "claude-opus-5-5", label: "Opus 5.5", note: "slower, at about twice the price" },
   { id: "claude-fable-5-1", label: "Fable 5.1", note: "the strongest, at about five times the price" },
 ] as const;
@@ -47,14 +47,24 @@ export function isModel(id: unknown): id is ModelId {
   return MODELS.some((m) => m.id === id);
 }
 
-export const MODEL: ModelId = isModel(process.env.WOODCHUCK_MODEL) ? process.env.WOODCHUCK_MODEL : "claude-sonnet-5-5";
+/** Models Woodchuck used to offer, each with the one that took its place, so a design that picked an old one carries on. */
+const REPLACED: Record<string, ModelId> = { "claude-sonnet-5-5": "claude-sonnet-5-6" };
+
+/** The model a saved choice means now: itself, or the one that replaced it. Null for one Woodchuck never offered. */
+export function currentModel(id: unknown): ModelId | null {
+  if (isModel(id)) return id;
+  return typeof id === "string" && Object.hasOwn(REPLACED, id) ? REPLACED[id]! : null;
+}
+
+/** The model a new design starts with. */
+export const MODEL: ModelId = currentModel(process.env.WOODCHUCK_MODEL) ?? "claude-sonnet-5-6";
 
 /**
  * The most a request to each model can carry, in tokens: its context window.
  * See https://platform.claude.com/docs/en/build-with-claude/context-windows
  */
 const CONTEXT_TOKENS: Record<ModelId, number> = {
-  "claude-sonnet-5-5": 1_000_000,
+  "claude-sonnet-5-6": 1_000_000,
   "claude-opus-5-5": 1_000_000,
   "claude-fable-5-1": 1_000_000,
 };
@@ -712,7 +722,7 @@ export function nextRequest(project: Project, settings: RequestSettings): NextRe
   const body = {
     // Switching models mid-conversation is fine: other models skip the
     // earlier thinking blocks, and the history stays append-only.
-    model: project.model ?? MODEL,
+    model: currentModel(project.model) ?? MODEL,
     max_tokens: 64000,
     // Tools render first, then the system blocks, so the breakpoint on
     // the workshop block caches all of them. The top-level breakpoint
@@ -942,7 +952,7 @@ export class Turn {
 
     let usage = { input: 0, cached: 0, written: 0, output: 0 };
     // Timing and counts only, for seeing where a turn's time goes.
-    const model = project.model ?? MODEL;
+    const model = currentModel(project.model) ?? MODEL;
     let toolMs = 0;
     // Read once a turn, so a change to the workshop or the cache's lifetime
     // never splits the cache mid-turn.

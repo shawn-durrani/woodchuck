@@ -174,7 +174,7 @@ describe("the warm-up request", () => {
 
   it("puts a placeholder after Claude's reply, with a result for each tool call it's waiting on", () => {
     const body = {
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       max_tokens: 64000,
       messages: [
         { role: "user", content: [{ type: "text", text: "Make a shelf for Sam" }] },
@@ -202,7 +202,7 @@ describe("the warm-up request", () => {
 
   it("sends a chat that ends on the woodworker's side as it is, and skips thinking for the breakpoint", () => {
     const body = {
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       max_tokens: 64000,
       messages: [
         { role: "user", content: [{ type: "text", text: "Make a shelf" }] },
@@ -232,7 +232,7 @@ describe("the real client", () => {
         return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError"))));
       }
       // The answer the prompt caching docs show for a warm-up.
-      const answer = { id: "msg_w", type: "message", role: "assistant", content: [], model: "claude-sonnet-5-5", stop_reason: "max_tokens", stop_sequence: null, usage: { input_tokens: 8, cache_creation_input_tokens: 5120, cache_read_input_tokens: 0, output_tokens: 0 } };
+      const answer = { id: "msg_w", type: "message", role: "assistant", content: [], model: "claude-sonnet-5-6", stop_reason: "max_tokens", stop_sequence: null, usage: { input_tokens: 8, cache_creation_input_tokens: 5120, cache_read_input_tokens: 0, output_tokens: 0 } };
       return new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } });
     };
     const real = defaultClient(new Anthropic({ apiKey: "test", maxRetries: 0, fetch }));
@@ -427,7 +427,7 @@ describe("what a warm-up cost", () => {
     w.start("mcp");
     await w.settled();
     expect(store.project.warmups()).toEqual([
-      { at: expect.any(String), model: "claude-sonnet-5-5", trigger: "mcp", ms: expect.any(Number), input: 9, cached: 0, written: 41_000 },
+      { at: expect.any(String), model: "claude-sonnet-5-6", trigger: "mcp", ms: expect.any(Number), input: 9, cached: 0, written: 41_000 },
     ] satisfies Warmup[]);
     expect(JSON.stringify(store.project.chat)).toBe(chat);
     expect(readWarmups(dir)).toEqual([{ design: 1, trigger: "mcp", ms: expect.any(Number), input: 9, cached: 0, written: 41_000 }]);

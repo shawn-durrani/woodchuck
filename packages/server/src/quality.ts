@@ -73,7 +73,7 @@ export interface QualityTask {
   start: "console" | "empty";
   /** The woodworker's messages, each one a turn. */
   messages: string[];
-  /** Rough cost of one run on Sonnet 5.5 at high effort, low and high, in US dollars. */
+  /** Rough cost of one run on Sonnet 5.6 at high effort, low and high, in US dollars. */
   usd: [number, number];
   /** What the woodworker says to a question that matches, instead of the go-ahead. */
   answers?: { question: RegExp; reply: string }[];
@@ -954,13 +954,13 @@ export async function runTask(task: QualityTask, store: Store, client: MessagesC
 // Cost
 
 /**
- * Price per million tokens on Sonnet 5.5, in US dollars. Writing the cache
- * costs twice the input price for an hour's cache, and 1.25 times for five
- * minutes.
+ * Price per million tokens on Sonnet 5.6, in US dollars. Reading the cache
+ * costs a twentieth of the input price. Writing it costs twice the input
+ * price for an hour's cache, and 1.25 times for five minutes.
  */
-export const PRICE = { input: 2, cached: 0.2, written_1h: 4, written_5m: 2.5, output: 10 };
-/** The app's model list puts Opus 5.5 at about twice Sonnet 5.5, and Fable 5.1 at about five times. */
-export const MODEL_SCALE: Record<string, number> = { "claude-sonnet-5-5": 1, "claude-opus-5-5": 2, "claude-fable-5-1": 5 };
+export const PRICE = { input: 2, cached: 0.1, written_1h: 4, written_5m: 2.5, output: 10 };
+/** The app's model list puts Opus 5.5 at about twice Sonnet 5.6, and Fable 5.1 at about five times. */
+export const MODEL_SCALE: Record<string, number> = { "claude-sonnet-5-6": 1, "claude-opus-5-5": 2, "claude-fable-5-1": 5 };
 
 export function costUsd(t: Tokens, model: string, ttl: "1h" | "5m"): number {
   const written = ttl === "1h" ? PRICE.written_1h : PRICE.written_5m;

@@ -174,7 +174,7 @@ describe("turn stats", () => {
         written: 100,
         output: 400,
         at: at(10),
-        model: "claude-sonnet-5-5",
+        model: "claude-sonnet-5-6",
         route: "build",
         ms: 6_000,
         tool_ms: 80,
