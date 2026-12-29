@@ -21,6 +21,8 @@ it names has to be this computer, or a tailnet name you listed, and so does
 the web page it came from, when it says. That stops a website open in your
 browser from using the app, including through a trick called DNS
 rebinding, where a site's address is quietly switched to your own computer.
+Every answer also tells the browser not to show Woodchuck inside another
+page, where a site could trick you into clicking it.
 
 On this computer there's no sign-in. Anything already running on your
 computer can use the app, the same as you can. The MCP server and your own

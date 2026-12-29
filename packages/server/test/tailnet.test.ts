@@ -62,6 +62,26 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+describe("showing Woodchuck inside another page", () => {
+  it("is refused on every answer: the page, the API, a refusal and the Funnel page", async () => {
+    const answers = [await get("/"), await get("/", tailnet()), await get("/api/state"), await get("/api/state", tailnet()), await get("/", { host: "globex.example" })];
+    expect(answers.map((a) => a.status)).toEqual([200, 200, 200, 401, 403]);
+    serveStatus = JSON.stringify({ AllowFunnel: { [`${TAILNET}:443`]: true }, Web: { [`${TAILNET}:443`]: { Handlers: { "/": { Proxy: `http://127.0.0.1:${port}` } } } } });
+    try {
+      await app.checkFunnel();
+      answers.push(await get("/"));
+      expect(answers.at(-1)!.status).toBe(503);
+    } finally {
+      serveStatus = null;
+      await app.checkFunnel();
+    }
+    for (const a of answers) {
+      expect(a.headers["x-frame-options"]).toBe("DENY");
+      expect(a.headers["content-security-policy"]).toBe("frame-ancestors 'none'");
+    }
+  });
+});
+
 describe("the tailnet fence", () => {
   it("answers a trusted tailnet name and refuses a lookalike", async () => {
     expect((await get("/api/state", tailnet({ cookie }))).status).toBe(200);

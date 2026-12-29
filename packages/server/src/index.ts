@@ -1114,6 +1114,9 @@ export function createApp(opts: {
   }
 
   const server = createServer((req, res) => {
+    // No page may show Woodchuck in a frame, where it could steer your clicks. Set here, so every answer carries it.
+    res.setHeader("x-frame-options", "DENY");
+    res.setHeader("content-security-policy", "frame-ancestors 'none'");
     let url: URL;
     try {
       url = new URL(req.url ?? "/", "http://localhost");
