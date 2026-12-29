@@ -16,7 +16,7 @@ describe("what changed between versions", () => {
   it("lists added and removed parts and joints", () => {
     const after = applyOps(before, [
       { op: "delete_joint", id: "front_to_box" },
-      { op: "add_joint", id: "front_to_box", type: "pocket_screws", host: "false_front", guest: "drawer_box_front" },
+      { op: "add_joint", id: "front_to_box", type: "pocket_screws", host: "drawer_box_front", guest: "false_front" },
       { op: "rename_design", name: "Console 2" },
     ]);
     expect(diffDesigns(before, after)).toEqual(['Renamed "Record console" to "Console 2"', "Changed joint front_to_box: count, type"]);

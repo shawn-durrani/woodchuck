@@ -283,6 +283,37 @@ both halves of the gap it splits read. The middle's row is left out when
 it would make the sheet smaller. Work only at the ends is set out from
 the ends.
 
+## Screws and dowels go in last
+
+Screws and dowels are placed once every other cut is known, so the order
+joints were added in never matters. Each hole's centre is worked out once
+and kept with the cut. The cut list, the drilling list, the drawings and
+the 3D view all read that one place. Copies in an array share a layout, so
+they still share a row on the cut list. A layout that clears the cuts in
+every copy is used for them all.
+
+Where two broad faces meet, fasteners go in two rows near the long edges of
+the patch they share. They sit 30 mm in, or a quarter of the patch's size
+when it's under 120 mm. One goes in the middle, two go at the ends of the
+middle line, and four go at the corners. An odd one out goes in the upper
+row. A patch too narrow for two rows gets a single line. A joint into an
+edge or an end keeps an even line, and a fastener there slides along it
+only when something is in the way.
+
+A hole keeps 6 mm of wood from any housing or cutout in either part, and
+4 mm from another joint's screw or dowel. A screw's head keeps its middle
+15 mm from any part standing on the face it's driven from, such as a
+drawer's bottom. A row moves together, by the least that clears, so the
+layout stays square. Where nothing clears, the holes go in the best place
+there is and the checks name them.
+
+A hole that comes out through the far face is an error, and so is one that
+runs into a cut or another joint's screw. The warnings cover less than 3 mm
+left at the far face, less than 6 mm of wood beside a cut, too little wood
+at an edge and no room for a head. Lengths left to the library stop 3 mm
+short of the far face. Pocket screws follow their jig, so they're left out
+of the placing and of these checks.
+
 ## Claude cuts a part with its own tools
 
 Claude slopes, tapers or chamfers an edge with `set_edge_cut`. It cuts a
@@ -432,7 +463,7 @@ The joint takes the DF 500's tenons, which are 4 × 20, 5 × 30, 6 × 40,
 the library, with Festool's pages as its sources, and a test holds the
 joint's sizes to those files. Left out, the size is the thickest up to a
 third of the stock that leaves 5 mm of wood round each mortise. One Domino
-goes in for about every 100 mm of the joint, spread the way dowels are and
+goes in for about every 100 mm of the joint, spread evenly along it and
 centred on the guest's thickness.
 
 The host's mortise goes half the tenon's length deep, or less to leave 5 mm

@@ -168,6 +168,8 @@ group("woodchuck_read's words", () => {
     expect(cut[0]).toContain("A cut's (x, y, z) is its corner nearest the part's left, bottom and back");
     expect(cut).toContain("3. Right side ×1: 400 × 520 × 30, 30 mm carcass panel, grain along the length. Parts: right_side.");
     expect(cut).toContain("  - groove 9 wide × 10 deep × 370 long in the left face for back at (0,30,0)");
+    expect(cut[0]).toContain("a Domino mortise's or a screw or dowel hole's is the middle of its mouth");
+    expect(cut).toContain("  - 4 screw holes, 4 mm, through the back face for false_front centred at (35,31,0), (291.6,31,0), (35,309,0), (291.6,309,0)");
     expect(lines("cutting_plan").slice(0, 2)).toEqual(["Record console's cutting plan:", "Saw kerf 3 mm, sheet trim 10 mm. Parts are named by cut-list row."]);
     expect(lines("drilling")).toContain(
       "- 12. Top ×1: 3 screw holes each for left_side, Ø4, right through, in the top face. Centres: 15 along, 86.7 from the face edge; 15 along, 260 from the face edge; 15 along, 433.3 from the face edge.",

@@ -11,6 +11,7 @@ export * from "./ops.js";
 export * from "./query.js";
 export * from "./views.js";
 export * from "./joints.js";
+export * from "./fasteners.js";
 export * from "./library.js";
 export * from "./examples.js";
 export * from "./diff.js";

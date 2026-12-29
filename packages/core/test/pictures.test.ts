@@ -254,9 +254,10 @@ describe("the workshop drawings of a shaped part", () => {
 // #96 the notes are left off unless asked, a V marks the face edge, and
 // every Domino gets a detail with its machine setup. Since #98 the Domino
 // example's drawings name its settings in Festool's words and list them on
-// a sheet of their own.
+// a sheet of their own. Since #128 the record console's drawer fronts are
+// screwed on from inside the box, near the corners.
 const BEFORE_SHAPES: Record<string, [string, string]> = {
-  "record console": ["c2e8d75fb9314e713793e0cc55aad873c40d7bcd1cc967784caf48a8efefffed", "123cfbf1a442b33a0312571d2c43986d300e6943929a9aebb58e329e1a654b00"],
+  "record console": ["cfde13a57e142d8c201a8797ad9267db3e04ab6af1dddc516c711cf696445979", "dd0ec96420187490925f19dfb9ae4e719f36d9880067077aa14ad22a0eb5c121"],
   butt: ["7247cd9ea1ca5482186c13ba2922a186ed4b2fb8b483748ea28cd347965d83b0", "9b477fa608f3d7fe70f3bedf1dc4fd9fdd38ed32e321770911497ab2e3b97632"],
   screws: ["80c80001aeb814d1522da28ab2a6f58e1810c3ea5a3f9dceb6184aaa2067e5bf", "3abcd906f43e46b78020899437ee7ea246420e3ec20654ab4e71abe5d3754921"],
   pocket_screws: ["579504124c9069ea76bce798f33c7192bbd38abad4673dd8ae8dd4a2f860309b", "4fee21709f5ab536126c42f92c1cdea19ff1a0155f4a41ca1570a3c2990a1107"],

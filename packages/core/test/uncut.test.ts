@@ -4,7 +4,9 @@
 // added. A change that means to alter what these examples give updates them
 // in the same pull request, and one that doesn't must leave them alone.
 // The dowels and tongue cut lists call a cut into a part's end its end
-// since #80.
+// since #80. Screw, dowel and pocket holes carry their centres since #128,
+// the cut list gives a screw's or dowel's, and the record console's drawer
+// fronts are screwed on from inside the box, near the corners.
 
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -14,11 +16,11 @@ const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).diges
 
 /** [derive, cut list] for each example. */
 const BEFORE_CUTS: Record<string, [string, string]> = {
-  "record console": ["f3d9ff7aa6537ac1f8130b9580dd30d546cb9f49a6c4f52561a1b423ba824730", "735eba2cf6831f4d1df4b676f433ba5d4afc90054fb89d227129c10ee4fcb85d"],
+  "record console": ["831f400a4e9415e4ed37d69424c303be902a2ade1ce9b194dadc115f079e1e33", "52a7893ccd2ea2872a6e65c8030eef540edd6cd0c30a355d39cfe02245c343b5"],
   butt: ["9fc9e407b0a83eb245d6730ff47c16e0d9a0ac8da37f45b705fff15bdb373b73", "3cd9539d64341570588caf8047afae57115d71938775e179a9d7def801e60374"],
-  screws: ["24c880a9a0d91f844b47fea029d49aadd17be7fd98334c398277c9aadd2e2516", "948dd9db82ae310533d90448517e410e913d40746e58718c1ffcf5dfc9579ed0"],
-  pocket_screws: ["64402961113a4a832ce27618e16a351abd5a6bc975ae76603c8b2f6c250d41f8", "fa43849cea8f3af97c28435a96f25f12c78d9c0cc059071c58e7e0b22b627a4a"],
-  dowels: ["8d40f00552fc22cbce7b16b2d1b66073d1b21762dadd5a3ac508bd5b94725f26", "64049dc9fa2fbab9d9a36be91433a9022157045a18d038dffb896733bc923b0f"],
+  screws: ["80a8a45af574f119a5ff05a8c21ca4caf3547f97f2a4787d65bfd32f261f7089", "92efc87bb1f4de2593646bc60a54a37d2b8e6110dc29082d793f0ec2fdcc86b8"],
+  pocket_screws: ["0b1e4993c4bd828e33324227fe7b5a56d6d5f581076b4f416a6f3d9844f4e1c0", "fa43849cea8f3af97c28435a96f25f12c78d9c0cc059071c58e7e0b22b627a4a"],
+  dowels: ["291dcb969a149bd9bfce961d0c74d02cd53291f25285e1431e492ff8db25a428", "5a45b23926bd0e4441fe64d399873740e92210a32c8ddc9beca9cccbccb28889"],
   dado: ["124414c526ffa8be6361a128cc9effe88a3ff4a6b0f5c9a71d42cb2b375bfa1f", "2309a1fc5de3239d29da84d1ce74f8981b2af7727296bbf2e4d856388d17bd16"],
   groove: ["6ec0c5a53b49aa71fa59c12d952502e053ff34b4a559bb5a406101a588260309", "4616c4f4dd643c164611a09984eaba3cafd6778929c95b97b9278d2963bf1af1"],
   rabbet: ["11db3754b7abd3f66157be5c75da23ae7d244a0e3e434ee450ff5a5b50018857", "58a2275236f7e04ff4408692cbc5cac4e0d941a21a133e022a4715425106fb67"],

@@ -93,13 +93,18 @@ export function machiningText(m: Machining, part?: DerivedPart, { at = true }: {
     return FACE_AXIS[m.face] === a ? (FACE_IS_MAX[m.face] ? hi : lo) : (lo + hi) / 2;
   };
   const where = part && at ? ` ${m.label === DOMINO_MORTISE ? "centred at" : "at"} (${(["x", "y", "z"] as const).map((a) => n(place(a))).join(",")})` : "";
+  // Holes are set out by their centres, from the same corner as everything else.
+  const centres =
+    part && at && m.centres
+      ? ` centred at ${m.centres.map((c) => `(${([0, 1, 2] as const).map((i) => n(c[i] - part.box.min[i])).join(",")})`).join(", ")}`
+      : "";
   switch (m.label) {
     case "screw holes":
-      return `${counted(m.count, "screw hole")}, ${n(m.diameter_mm ?? 4)} mm, through the ${side(m.face)} for ${m.with}`;
+      return `${counted(m.count, "screw hole")}, ${n(m.diameter_mm ?? 4)} mm, through the ${side(m.face)} for ${m.with}${centres}`;
     case "pocket holes":
       return `${counted(m.count, "pocket hole")} in the ${side(m.face)}, screwing into ${m.with}`;
     case "dowel holes":
-      return `${counted(m.count, "dowel hole")}, ${n(m.diameter_mm ?? 8)} mm × ${n(m.depth_mm)} deep, in the ${side(m.face)} for ${m.with}`;
+      return `${counted(m.count, "dowel hole")}, ${n(m.diameter_mm ?? 8)} mm × ${n(m.depth_mm)} deep, in the ${side(m.face)} for ${m.with}${centres}`;
     case "through slot":
       return `through slot ${n(m.width_mm)} × ${n(m.length_mm)}, right through ${n(m.depth_mm)}, for ${m.with}${where}`;
     case "open slot":

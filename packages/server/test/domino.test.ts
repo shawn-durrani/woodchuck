@@ -74,7 +74,7 @@ describe("Claude's Dominos", () => {
     expect(props.thickness!.description).toContain("A Domino's is its cutter: 4, 5, 6, 8 or 10");
     expect(props.length!.description).toContain("Dominos are 4 × 20, 5 × 30, 6 × 40, 8 × 40, 8 × 50 and 10 × 50 mm");
     expect(props.fit!.description).toContain("the joiner's width setting for the loose piece's mortises: 6 or 10 leaves play along the joint there, 6 when left out, and 0 cuts both pieces tight");
-    expect(props.count!.description).toBe("Number of screws, pocket screws, dowels or Dominos");
+    expect(props.count!.description).toMatch(/^Number of screws, pocket screws, dowels or Dominos\. Woodchuck places them/);
     expect(props.loose!.enum).toEqual(["host", "guest"]);
     expect(props.loose!.description).toMatch(/^Domino only: which piece gets the loose mortises/);
     expect(props.loose!.description).toContain("The host when left out. To change it on a joint, delete_joint it and add it again");

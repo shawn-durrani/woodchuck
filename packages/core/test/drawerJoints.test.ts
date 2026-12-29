@@ -106,7 +106,7 @@ describe("an invented drawer box with its bottom in grooves", () => {
         12,
         ["rabbet 12 wide × 6 deep × 104 long in the front face for side_l at (0,0,6)", "rabbet 12 wide × 6 deep × 104 long in the front face for side_r at (388,0,6)"],
       ],
-      ["Bottom", 1, 444, 388, 6, ["2 screw holes, 4 mm, through the bottom face for back"]],
+      ["Bottom", 1, 444, 388, 6, ["2 screw holes, 4 mm, through the bottom face for back centred at (100,0,6), (288,0,6)"]],
     ]);
     const r = derive(d);
     // The bottom is 376 between the sides and 438 from the back's back face to the front, plus 6 into each groove.
