@@ -147,6 +147,7 @@ design, as text. Its `what` picks which part to read.
   numbered note.
   - Each note places its cut along from an end, and across and through
     from the face edge and face side.
+  - A note on screw or dowel holes gives the centre of every hole.
   - A Domino's note gives the face the joiner's fence sits on, the height
     to dial in and its pencil centre line.
 - `joints` lists each joint by id, with the two parts it joins and its

@@ -103,9 +103,10 @@ describe("the drawings PDF", () => {
 // #96 the notes are left off unless asked, a V marks the face edge, and
 // every Domino gets a detail with its machine setup. Since #98 the Domino
 // example's drawings name its settings in Festool's words and list them on
-// a sheet of their own.
+// a sheet of their own. Since #128 the record console's drawer fronts are
+// screwed on from inside the box, near the corners.
 const BEFORE_SHAPES: Record<string, string> = {
-  "record console": "7918a5c1793c5fb1a9f7fe59f8c0b6523d67d3df58e53d0c6a519d5788a6ee25",
+  "record console": "b8b67aa1b1c89a3e9af172e98f5a57420b8f248c837a363c7fb918e28e206178",
   butt: "4b4558f079b98370a1590f39d834c03a022da49939fbe7290a78847ea86c076b",
   screws: "530e71e5de7bd5fb8bcc0e8a9ca197780df08602fda171b9e696de519fda5f29",
   pocket_screws: "7c73b6dac681e03d1e8760a8127bd39ee03eebcf6dc2c08572c6bd8a1c234e12",

@@ -202,6 +202,44 @@ function dadoRabbetChecks(p: Partial<Record<JointParam, number>>, c: JointContex
   return out;
 }
 
+/** How far short of a part's far face a screw or a dowel stops, so it can't show through. */
+export const SCREW_STOP_MM = 3;
+/** The least of a screw worth having in the guest. */
+const SCREW_BITE_MM = 15;
+/** The longest wood screw a shop keeps. A host deeper than this needs its screws driven the other way. */
+const LONGEST_SCREW_MM = 100;
+
+/** A screw 25 mm into the guest, or as far as it goes and still stops short of the far face. */
+function screwLength(c: JointContext): number {
+  const most = Math.floor((c.hostDepth + (c.guestDepth ?? Infinity) - SCREW_STOP_MM) * 2 + 1e-6) / 2;
+  return Math.min(half(c.hostDepth + 25), most, LONGEST_SCREW_MM);
+}
+
+/** A dowel's usual 30 mm, or as long as both parts' depths take. Under 10 mm it's no dowel, so the checks say it doesn't fit. */
+function dowelLength(c: JointContext): number {
+  return Math.min(30, Math.max(10, Math.floor(2 * (Math.min(c.hostDepth, c.guestDepth ?? Infinity) - SCREW_STOP_MM) + 1e-6)));
+}
+
+/** Whether enough of each screw reaches the guest. A longer one is only advised when the guest has room for it. */
+function screwChecks(p: Partial<Record<JointParam, number>>, c: JointContext): JointCheck[] {
+  if (p.length === undefined) return [];
+  const bite = p.length - c.hostDepth;
+  if (bite >= SCREW_BITE_MM - 1e-9) return [];
+  const warn = (message: string): JointCheck[] => [{ severity: "warning", message }];
+  if (bite <= 0) {
+    return warn(`The screws are ${fmt(p.length)} mm and the host is ${fmt(c.hostDepth)} mm deep there, so none of them reaches the guest. Use longer screws, or drive them through the guest into the host`);
+  }
+  const reaches = `Only ${fmt(bite)} mm of each screw reaches the guest.`;
+  const room = (c.guestDepth ?? Infinity) - SCREW_STOP_MM;
+  if (room >= SCREW_BITE_MM - 1e-9) return warn(`${reaches} Aim for ${SCREW_BITE_MM} mm or more`);
+  const thin = `The guest is ${fmt(c.guestDepth!)} mm there, so a screw has room for ${fmt(Math.max(0, room))} mm at most.`;
+  return warn(
+    c.hostDepth - SCREW_STOP_MM >= SCREW_BITE_MM - 1e-9
+      ? `${reaches} ${thin} Drive them through the guest into the host instead, which is ${fmt(c.hostDepth)} mm`
+      : `${reaches} ${thin} Glue the joint as well, or use thicker stock`,
+  );
+}
+
 /** A Festool DOMINO tenon, with Festool's own sizes. Each is a part in library/parts, with its sources. */
 export interface DominoSize {
   /** The cutter's diameter too. */
@@ -415,15 +453,12 @@ const ENTRIES: JointEntry[] = [
     home_workshop: true,
     changes_sizes: "None. Adds pilot holes to the host.",
     params: [
-      { name: "count", meaning: "How many screws", default: "2" },
+      { name: "count", meaning: "How many screws. Between two broad faces they go in two rows near the corners, clear of other cuts. Into an edge or an end they go in one line", default: "2" },
       { name: "diameter", meaning: "Screw gauge in mm", default: "4" },
-      { name: "length", meaning: "Screw length", default: "the host's thickness plus 25 mm" },
+      { name: "length", meaning: "Screw length", default: "the host's depth plus 25 mm, or less to stop 3 mm short of the guest's far face" },
     ],
-    defaults: (c) => ({ count: 2, diameter: 4, length: half(c.hostThickness + 25) }),
-    check: (p, c) =>
-      p.length !== undefined && p.length - c.hostThickness < 15
-        ? [{ severity: "warning", message: `Only ${fmt(p.length - c.hostThickness)} mm of each screw reaches the guest. Aim for 15 mm or more` }]
-        : [],
+    defaults: (c) => ({ count: 2, diameter: 4, length: screwLength(c) }),
+    check: screwChecks,
   },
   {
     type: "pocket_screws",
@@ -460,9 +495,9 @@ const ENTRIES: JointEntry[] = [
     params: [
       { name: "count", meaning: "How many dowels", default: "2" },
       { name: "diameter", meaning: "Dowel diameter", default: "8 mm, or 6 mm in stock under 16 mm" },
-      { name: "length", meaning: "Dowel length, split across both parts", default: "30 mm" },
+      { name: "length", meaning: "Dowel length, split across both parts", default: "30 mm, or less to stop 3 mm short of either part's far face" },
     ],
-    defaults: (c) => ({ count: 2, diameter: Math.min(c.guestThickness, c.hostThickness) < 16 ? 6 : 8, length: 30 }),
+    defaults: (c) => ({ count: 2, diameter: Math.min(c.guestThickness, c.hostThickness) < 16 ? 6 : 8, length: dowelLength(c) }),
     check: (p, c) => {
       const thin = Math.min(c.guestThickness, c.hostThickness);
       return p.diameter !== undefined && p.diameter > thin / 2 + 1e-9
@@ -484,7 +519,7 @@ const ENTRIES: JointEntry[] = [
     home_workshop: true,
     changes_sizes: "None. Cuts matching mortises in both parts, and lists the tenons as hardware to buy.",
     params: [
-      { name: "count", meaning: "How many Dominos, spread evenly along the joint the way dowels are", default: "one for about every 100 mm of the joint, and at least one" },
+      { name: "count", meaning: "How many Dominos, spread evenly along the joint", default: "one for about every 100 mm of the joint, and at least one" },
       { name: "thickness", meaning: "Domino thickness, which is the cutter: 4, 5, 6, 8 or 10", default: "the thickest up to a third of the stock that leaves 5 mm of wood round each mortise" },
       {
         name: "length",

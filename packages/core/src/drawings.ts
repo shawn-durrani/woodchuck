@@ -954,37 +954,9 @@ function faceEdgeMark(pen: Pen, x: number, line: number, out: 1 | -1) {
 }
 const LEFT_STANDING = new Set(["tenon", "tongue"]);
 
-/**
- * Hole centres, worked out the way derive spreads fasteners: evenly along
- * the edge where the parts meet, across its middle.
- */
-function holeCentres(m: Machining, d: DeriveResult): Vec3[] {
-  const r = m.region;
-  const span = (a: Axis) => r.max[AXIS_INDEX[a]]! - r.min[AXIS_INDEX[a]]!;
-  const dj = d.joints.find((j) => j.id === m.joint);
-  const guest = dj ? d.byId.get(dj.guest) : undefined;
-  const meet = dj?.axis ?? AXES.find((a) => span(a) < EPS) ?? FACE_AXIS[m.face];
-  let along: Axis;
-  if (dj?.axis && guest) {
-    const t = guest.thickness_axis === meet ? guest.width_axis : guest.thickness_axis;
-    along = AXES.find((a) => a !== meet && a !== t)!;
-  } else {
-    along = AXES.filter((a) => a !== meet).sort((a, b) => Math.abs(span(a) - m.length_mm) - Math.abs(span(b) - m.length_mm))[0]!;
-  }
-  const across = AXES.find((a) => a !== meet && a !== along)!;
-  const n = Math.max(1, m.count ?? 1);
-  return Array.from({ length: n }, (_, k) => {
-    const v: Vec3 = [0, 0, 0];
-    v[AXIS_INDEX[along]] = r.min[AXIS_INDEX[along]]! + ((k + 0.5) / n) * span(along);
-    v[AXIS_INDEX[across]] = (r.min[AXIS_INDEX[across]]! + r.max[AXIS_INDEX[across]]!) / 2;
-    v[AXIS_INDEX[meet]] = r.min[AXIS_INDEX[meet]]!;
-    return v;
-  });
-}
-
 /** Hole centres on the part drawing, in order along, then out from the face edge and the face side. */
-function centresInFrame(f: Frame, m: Machining, d: DeriveResult): Vec3[] {
-  return holeCentres(m, d)
+function centresInFrame(f: Frame, m: Machining): Vec3[] {
+  return (m.centres ?? [])
     .map((c) => inFrame(f, c))
     .sort((a, b) => a[0] - b[0] || fromEdge(f, a[1]) - fromEdge(f, b[1]) || fromSide(f, a[2]) - fromSide(f, b[2]));
 }
@@ -1311,7 +1283,7 @@ function noteText(f: Frame, m: Machining, d: DeriveResult): string {
   const what = machiningText({ ...m, with: machiningWith(m) }, f.part, { at: false });
   if (FASTENER_LABELS.has(m.label)) {
     const drill = frameAxis(f, FACE_AXIS[m.face]);
-    const centres = centresInFrame(f, m, d).map((c) => centreText(f, drill, c));
+    const centres = centresInFrame(f, m).map((c) => centreText(f, drill, c));
     return `${what}. Centres ${centres.join("; ")}.`;
   }
   const b = boxInFrame(f, m.region);
@@ -1423,7 +1395,7 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   const regions = part.machining.filter((m) => !FASTENER_LABELS.has(m.label)).map((m) => ({ m, b: boxInFrame(f, m.region) }));
   const holes = part.machining
     .filter((m) => FASTENER_LABELS.has(m.label))
-    .map((m) => ({ m, drill: frameAxis(f, FACE_AXIS[m.face]), at: centresInFrame(f, m, d) }));
+    .map((m) => ({ m, drill: frameAxis(f, FACE_AXIS[m.face]), at: centresInFrame(f, m) }));
   // A shape's corners and holes join the chains: every place along goes
   // above, and each place up goes beside the nearer end, so the right end's
   // height has a chain of its own.
@@ -1436,14 +1408,14 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     });
     return [...shape.corners.filter(keep).map((q) => q[k]), ...holeAt];
   };
-  const chainOf = (k: 0 | 1, full: number, more: number[] = []) => {
+  const chainOf = (k: 0 | 1, full: number, more: number[] = [], of: "all" | "cuts" | "holes" = "all") => {
     const pts = [0, full, ...more];
-    for (const { m, b } of regions) {
+    for (const { m, b } of of === "holes" ? [] : regions) {
       if (centred(m)) {
         if (frameAxis(f, FACE_AXIS[m.face]) !== k) pts.push((b.min[k] + b.max[k]) / 2);
       } else if (b.max[k] - b.min[k] < full - EPS) pts.push(b.min[k], b.max[k]);
     }
-    for (const h of holes) if (h.drill === 2) for (const c of h.at) pts.push(c[k]);
+    for (const h of of === "cuts" ? [] : holes) if (h.drill === 2) for (const c of h.at) pts.push(c[k]);
     const at = uniqueSorted(pts.filter((v) => v >= -EPS && v <= full + EPS).map(roundCut));
     return at.length > 2 ? at : null;
   };
@@ -1494,13 +1466,22 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
       .filter((h) => h.drill === 2)
       .flatMap((h) => h.at.map((c) => ({ lo: c[0], hi: c[0], ylo: c[1], yhi: c[1], along: [c[0]], up: [c[1]], shows: true, full: false, what: [shortWhat(h.m)], zoom: false }))),
   ];
-  const layoutAt = (s: number, details: boolean, mid: boolean) => {
+  // Holes near a groove can crowd its sizes, so with no room for a detail they take a row of their own.
+  const ownRow = (s: number) => {
+    const reads = (at: number[] | null) => !at || !numberPlaces(at.map((v) => v / s), gapsBetween(at)).some((p) => p.crowded);
+    if (shape || reads(chainY)) return null;
+    const cuts = chainOf(1, W, [], "cuts");
+    const drilled = chainOf(1, W, [], "holes");
+    return cuts && drilled && reads(cuts) && reads(drilled) ? { cuts, drilled } : null;
+  };
+  const layoutAt = (s: number, details: boolean, mid: boolean, split = false) => {
     const plan = details && !shape ? planDetails(L, W, s, items, chainX, chainY) : null;
     const cX = mid ? throughMiddle(plan ? plan.mainX : chainX, s) : plan ? plan.mainX : chainX;
-    const cY = plan ? plan.mainY : chainY;
+    const own = split ? ownRow(s) : null;
+    const cY = own ? own.cuts : plan ? plan.mainY : chainY;
     const marginTop = dimMargin((cX ? 1 : 0) + (mid ? 1 : 0) + 1);
-    const marginLeft = Math.max(dimMargin((cY ? 1 : 0) + 1), dimMargin(1));
-    return { s, plan, mid, chainX: cX, chainY: cY, marginTop, marginLeft, w: marginLeft + L / s + gapRight + T / s + 2, h: marginTop + W / s + GAP + T / s + LABEL };
+    const marginLeft = Math.max(dimMargin((cY ? 1 : 0) + (own ? 1 : 0) + 1), dimMargin(1));
+    return { s, plan, mid, holesY: own?.drilled ?? null, chainX: cX, chainY: cY, marginTop, marginLeft, w: marginLeft + L / s + gapRight + T / s + 2, h: marginTop + W / s + GAP + T / s + LABEL };
   };
   // Each bevel is drawn larger under the views, full size where there's room, since a sheet's own scale hides it.
   // It shares its row with any details of spots too small to read.
@@ -1531,9 +1512,10 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     }
   }
   chosen ??= layoutAt(
-    pickScale((scale) => fits(layoutAt(scale, false, false))),
+    pickScale((scale) => fits(layoutAt(scale, false, false, true))),
     false,
     false,
+    true,
   );
   // A Domino's setup is in its detail's caption, so a sheet with no room for its details keeps its notes.
   if (!withNotes && !shelf && items.some((i) => i.zoom)) return partSheet(row, d, paper, true);
@@ -1694,6 +1676,11 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   if (mainY) {
     const values = gapsBetween(mainY);
     dimRow(pen, "left", faceLeft, rowAt(faceLeft, "left", n++), mainY.map((y) => face(0, y)[1]), values);
+    sheet.dims.push({ view: "face", along: "width", kind: "chain", values_mm: values });
+  }
+  if (chosen.holesY) {
+    const values = gapsBetween(chosen.holesY);
+    dimRow(pen, "left", faceLeft, rowAt(faceLeft, "left", n++), chosen.holesY.map((y) => face(0, y)[1]), values);
     sheet.dims.push({ view: "face", along: "width", kind: "chain", values_mm: values });
   }
   dimRow(pen, "left", faceLeft, rowAt(faceLeft, "left", n), [face(0, 0)[1], face(0, W)[1]], [row.width_mm]);
@@ -2011,7 +1998,7 @@ export function drillingList(design: Design, d: DeriveResult, list: CutList = cu
       const diameter_mm = roundCut(m.diameter_mm ?? 4);
       const depth_mm = roundCut(m.depth_mm);
       const key = [m.label, other, diameter_mm, depth_mm, face].join("|");
-      const centres = centresInFrame(f, m, d).map((c) => centreText(f, drill, c));
+      const centres = centresInFrame(f, m).map((c) => centreText(f, drill, c));
       const n = Math.max(1, m.count ?? 1);
       const hit = byKind.get(key);
       if (hit) {

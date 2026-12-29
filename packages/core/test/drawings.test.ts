@@ -145,7 +145,7 @@ describe("workshop drawings", () => {
   it("lists the top's screw holes in the drilling list, with their centres", () => {
     const rows = drillingList(design, d);
     expect(rows.map((r) => `${r.part} ${r.with} ${r.count}×${r.qty}`)).toEqual([
-      "Drawer front drawer_box_front 4×5",
+      "Drawer box front false_front 4×5",
       "Top partition 8×1",
       "Top left_side 3×1",
       "Top right_side 3×1",

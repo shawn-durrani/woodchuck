@@ -366,9 +366,9 @@ export const TOOLS: Tool[] = [
         fit: expr("Extra housing width for an easy fit. For a Domino, the joiner's width setting for the loose piece's mortises: 6 or 10 leaves play along the joint there, 6 when left out, and 0 cuts both pieces tight"),
         thickness: expr("Tongue, tenon or Domino thickness. A Domino's is its cutter: 4, 5, 6, 8 or 10"),
         shoulder: expr("How far a tenon is set in from each edge of the rail"),
-        count: { type: "integer", description: "Number of screws, pocket screws, dowels or Dominos" },
+        count: { type: "integer", description: "Number of screws, pocket screws, dowels or Dominos. Woodchuck places them, screws and dowels clear of other cuts, so you never give positions. Between two broad faces, 4 go near the corners" },
         diameter: expr("Screw or dowel diameter"),
-        length: expr("Screw, dowel or Domino length. Dominos are 4 × 20, 5 × 30, 6 × 40, 8 × 40, 8 × 50 and 10 × 50 mm, thickness by length. Leave a Domino's size out to get one that suits the stock"),
+        length: expr("Screw, dowel or Domino length. Leave a screw's or dowel's out to get one that stops short of the far face. Dominos are 4 × 20, 5 × 30, 6 × 40, 8 × 40, 8 × 50 and 10 × 50 mm, thickness by length. Leave a Domino's size out to get one that suits the stock"),
         finger: expr("Box joint finger width"),
         width: expr("A groove's width, when the cutter sets it, such as 6. Leave it out to cut the groove to the panel's thickness plus fit"),
         stop: {

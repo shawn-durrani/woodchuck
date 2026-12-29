@@ -41,8 +41,8 @@ const carcass: Op[] = [
 const onRunners: Op[] = [
   { op: "add_panel", id: "runner_l", name: "Runner", material: "oak12", thickness_axis: "x", grain_axis: "z", x: { start: { face: "side_l.right" } }, y: { start: { face: "bottom.top", offset: "30" }, size: "20" }, z: { start: { at: "0" }, size: "depth" }, tags: ["runner"] },
   { op: "add_panel", id: "runner_r", name: "Runner", material: "oak12", thickness_axis: "x", grain_axis: "z", x: { end: { face: "side_r.left" } }, y: { start: { face: "runner_l.bottom" }, size: "20" }, z: { start: { at: "0" }, size: "depth" }, tags: ["runner"] },
-  { op: "add_joint", id: "runner_l_fix", type: "screws", host: "runner_l", guest: "side_l", length: "28" },
-  { op: "add_joint", id: "runner_r_fix", type: "screws", host: "runner_r", guest: "side_r", length: "28" },
+  { op: "add_joint", id: "runner_l_fix", type: "screws", host: "runner_l", guest: "side_l", length: "27" },
+  { op: "add_joint", id: "runner_r_fix", type: "screws", host: "runner_r", guest: "side_r", length: "27" },
   { op: "add_panel", id: "dside_l", name: "Drawer side", material: "ply12", thickness_axis: "x", grain_axis: "z", x: { start: { face: "side_l.right", offset: "run_gap" } }, y: { start: { face: "runner_l.top" }, size: "drawer_height" }, z: { start: { at: "10" }, end: { face: "side_l.front" } }, tags: ["drawer"] },
   { op: "add_panel", id: "dside_r", name: "Drawer side", material: "ply12", thickness_axis: "x", grain_axis: "z", x: { end: { face: "side_r.left", offset: "-run_gap" } }, y: { start: { face: "dside_l.bottom" }, end: { face: "dside_l.top" } }, z: { start: { face: "dside_l.back" }, end: { face: "dside_l.front" } }, tags: ["drawer"] },
 ];
@@ -77,7 +77,7 @@ describe("a drawer on wooden runners", () => {
       { row: 1, qty: 2, size: [360, 20, 12], material: "12 mm oak strip", parts: ["runner_l", "runner_l#2"] },
       { row: 2, qty: 2, size: [360, 20, 12], material: "12 mm oak strip", parts: ["runner_r", "runner_r#2"] },
     ]);
-    expect(runners[0]!.machining).toEqual(["2 screw holes, 4 mm, through the right face for side_l"]);
+    expect(runners[0]!.machining).toEqual(["2 screw holes, 4 mm, through the right face for side_l centred at (12,10,30), (12,10,330)"]);
     expect(list.hardware).toEqual([]);
     expect(list.notes).toEqual(["Wax the runners in rows 1 and 2, and the drawer edges or grooves that run on them, so the drawers slide freely."]);
     expect(cutListCsv(list).endsWith('\nNotes\n"Wax the runners in rows 1 and 2, and the drawer edges or grooves that run on them, so the drawers slide freely."\n')).toBe(true);
@@ -142,8 +142,8 @@ const inGrooves = (fit: string): Op[] => [
   { op: "add_panel", id: "dside_r", name: "Drawer side", material: "ply12", thickness_axis: "x", grain_axis: "z", x: { end: { face: "side_r.left", offset: "-run_gap" } }, y: { start: { face: "dside_l.bottom" }, end: { face: "dside_l.top" } }, z: { start: { face: "dside_l.back" }, end: { face: "dside_l.front" } }, tags: ["drawer"] },
   { op: "add_panel", id: "runner_l", name: "Runner", material: "oak12", thickness_axis: "y", grain_axis: "z", x: { start: { face: "side_l.right" }, end: { face: "dside_l.left" } }, y: { start: { face: "dside_l.bottom", offset: "90" } }, z: { start: { at: "0" }, size: "depth" }, tags: ["runner"] },
   { op: "add_panel", id: "runner_r", name: "Runner", material: "oak12", thickness_axis: "y", grain_axis: "z", x: { start: { face: "dside_r.right" }, end: { face: "side_r.left" } }, y: { start: { face: "runner_l.bottom" } }, z: { start: { at: "0" }, size: "depth" }, tags: ["runner"] },
-  { op: "add_joint", id: "runner_l_fix", type: "screws", host: "runner_l", guest: "side_l", length: "28" },
-  { op: "add_joint", id: "runner_r_fix", type: "screws", host: "runner_r", guest: "side_r", length: "28" },
+  { op: "add_joint", id: "runner_l_fix", type: "screws", host: "runner_l", guest: "side_l", length: "20" },
+  { op: "add_joint", id: "runner_r_fix", type: "screws", host: "runner_r", guest: "side_r", length: "20" },
   { op: "add_joint", id: "runs_l", type: "groove", host: "dside_l", guest: "runner_l", depth: "4", fit },
   { op: "add_joint", id: "runs_r", type: "groove", host: "dside_r", guest: "runner_r", depth: "4", fit },
 ];

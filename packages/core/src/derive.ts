@@ -8,6 +8,7 @@
 // shape once every nominal box is known (see profile.ts). Joints are placed
 // on the wood its cuts leave, and its profile follows its housings.
 
+import { placeFasteners, type FastenerJoint } from "./fasteners.js";
 import { evaluate, evaluateNumber, ExprError, fmt, refsOf, type GapResolver, type Traced } from "./expr.js";
 import { canStop, DOMINO_WALL_MM, dominoGuestDepth, dominoSize, housingWord, JOINT_LIBRARY, slotShape, type JointCheck, type JointContext, type JointParam, type SlotWall } from "./joints.js";
 import { contactWood, cutsInBox, fastenerStretches, slotWallsOnShape, spreadOver, type CutInBox } from "./jointShape.js";
@@ -95,6 +96,8 @@ export interface Machining {
   /** A Domino mortise cut wider than its tenon, on the joiner's wider setting: how much longer it is along the joint. */
   play_mm?: number;
   region: Box;
+  /** Screw, dowel and pocket holes: the middle of each hole where it goes in, in the joint's order. */
+  centres?: Vec3[];
   /** Its joint names one array copy, so the cut list keeps the other part's copy number. */
   on_copy?: true;
 }
@@ -757,8 +760,31 @@ const runOf = (c: CutInBox, a: Axis, b: Box) => {
   return s ? s[1] - s[0] : b.max[AXIS_INDEX[a]]! - b.min[AXIS_INDEX[a]]!;
 };
 
-/** Records the machining and see-through features for one placed joint. */
-function jointDetail(dj: DerivedJoint, host: DerivedPart, guest: DerivedPart, sh: JointShape | null, issues: DeriveIssue[]) {
+/**
+ * How far each part of a joint runs from where they meet, along the joint
+ * axis. A part's housings count, since a screw goes through that wood too.
+ */
+function realDepths(dj: DerivedJoint, host: DerivedPart, guest: DerivedPart): { hostDepth: number; guestDepth: number } {
+  const i = AXIS_INDEX[dj.axis!];
+  return dj.side === "end"
+    ? { hostDepth: host.box.max[i]! - host.nominal.min[i]!, guestDepth: guest.nominal.max[i]! - guest.box.min[i]! }
+    : { hostDepth: host.nominal.max[i]! - host.box.min[i]!, guestDepth: guest.box.max[i]! - guest.nominal.min[i]! };
+}
+
+/** Works a screw or dowel joint's length and checks out again, on its parts' final sizes. */
+function refitFastener(dj: DerivedJoint, host: DerivedPart, guest: DerivedPart, before: JointContext) {
+  const entry = JOINT_LIBRARY[dj.type];
+  const ctx = { ...before, ...realDepths(dj, host, guest) };
+  if (dj.defaulted.includes("length")) dj.params.length = entry.defaults(ctx).length!;
+  dj.problems = entry.check(dj.params, ctx);
+}
+
+/**
+ * Records the machining and see-through features for one placed joint. A
+ * screwed or dowelled joint starts on its even line and goes on `fasteners`,
+ * to be placed once every joint's machining is known.
+ */
+function jointDetail(dj: DerivedJoint, host: DerivedPart, guest: DerivedPart, sh: JointShape | null, issues: DeriveIssue[], fasteners: FastenerJoint[]) {
   const p = dj.params;
   const span = (b: Box, a: Axis) => b.max[AXIS_INDEX[a]]! - b.min[AXIS_INDEX[a]]!;
   const fit = p.fit ?? 0;
@@ -906,7 +932,13 @@ function jointDetail(dj: DerivedJoint, host: DerivedPart, guest: DerivedPart, sh
 
   const axis = dj.axis!;
   const i = AXIS_INDEX[axis];
-  const { tAxis, lAxis } = jointAxes(guest, axis);
+  let { tAxis, lAxis } = jointAxes(guest, axis);
+  const placeable = dj.type === "screws" || dj.type === "dowels";
+  // Where the host's own edge or end sits on the guest's face, the line runs along that edge.
+  if (placeable && guest.thickness_axis === axis && host.thickness_axis !== axis) {
+    tAxis = host.thickness_axis;
+    lAxis = otherAxis(axis, tAxis);
+  }
   // Where the guest meets the host, and which way is into the guest.
   const contact = dj.side === "end" ? host.nominal.min[i]! : host.nominal.max[i]!;
   const intoGuest = dj.side === "end" ? -1 : 1;
@@ -1018,7 +1050,8 @@ function jointDetail(dj: DerivedJoint, host: DerivedPart, guest: DerivedPart, sh
     return;
   }
   const dia = p.diameter ?? 4;
-  const hostDepth = span(host.nominal, axis);
+  const { hostDepth, guestDepth } = realDepths(dj, host, guest);
+  const centresAt = (along: number) => Array.from({ length: n }, (_, k) => at(k, along));
   for (let k = 0; k < n; k++) {
     if (dj.type === "screws") {
       const from = contact - intoGuest * hostDepth;
@@ -1040,15 +1073,42 @@ function jointDetail(dj: DerivedJoint, host: DerivedPart, guest: DerivedPart, sh
     }
   }
   const base = { joint: dj.id, type: dj.type, count: n, diameter_mm: dia, length_mm: len, width_mm: dia, region: patch };
+  const holes: Machining[] = [];
+  const drill = (part: DerivedPart, m: Omit<Machining, keyof typeof base>) => {
+    const hole = { ...base, ...m };
+    part.machining.push(hole);
+    holes.push(hole);
+  };
   if (dj.type === "screws") {
-    host.machining.push({ ...base, label: "screw holes", with: guest.id, face: faceOf(axis, dj.side === "end"), depth_mm: hostDepth });
+    drill(host, { label: "screw holes", with: guest.id, face: guestFace, depth_mm: hostDepth, centres: centresAt(contact - intoGuest * hostDepth) });
   } else if (dj.type === "dowels") {
     const L = p.length ?? 30;
-    host.machining.push({ ...base, label: "dowel holes", with: guest.id, face: hostFace, depth_mm: L / 2 + 1 });
-    guest.machining.push({ ...base, label: "dowel holes", with: host.id, face: guestFace, depth_mm: L / 2 + 1 });
+    drill(host, { label: "dowel holes", with: guest.id, face: hostFace, depth_mm: L / 2 + 1, centres: centresAt(contact) });
+    drill(guest, { label: "dowel holes", with: host.id, face: guestFace, depth_mm: L / 2 + 1, centres: centresAt(contact) });
   } else if (dj.type === "pocket_screws") {
-    guest.machining.push({ ...base, label: "pocket holes", with: host.id, face: faceOf(tAxis, false), depth_mm: 0 });
+    drill(guest, { label: "pocket holes", with: host.id, face: faceOf(tAxis, false), depth_mm: 0, centres: centresAt(contact) });
   }
+  if (!placeable) return;
+  fasteners.push({
+    dj,
+    host,
+    guest,
+    faces: sh,
+    ...(sh?.contact ? { contact_loops: sh.contact } : {}),
+    axis,
+    lAxis,
+    tAxis,
+    contact,
+    intoGuest,
+    hostDepth,
+    guestDepth,
+    patch,
+    stretches: spots.length ? spots : [[lo, lo + len]],
+    line: Array.from({ length: n }, (_, k) => at(k, contact)[AXIS_INDEX[lAxis]]!),
+    across: cT,
+    rods: dj.features,
+    holes,
+  });
 }
 
 /** A Domino's mortise, as machining reads it. */
@@ -1400,7 +1460,7 @@ export function derive(design: Design): DeriveResult {
   };
 
   const joints: DerivedJoint[] = [];
-  const placed: { dj: DerivedJoint; host: DerivedPart; guest: DerivedPart; sh: JointShape | null }[] = [];
+  const placed: { dj: DerivedJoint; host: DerivedPart; guest: DerivedPart; sh: JointShape | null; ctx?: JointContext }[] = [];
   for (const j of design.joints) {
     const family = JOINT_FAMILY[j.type];
     // A joint that names one copy, such as shelf#2, joins the two parts it names, once.
@@ -1563,14 +1623,16 @@ export function derive(design: Design): DeriveResult {
         else guest.box.min[i] = guest.box.min[i]! - depth;
         guest.extensions.push({ joint: dj.id, host: dj.host, axis: touch.axis, side: touch.side, depth_mm: depth });
       }
-      placed.push({ dj, host, guest, sh });
+      placed.push({ dj, host, guest, sh, ctx });
     }
   }
 
   // Joint detail is worked out once every guest has its final size, so each
   // housing matches the tongue that goes into it.
-  for (const { dj, host, guest, sh } of placed) {
-    jointDetail(dj, host, guest, sh, issues);
+  const fasteners: FastenerJoint[] = [];
+  for (const { dj, host, guest, sh, ctx } of placed) {
+    if (ctx && (dj.type === "screws" || dj.type === "dowels")) refitFastener(dj, host, guest, ctx);
+    jointDetail(dj, host, guest, sh, issues, fasteners);
     if (!dj.on_copy) continue;
     // Machining from a joint on one copy names the other part as the joint does, so the
     // cut list keeps its copy's number. An array's original alone reads as shelf#1.
@@ -1583,6 +1645,8 @@ export function derive(design: Design): DeriveResult {
     }
   }
   dominoCollisions(parts, issues);
+  // Screws and dowels go in last, clear of every joint's machining.
+  placeFasteners(fasteners, parts, joints, issues);
 
   for (const p of parts) {
     p.cut = dimsOf(p.box, p.grain_axis, p.width_axis, p.thickness_axis);
