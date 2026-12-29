@@ -1145,6 +1145,8 @@ export function createApp(opts: {
     if (new URL(req.url ?? "/", "http://localhost").searchParams.get("role") === "render") renderSockets.add(ws);
     ws.send(JSON.stringify({ type: "state", state: snapshot() }));
     ws.on("close", () => sockets.delete(ws));
+    // A broken connection closes itself. With nothing listening, Node would end the whole server over it.
+    ws.on("error", (e) => console.warn(`A live-updates connection was dropped: ${e.message}`));
   });
 
   /** Stops the server, its sockets and any state broadcast still queued. */
