@@ -2,7 +2,7 @@
 
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -48,6 +48,22 @@ const postJson = (p: string, body: unknown, headers: Record<string, string> = {}
   fetch(base + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
 describe("the local server", () => {
+  it("drops a live-updates connection that sends a bad frame, and keeps serving", async () => {
+    const port = Number(new URL(base).port);
+    // Raw bytes, since a real client never sends a frame that breaks the protocol.
+    await new Promise<void>((resolve, reject) => {
+      const s = connect(port, "127.0.0.1", () =>
+        s.write(
+          ["GET /ws HTTP/1.1", `Host: 127.0.0.1:${port}`, "Connection: Upgrade", "Upgrade: websocket", "Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", "", ""].join("\r\n"),
+        ),
+      );
+      s.once("data", () => s.write(Buffer.from([0xff, 0x80, 0, 0, 0, 0])));
+      s.on("error", reject);
+      s.on("close", () => resolve());
+    });
+    expect((await fetch(`${base}/api/health`)).status).toBe(200);
+  });
+
   it("creates the example and serves its cut list", async () => {
     expect((await postJson("/api/projects", { name: "Console", example: "record_console" })).status).toBe(200);
     const state = (await (await fetch(`${base}/api/state`)).json()) as { report: { errors: number }; cutlist: { rows: unknown[] } };
