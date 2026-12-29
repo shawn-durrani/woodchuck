@@ -1,0 +1,55 @@
+{
+  "id": "blum-560h5500b-550",
+  "name": "Blum TANDEM BLUMOTION 560H5500B, 550 mm full-extension runner, per side",
+  "kind": "drawer_slide",
+  "sources": [
+    {
+      "url": "https://d2.blum.com/services/BEC003/me16460573_ep_dok_bau_$sen-ph_$aof_$v4.pdf",
+      "title": "Blum runner systems, TANDEM ordering and planning information (Blum)",
+      "note": "Page 20: part number, nominal length, 30 kg load, 11 to 16 mm drawer sides, locking device T51.1700.04. Page 22: drawer width, drawer length, cabinet depth, bottom recess, clearances and the rear hook hole. Page 39: runner screw positions"
+    },
+    {
+      "url": "https://www.lincolnsentry.com.au/p/7100570",
+      "title": "Blum TANDEM 560H runner, 550 mm (Lincoln Sentry, Australia)",
+      "note": "Sold as a pair, with the left and right locking devices sold separately"
+    }
+  ],
+  "specs": {
+    "length_mm": 550,
+    "drawer_length_mm": 540,
+    "min_cabinet_depth_mm": 553,
+    "min_cabinet_depth_inset_18_mm": 571,
+    "load_kg": 30,
+    "inside_width_deduction_mm": 42,
+    "drawer_side_thickness_min_mm": 11,
+    "drawer_side_thickness_max_mm": 16,
+    "bottom_recess_min_mm": 12,
+    "bottom_recess_max_mm": 15,
+    "min_drawer_bottom_height_mm": 27.5,
+    "min_top_clearance_mm": 7,
+    "screw_line_height_mm": 37,
+    "rear_hook_hole_mm": 6,
+    "rear_hook_hole_depth_mm": 10,
+    "locking_device": "T51.1700.04, one left and one right"
+  },
+  "shape": [
+    {
+      "name": "runner envelope (simplified, one side)",
+      "min_mm": [
+        0,
+        0,
+        0
+      ],
+      "max_mm": [
+        550,
+        12,
+        21
+      ]
+    }
+  ],
+  "maker": "Blum",
+  "model": "TANDEM BLUMOTION 560H",
+  "sku": "560H5500B",
+  "mounting": "Concealed full-extension runner screwed to the inside face of the cabinet side. A locking device clips under each front corner of the drawer, and a hook at the back of each runner goes into a hole in the drawer back. The drawer sits on the runners, so nothing shows beside it.",
+  "notes": "Metric runner. Inside drawer width is the cabinet's inside width minus 42 mm, plus 0 or minus 1.5. The gap beside each drawer side is 21 mm less the side's thickness, so 9 mm for 12 mm sides and 5 mm for 16 mm. Drawer length is the nominal length minus 10. The cabinet needs 553 mm inside depth for a front that covers the cabinet edge. For a front set inside the cabinet, the sheet's inner drawer layout adds the front's thickness, so an 18 mm front needs 571 mm. The underside of the drawer bottom needs 27.5 mm above whatever is below it. Side stabilisation adds 3 mm to the height and 12 mm to the depth, and POSISTOP adds 2 mm to the depth. The drawer back is notched for the runners and drilled for the rear hooks with template T65.1000.02. The model is a simplified box in the space under the drawer side, not the real runner profile."
+}
