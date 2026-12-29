@@ -128,10 +128,10 @@ describe("the local server", () => {
   });
 
   it("switches the chat's model for this design, from the allowed list only", async () => {
-    expect((await postJson("/api/model", { model: "claude-sonnet-5-5" })).status).toBe(200);
+    expect((await postJson("/api/model", { model: "claude-sonnet-5-6" })).status).toBe(200);
     const state = (await (await fetch(`${base}/api/state`)).json()) as { model: string; models: { id: string }[] };
-    expect(state.model).toBe("claude-sonnet-5-5");
-    expect(state.models.map((m) => m.id)).toEqual(["claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1"]);
+    expect(state.model).toBe("claude-sonnet-5-6");
+    expect(state.models.map((m) => m.id)).toEqual(["claude-sonnet-5-6", "claude-opus-5-5", "claude-fable-5-1"]);
     expect((await postJson("/api/model", { model: "gpt-9" })).status).toBe(400);
   });
 

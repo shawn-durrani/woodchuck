@@ -745,7 +745,7 @@ model and effort once at start.
 
 The script prints its estimate and waits five seconds before it sends
 anything, so Ctrl-C can stop it. The estimate adds up each task's own range
-for the model you picked. On Sonnet 5.5, one pass of every task costs
+for the model you picked. On Sonnet 5.6, one pass of every task costs
 roughly US$1.80 to US$5.80. Three configs with two repeats cost six times
 that, about US$11 to US$35. Opus 5.5 costs about twice as much. The build
 and the bookshelf cost the most, and the two questions the least.

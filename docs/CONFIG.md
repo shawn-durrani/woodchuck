@@ -18,7 +18,7 @@ setting has a default that suits one person on one computer.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `WOODCHUCK_MODEL` | `claude-sonnet-5-5` | The Claude model a new design starts with. Each design can pick its own in the chat. |
+| `WOODCHUCK_MODEL` | `claude-sonnet-5-6` | The Claude model a new design starts with. Each design can pick its own in the chat. |
 | `WOODCHUCK_EFFORT` | `high` | How hard Claude thinks before it answers: `low`, `medium`, `high`, `xhigh` or `max`. Lower is quicker and cheaper. A turn that needs less thought can go lower, and none goes higher. |
 | `WOODCHUCK_EFFORT_ROUTING` | `on` | Lets each turn pick how hard Claude thinks. A colour try or a question about the design runs at `low`, a small size change at `medium`, and anything else at `WOODCHUCK_EFFORT`. `off` runs every turn at `WOODCHUCK_EFFORT`. |
 | `WOODCHUCK_COMPACT_AT` | `100000` | The chat size, in tokens, at which the API summarises the older turns so Claude stays quick. The whole chat stays saved, and Claude searches it when you refer back. The lowest is 50000, and `off` sends the whole chat every time. |
@@ -31,7 +31,7 @@ setting has a default that suits one person on one computer.
 
 A warm-up costs about what writing the chat to the cache costs, at the
 price `WOODCHUCK_CACHE_TTL` sets. On `1h`, a chat of 100,000 tokens comes
-to about 40 US cents on Sonnet 5.5, 80 cents on Opus 5.5 and two dollars
+to about 40 US cents on Sonnet 5.6, 80 cents on Opus 5.5 and two dollars
 on Fable 5.1. One goes only once the design's cache has gone cold, at most
 once a cache lifetime for each design, and never for an empty chat. A
 restart can bring new instructions or tools, so after one, each design is

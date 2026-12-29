@@ -58,7 +58,7 @@ describe("the rough count", () => {
 describe("the token count request", () => {
   it("carries the summary request's model, instructions, tools, thinking and betas, without web tools or max_tokens", async () => {
     const body = {
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       max_tokens: 64_000,
       system: [{ type: "text", text: "You help design furniture." }],
       tools: [...TOOLS.slice(0, 2), { type: "web_search_20260209", name: "web_search" }, { type: "web_fetch_20260209", name: "web_fetch" }],
@@ -102,7 +102,7 @@ describe("the token count request", () => {
   });
 
   it("leaves the model's whole context, less the summary and a margin", () => {
-    expect(wholeChatLimit("claude-sonnet-5-5")).toBe(1_000_000 - SUMMARY_MAX_TOKENS - 20_000);
+    expect(wholeChatLimit("claude-sonnet-5-6")).toBe(1_000_000 - SUMMARY_MAX_TOKENS - 20_000);
     expect(wholeChatLimit("claude-fable-5-1")).toBe(wholeChatLimit("claude-opus-5-5"));
     expect(wholeChatLimit("claude-haiku-9")).toBe(200_000 - SUMMARY_MAX_TOKENS - 20_000);
   });
@@ -194,7 +194,7 @@ describe("a whole chat measured for a summary", () => {
   });
 
   it("keeps the API's own summaries when the count is over the model's limit, and counts that chat no more", async () => {
-    count = wholeChatLimit("claude-sonnet-5-5") + 1;
+    count = wholeChatLimit("claude-sonnet-5-6") + 1;
     await pastAnUnsignedSummary();
     expect(scripted.summarised).toHaveLength(0);
     expect(logged(/too long to summarise instead \(964,001 tokens by the token count, over 964,000\)/)).toBe(1);
@@ -239,7 +239,7 @@ describe("a whole chat measured for a summary", () => {
     expect(errors.mock.calls.some((c) => /Couldn't count the chat's tokens: Overloaded\. A rough count stands in\./.test(String(c[0])))).toBe(true);
     const measured = summaries.measured.get(store.project.slug)!;
     expect(measured.by).toBe("a rough count");
-    expect(measured.tokens).toBeLessThan(wholeChatLimit("claude-sonnet-5-5"));
+    expect(measured.tokens).toBeLessThan(wholeChatLimit("claude-sonnet-5-6"));
     expect(logged(/sends the whole chat instead \([\d,]+ tokens by a rough count\)/)).toBe(1);
     expect(store.project.compactions).toHaveLength(1);
   });

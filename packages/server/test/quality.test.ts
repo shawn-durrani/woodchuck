@@ -561,9 +561,9 @@ describe("settings, arguments and the report", () => {
 
   it("prices tokens and estimates a run from each task's range", () => {
     const tokens = { input: 1e6, cached: 1e6, written: 1e6, output: 1e6 };
-    expect(costUsd(tokens, "claude-sonnet-5-5", "1h")).toBeCloseTo(2 + 0.2 + 4 + 10, 6);
-    expect(costUsd(tokens, "claude-opus-5-5", "5m")).toBeCloseTo((2 + 0.2 + 2.5 + 10) * 2, 6);
-    const [low, high] = estimateUsd(QUALITY_TASKS, 2, 3, "claude-sonnet-5-5");
+    expect(costUsd(tokens, "claude-sonnet-5-6", "1h")).toBeCloseTo(2 + 0.1 + 4 + 10, 6);
+    expect(costUsd(tokens, "claude-opus-5-5", "5m")).toBeCloseTo((2 + 0.1 + 2.5 + 10) * 2, 6);
+    const [low, high] = estimateUsd(QUALITY_TASKS, 2, 3, "claude-sonnet-5-6");
     expect(low).toBeCloseTo(QUALITY_TASKS.reduce((s, t) => s + t.usd[0], 0) * 6, 6);
     expect(high).toBeGreaterThan(low);
   });

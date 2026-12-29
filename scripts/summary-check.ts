@@ -51,7 +51,7 @@ if (!hasCredentials()) {
   process.exit(1);
 }
 
-const scale = ({ "claude-sonnet-5-5": 1, "claude-opus-5-5": 2, "claude-fable-5-1": 5 } as Record<string, number>)[MODEL] ?? 1;
+const scale = ({ "claude-sonnet-5-6": 1, "claude-opus-5-5": 2, "claude-fable-5-1": 5 } as Record<string, number>)[MODEL] ?? 1;
 console.log(`Cost warning: this builds an invented chat of up to ${3 + GROW.length} turns on ${MODEL} at ${EFFORT} effort, asks for a summary and runs one more turn.`);
 console.log(`Your Anthropic account pays for it. Expect roughly US$${(1 * scale).toFixed(2)} to US$${(3 * scale).toFixed(2)}.`);
 console.log("Starting in 5 seconds. Press Ctrl-C to stop.\n");

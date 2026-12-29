@@ -38,7 +38,7 @@ import {
   type ViewCommand,
   type ViewName,
 } from "@woodchuck/core";
-import { defaultClient, followUp, hasCredentials, isModel, MODEL, MODELS, Turn, userLine, type AttachmentType, type ImageType, type MessagesClient, type TurnInput } from "./agent.js";
+import { currentModel, defaultClient, followUp, hasCredentials, isModel, MODEL, MODELS, Turn, userLine, type AttachmentType, type ImageType, type MessagesClient, type TurnInput } from "./agent.js";
 import { BACKUP_DEFAULTS, Backups, readBackupSettings, type BackupSettings } from "./backup.js";
 import { ghCli, GITHUB_OFF, parseRepo, repoFromEnv, type GitHub } from "./github.js";
 import { PartsLibrary, searchParts } from "./library.js";
@@ -234,7 +234,7 @@ export function createApp(opts: {
       chat: p.chat.slice(-400),
       waiting: p.pending?.waiting.map((w) => w.kind) ?? [],
       busy: turn !== null,
-      model: p.model && isModel(p.model) ? p.model : MODEL,
+      model: currentModel(p.model) ?? MODEL,
       models: MODELS,
       has_key: opts.client !== undefined || hasCredentials(),
       // Whether the AI blend can run. Only whether a key is set, never the key.

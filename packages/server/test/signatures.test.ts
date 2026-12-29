@@ -26,7 +26,7 @@ const NO_SIGNATURE = "messages.0.content.0: a `compaction` block with `content` 
 /** One reply as the API streams it: its blocks' events between the message's start and stop. */
 function streamed(blocks: Event[][], stop = "end_turn", usage: Event = { input_tokens: 40, output_tokens: 0 }, last: Event = { output_tokens: 60 }): Event[] {
   return [
-    { type: "message_start", message: { id: "msg_fake", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [], stop_reason: null, stop_sequence: null, usage } },
+    { type: "message_start", message: { id: "msg_fake", type: "message", role: "assistant", model: "claude-sonnet-5-6", content: [], stop_reason: null, stop_sequence: null, usage } },
     ...blocks.flatMap((events, index) => [...events.map((e) => ({ ...e, index })), { type: "content_block_stop", index }]),
     { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: last },
     { type: "message_stop" },
@@ -55,7 +55,7 @@ const onDemandReply = (content: string, signature: string) =>
     iterations: [{ type: "compaction", input_tokens: 2_000, cache_read_input_tokens: 118_000, output_tokens: 900 }],
   });
 /** A plain request, for reading one reply straight off the client. */
-const ASK: Anthropic.Beta.MessageCreateParamsStreaming = { model: "claude-sonnet-5-5", max_tokens: 100, messages: [{ role: "user", content: "A bookshelf for Sam" }], stream: true };
+const ASK: Anthropic.Beta.MessageCreateParamsStreaming = { model: "claude-sonnet-5-6", max_tokens: 100, messages: [{ role: "user", content: "A bookshelf for Sam" }], stream: true };
 /** A reply's token counts, as the chat size the next request carries. */
 const size = (n: number) => ({ input_tokens: 40, cache_read_input_tokens: n - 100, output_tokens: 0 });
 
@@ -234,7 +234,7 @@ describe("a chat whose older summary has no signature", () => {
   });
 
   it("keeps the API's own summaries when the whole chat is too long for one request, and says so once", async () => {
-    await pastAnUnsignedSummary(`A fir bookshelf for Sam. ${"Long notes. ".repeat(Math.ceil((wholeChatLimit("claude-sonnet-5-5") * 3) / 12))}`);
+    await pastAnUnsignedSummary(`A fir bookshelf for Sam. ${"Long notes. ".repeat(Math.ceil((wholeChatLimit("claude-sonnet-5-6") * 3) / 12))}`);
     await summaries.settled();
     replies.push([{ type: "text", text: "Two oak shelves." }, tokens(140_000)]);
     await say(client, "Two shelves");
