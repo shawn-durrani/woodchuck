@@ -307,6 +307,28 @@ the cabinet, builds the carcass and tries wax glides. The refusal sends it
 to runners, the checks pass, and the cut list has the runners and nothing
 to buy.
 
+### Where screws and dowels go
+
+The core tests hold an invented drawer, 400 mm wide and 120 mm high, with
+its front screwed on from inside. Its four screws are pinned to their
+places, clear of the bottom's groove, with the drawer facing five ways. The
+groove moves up, and the row goes over it or under it, whichever is nearer.
+A box too low to have a clear place gets its warning or error, with the
+words pinned. The cut list, the drilling list, the part's sheet and the
+drawings are held to the same places. Joints added in another order give
+the same places too.
+
+One to six screws are pinned on a plain patch, along with a small patch and
+a narrow one. A 35 mm screw through 15 mm into 18 mm is an error, 32 mm is
+a warning and 30 mm is clean. Lengths left out are held to stopping short
+in thin stock. Copies in an array share their places, even when only one
+has something in the way, and a joint on one copy alone gets its
+own. Dowels are held to the same layout, with matching holes in both parts.
+
+A joint into an edge keeps its line, and a screw slides along it past a
+groove or another joint's screw. Tight cases pin the words for screws that
+meet, a head with no room and a hole too near an edge.
+
 ### Dominos
 
 The core tests join an invented bedside carcass in 18 mm ply with Dominos,

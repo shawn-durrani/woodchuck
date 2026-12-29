@@ -220,7 +220,7 @@ export function recordConsoleOps(): Op[] {
     { op: "add_joint", id: "bottom_in_side_r", type: "groove", host: "drawer_side_r", guest: "drawer_bottom", depth: "5" },
     { op: "add_joint", id: "bottom_in_box_front", type: "groove", host: "drawer_box_front", guest: "drawer_bottom", depth: "5" },
     { op: "add_joint", id: "bottom_in_box_back", type: "groove", host: "drawer_box_back", guest: "drawer_bottom", depth: "5" },
-    { op: "add_joint", id: "front_to_box", type: "screws", host: "false_front", guest: "drawer_box_front", count: 4 },
+    { op: "add_joint", id: "front_to_box", type: "screws", host: "drawer_box_front", guest: "false_front", count: 4 },
     {
       op: "set_hardware",
       id: "slides",
