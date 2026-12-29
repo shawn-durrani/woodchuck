@@ -14,7 +14,8 @@
 // list and a hardware list. The arrangement's views are drawn solid, so
 // hidden edges don't show there yet. A part its cuts shape is drawn as its
 // true outline, with its holes left open, and its sheet sizes the slopes,
-// the ends and the cutouts.
+// the ends and the cutouts. A bevel is drawn again at full size, looking
+// along its edge, with the sizes to set out and the saw's tilt.
 
 import { runChecks } from "./checks.js";
 import { AXIS_INDEX, DOMINO_MORTISE, type Box, type DeriveResult, type DerivedJoint, type DerivedPart, type Machining, type Vec3 } from "./derive.js";
@@ -22,8 +23,9 @@ import { JOINT_LIBRARY } from "./joints.js";
 import { cutList, dominoWidth, machiningText, machiningWith, roundCut, sideName, type CutList, type CutRow } from "./cutlist.js";
 import { fmt } from "./expr.js";
 import { cutLayout, ripped, rowBoards, type CutLayout, type StockPiece } from "./layout.js";
-import { cutOutline } from "./profile.js";
-import { signedArea, sliceIntervals, type Loop, type Pt } from "./shape.js";
+import { bevelAngle, bevelledBody, bevelReach, type SolvedBevel } from "./bevel.js";
+import { cutOutline, onlyBevelled } from "./profile.js";
+import { segmentDistance, signedArea, sliceIntervals, type Loop, type Pt } from "./shape.js";
 import { AXES, AXIS_FACES, FACE_AXIS, FACE_IS_MAX, type Axis, type Design, type Face } from "./types.js";
 import { HARDWARE_MATERIAL, hardwareParts, paintOrder, partFaces, projectPoint, type ViewName } from "./views.js";
 
@@ -61,19 +63,22 @@ export interface SheetDim {
   /**
    * A world axis on the arrangement, and length, width or thickness on a
    * part. A part's shape adds its right end, and for a slope the edge or
-   * end it's on, such as top edge.
+   * end it's on, such as top edge. A bevel's reach is along the face it
+   * comes off, such as back face.
    */
   along: string;
   /**
    * An angle is a slope's, with its run along the part and its rise across
    * it in values_mm. The middle of a part laid out symmetrically is its
-   * distance from the left end.
+   * distance from the left end. A bevel's is how far it reaches over its
+   * face, with the wood it leaves and takes across the thickness in the
+   * chain beside it.
    */
-  kind: "overall" | "chain" | "angle" | "middle";
+  kind: "overall" | "chain" | "angle" | "middle" | "bevel";
   values_mm: number[];
   /** The gaps between panels in a chain, in order. */
   openings_mm?: number[];
-  /** A slope's angle to the edge or end it was cut from. */
+  /** A slope's angle to the edge or end it was cut from, or a bevel's tilt from square. */
   angle_deg?: number;
   /** The n in 1:n, for a detail drawn larger than its sheet. */
   scale?: number;
@@ -784,18 +789,22 @@ interface Frame {
  * face, or its outside face when it stands upright, as its face side. A part
  * whose front is an end, such as a drawer side, takes its top edge and its
  * outside face. A face edge has to be straight, so an edge a slope cuts
- * gives way to the edge opposite it.
+ * gives way to the edge opposite it. A bevelled edge does too, unless the
+ * one opposite is cut as well, since a square stands better on a whole edge.
  */
 export function referenceFaces(part: Pick<DerivedPart, "thickness_axis" | "width_axis" | "nominal" | "profile">, middleX: number): { side: Face; edge: Face } {
   const outside: Face = (part.nominal.min[0]! + part.nominal.max[0]!) / 2 > middleX + EPS ? "right" : "left";
   const pick = (axis: Axis, broad: boolean): Face => (axis === "z" ? "front" : axis === "y" ? "top" : broad ? outside : "left");
   let edge = pick(part.width_axis, false);
   const pr = part.profile;
-  const sloped = pr?.outline_mm.some((q, i) => {
-    const b = pr.outline_mm[(i + 1) % pr.outline_mm.length]!;
-    return pr.edge_faces[i] === edge && Math.abs(b[0] - q[0]) > EPS && Math.abs(b[1] - q[1]) > EPS;
-  });
-  if (sloped) edge = AXIS_FACES[part.width_axis][FACE_IS_MAX[edge] ? 0 : 1];
+  const sloped = (f: Face) =>
+    !!pr?.outline_mm.some((q, i) => {
+      const b = pr.outline_mm[(i + 1) % pr.outline_mm.length]!;
+      return pr.edge_faces[i] === f && Math.abs(b[0] - q[0]) > EPS && Math.abs(b[1] - q[1]) > EPS;
+    });
+  const bevelled = (f: Face) => !!pr?.bevels?.some((b) => b.edge === f);
+  const other = AXIS_FACES[part.width_axis][FACE_IS_MAX[edge] ? 0 : 1];
+  if (sloped(edge) || (bevelled(edge) && !sloped(other) && !bevelled(other))) edge = other;
   return { side: pick(part.thickness_axis, true), edge };
 }
 
@@ -1025,19 +1034,146 @@ function cornersOf(loop: P[]): P[] {
   });
 }
 
-/** A shaped part's outline, holes and slopes on its face view, or null for a part with no shape. */
+/** A bevel on its part's sheet: the side of the drawing it runs along, and the side it comes off. */
+interface FrameBevel {
+  bevel: SolvedBevel;
+  /** The edge's axis on the drawing, 0 along and 1 up, and whether it's the high side of it. */
+  k: 0 | 1;
+  high: boolean;
+  /** Whether it comes off the face you look down on. */
+  shows: boolean;
+}
+
+/** One part's bevels on its sheet, and the lines they make on the face view. */
+interface FrameBevels {
+  all: FrameBevel[];
+  /** Where each bevel starts on its face, and the mitres where two meet. */
+  lines: { a: P; b: P; shows: boolean }[];
+}
+
+function bevelsInFrame(f: Frame): FrameBevels | null {
+  const p = f.part;
+  const pr = p.profile;
+  const cut = cutOutline(p);
+  if (!pr?.bevels || !cut) return null;
+  const size = (a: Axis) => p.nominal.max[AXIS_INDEX[a]] - p.nominal.min[AXIS_INDEX[a]];
+  const all = pr.bevels.map((bevel): FrameBevel => {
+    const k = FACE_AXIS[bevel.edge] === f.L ? 0 : 1;
+    return { bevel, k, high: frameFace(f, k, true) === bevel.edge, shows: frameFace(f, 2, true) === bevel.side };
+  });
+  const loops = [cut.outline, ...cut.holes];
+  const edges = loops.flatMap((l) => l.map((a, i) => [a, l[(i + 1) % l.length]!] as const));
+  const seen = new Set<string>();
+  const lines: FrameBevels["lines"] = [];
+  for (const facet of bevelledBody(loops, pr.bevels, pr.u, [size(pr.u), size(pr.v)], size(f.T)).facets) {
+    for (const l of facet.loops) {
+      l.forEach((a, i) => {
+        const b = l[(i + 1) % l.length]!;
+        const m: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        // The part's own edges are drawn already.
+        if (edges.some(([x, y]) => segmentDistance(m, m, x, y) < EPS)) return;
+        const key = [facet.bevel.side, ...m.map((v) => v.toFixed(2))].join();
+        if (seen.has(key)) return;
+        seen.add(key);
+        lines.push({ a: onFace(f, a), b: onFace(f, b), shows: frameFace(f, 2, true) === facet.bevel.side });
+      });
+    }
+  }
+  return { all, lines };
+}
+
+/** The sides a part shows end on, as the drawing sees it: the edge view along its length, or the end view across its width. Between lo and hi, with the bevels on its two far sides cut off. */
+function bevelledSide(f: Frame, bevels: FrameBevel[], k: 0 | 1, lo: number, hi: number): P[] {
+  const at = (high: boolean, shows: boolean) => bevels.find((b) => b.k === k && b.high === high && b.shows === shows)?.bevel;
+  const T = f.size.T;
+  const corner = (high: boolean, top: boolean): P[] => {
+    const b = at(high, top);
+    const q = high ? hi : lo;
+    const z = top ? T : 0;
+    if (!b) return [[q, z]];
+    const square: P = [q, top ? T - b.across_mm : b.across_mm];
+    const start: P = [high ? hi - b.down_mm : lo + b.down_mm, z];
+    // Round the side the same way: low then high underneath, high then low on top.
+    return high === top ? [square, start] : [start, square];
+  };
+  return [...corner(false, false), ...corner(true, false), ...corner(true, true), ...corner(false, true)];
+}
+
+/** Where a bevel starts through the thickness on the drawing. */
+const squareAt = (f: Frame, b: FrameBevel) => (b.shows ? f.size.T - b.bevel.across_mm : b.bevel.across_mm);
+
+/** What to cut for each bevel, in the drawing's words, with where its balloon points. */
+function bevelNotes(f: Frame, bevels: FrameBevel[]): { text: string; at: P }[] {
+  return bevels.map(({ bevel: b, k, high }) => {
+    const where = sideName(f.part, b.edge);
+    const full = k === 0 ? f.size.L : f.size.W;
+    const half = b.down_mm / 2;
+    const q = high ? full - half : half;
+    // A third of the way along its edge, clear of what sits in the middle.
+    const at: P = k === 0 ? [q, f.size.W / 3] : [f.size.L / 3, q];
+    const keeps = frameFace(f, 2, frameFace(f, 2, true) !== b.side);
+    return {
+      text: `${where[0]!.toUpperCase()}${where.slice(1)} bevelled ${num(b.across_mm)} across the thickness and ${num(b.down_mm)} ${bevelReach(b)}, ${bevelAngle(b)}, leaving ${num(b.left_mm)} square at the ${keeps}.`,
+      at,
+    };
+  });
+}
+
+/** One edge's bevels drawn larger, looking along the edge: its true shape, with the sizes to set out and the saw's tilt. */
+interface BevelSection {
+  edge: Face;
+  bevels: FrameBevel[];
+  /** How far in from the edge it draws. */
+  depth_mm: number;
+  caption: string[];
+}
+
+function bevelSections(f: Frame, bevels: FrameBevel[]): BevelSection[] {
+  return [...new Set(bevels.map((b) => b.bevel.edge))].map((edge) => {
+    const own = bevels.filter((b) => b.bevel.edge === edge);
+    const reach = Math.max(...own.map((b) => b.bevel.down_mm));
+    const full = own[0]!.k === 0 ? f.size.L : f.size.W;
+    const left = f.size.T - own.reduce((s, b) => s + b.bevel.across_mm, 0);
+    const keeps = own.length > 1 ? "in the middle" : `at the ${frameFace(f, 2, !own[0]!.shows)}`;
+    return {
+      edge,
+      bevels: own,
+      depth_mm: Math.min(full, reach + Math.max(6, reach / 2)),
+      caption: [...own.map((b) => `Off the ${b.bevel.side} face, ${bevelAngle(b.bevel)}`), `${num(left)} left square ${keeps}`],
+    };
+  });
+}
+
+const sectionLabel = (f: Frame, s: BevelSection, scale: number) => `Bevel on the ${sideName(f.part, s.edge)}, 1:${scale}`;
+
+/** The room a row of bevel sections takes at 1:scale: each one's left edge for its wood, and the row's size. */
+function bevelRow(f: Frame, sections: BevelSection[], scale: number) {
+  const side = dimMargin(1);
+  const wood = f.size.T / scale;
+  const boxes = sections.map((s) => {
+    const words = Math.max(textWidth_mm(sectionLabel(f, s, scale), 3, true), ...s.caption.map((l) => textWidth_mm(l, CAPTION)));
+    return { w: Math.max(side * 2 + wood, words + 4), h: dimMargin(1) + s.depth_mm / scale + LABEL + s.caption.length * 3.2 };
+  });
+  return { scale, boxes, side, w: boxes.reduce((t, b) => t + b.w, 0) + 10 * (boxes.length - 1), h: Math.max(...boxes.map((b) => b.h)) };
+}
+
+/** A place on the part's face, from its corner at nominal.min, on the face view. */
+function onFace(f: Frame, q: Pt): P {
+  const p = f.part;
+  const w: Vec3 = [...p.nominal.min];
+  w[AXIS_INDEX[p.profile!.u]] += q[0];
+  w[AXIS_INDEX[p.profile!.v]] += q[1];
+  const c = inFrame(f, w);
+  return [c[0], c[1]];
+}
+
+/** A shaped part's outline, holes and slopes on its face view, or null for a part that keeps its blank's outline. */
 function shapeInFrame(f: Frame): FrameShape | null {
   const p = f.part;
   const pr = p.profile;
   const cut = cutOutline(p);
-  if (!pr || !cut) return null;
-  const flat = (q: Pt): P => {
-    const w: Vec3 = [...p.nominal.min];
-    w[AXIS_INDEX[pr.u]] += q[0];
-    w[AXIS_INDEX[pr.v]] += q[1];
-    const c = inFrame(f, w);
-    return [c[0], c[1]];
-  };
+  if (!pr || !cut || onlyBevelled(p)) return null;
+  const flat = (q: Pt) => onFace(f, q);
   let outline = cut.outline.map(flat);
   let holes: FrameHole[] = pr.holes.map((h) => ({
     pts: h.points_mm.map(flat),
@@ -1175,7 +1311,7 @@ export interface PartSheetText {
   material: string;
   /** The side of the piece each view shows, such as "bottom face", "front edge" and "right end". */
   views: { face: string; edge: string; end: string };
-  /** One line per piece of machining, then one for each slope and hole, numbered as on the sheet. */
+  /** One line per piece of machining, then one for each slope, hole and bevel, numbered as on the sheet. */
   notes: string[];
   /** The face side and face edge to mark on the part. */
   reference: string;
@@ -1188,6 +1324,7 @@ function sheetWords(row: CutRow, d: DeriveResult, sheet: number): PartSheetText 
   const part = d.byId.get(row.parts[0]!)!;
   const f = frameOf(part, d);
   const shape = shapeInFrame(f);
+  const bevels = bevelsInFrame(f);
   const looks = viewSides(f);
   return {
     sheet,
@@ -1198,7 +1335,7 @@ function sheetWords(row: CutRow, d: DeriveResult, sheet: number): PartSheetText 
     cut: `Cut to ${fmt(row.length_mm)} long × ${fmt(row.width_mm)} wide × ${fmt(row.thickness_mm)} thick`,
     material: `${row.material_name}${row.grain ? ", grain along the length" : ""}`,
     views: { face: sideName(part, looks.face), edge: sideName(part, looks.edge), end: sideName(part, looks.end) },
-    notes: [...part.machining.map((m) => noteText(f, m, d)), ...(shape ? shapeNotes(f, shape).map((x) => x.text) : [])],
+    notes: [...part.machining.map((m) => noteText(f, m, d)), ...(shape ? shapeNotes(f, shape).map((x) => x.text) : []), ...(bevels ? bevelNotes(f, bevels.all).map((x) => x.text) : [])],
     reference: referenceText(f),
     positions: positionsText(f),
   };
@@ -1240,9 +1377,10 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   const top = hy + 4;
 
   // The notes: one numbered line per piece of machining, then one for each
-  // slope and hole the part's cuts make, under the views.
+  // slope, hole and bevel the part's cuts make, under the views.
   const shape = shapeInFrame(f);
-  const shaped = shape ? shapeNotes(f, shape) : [];
+  const bevels = bevelsInFrame(f);
+  const shaped = [...(shape ? shapeNotes(f, shape) : []), ...(bevels ? bevelNotes(f, bevels.all) : [])];
   // They're left off unless asked, which leaves their room to the details. A part with nothing to cut still says so.
   const notes = withNotes ? words.notes : [];
   const plain = !words.notes.length;
@@ -1345,7 +1483,12 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     const marginLeft = Math.max(dimMargin((cY ? 1 : 0) + (own ? 1 : 0) + 1), dimMargin(1));
     return { s, plan, mid, holesY: own?.drilled ?? null, chainX: cX, chainY: cY, marginTop, marginLeft, w: marginLeft + L / s + gapRight + T / s + 2, h: marginTop + W / s + GAP + T / s + LABEL };
   };
-  const fits = (z: { w: number; h: number }) => z.w <= area.w && z.h <= bottom - top;
+  // Each bevel is drawn larger under the views, full size where there's room, since a sheet's own scale hides it.
+  // It shares its row with any details of spots too small to read.
+  const sections = bevels ? bevelSections(f, bevels.all) : [];
+  const profiles = sections.length ? (DRAWING_SCALES.map((x) => bevelRow(f, sections, x)).find((r) => r.w <= area.w && r.h <= (bottom - top) * 0.45) ?? null) : null;
+  const under = profiles ? GAP + profiles.h : 0;
+  const fits = (z: { w: number; h: number }) => z.w <= area.w && z.h <= bottom - top - under;
   // The largest scale that fits, with a row of details under the views
   // where numbers would print over each other, at the largest scale that
   // leaves room for them.
@@ -1362,7 +1505,7 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
       chosen = z;
       break;
     }
-    shelf = detailRow(z.plan.details, scale, L, W, area.w, bottom - top - z.h - GAP);
+    shelf = detailRow(z.plan.details, scale, L, W, area.w - (profiles ? profiles.w + GAP : 0), bottom - top - z.h - GAP);
     if (shelf) {
       chosen = z;
       break;
@@ -1376,11 +1519,14 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   );
   // A Domino's setup is in its detail's caption, so a sheet with no room for its details keeps its notes.
   if (!withNotes && !shelf && items.some((i) => i.zoom)) return partSheet(row, d, paper, true);
+  // So does one with no room for its bevels, whose sizes are in the notes too.
+  if (!withNotes && sections.length && !profiles) return partSheet(row, d, paper, true);
   const { s, marginTop, marginLeft } = chosen;
   const mainX = chosen.chainX;
   const mainY = chosen.chainY;
   sheet.scale = s;
-  const groupH = chosen.h + (shelf ? GAP + shelf.h : 0);
+  const groupH = chosen.h + (shelf || profiles ? GAP + Math.max(shelf?.h ?? 0, profiles?.h ?? 0) : 0);
+  const rowW = (shelf?.w ?? 0) + (profiles?.w ?? 0) + (shelf && profiles ? GAP : 0);
   const fx = area.x + marginLeft + Math.max(0, (area.w - chosen.w) / 2);
   const fy = top + marginTop + Math.max(0, (bottom - top - groupH) / 2);
   const ex = fx;
@@ -1400,6 +1546,12 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     return [x, y, Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])] as const;
   };
 
+  // The edge and end views' own outlines. A bevel along one of their far sides shows its true slope there.
+  const sideView = (k: 0 | 1, lo: number, hi: number) => {
+    const at = (q: P) => (k === 0 ? edge(q[0], q[1]) : end(q[1], q[0]));
+    if (bevels?.all.some((b) => b.k === k)) pen.shape(bevelledSide(f, bevels.all, k, lo, hi).map(at), { stroke_mm: OUTLINE, fill: "#ffffff" });
+    else pen.rect(...rectOf(at([lo, 0]), at([hi, T])), { stroke_mm: OUTLINE, fill: "#ffffff" });
+  };
   if (shape) {
     // The shape you cut on the face view, with its holes open. The edge and
     // end views are the outline seen from below and from the right, with a
@@ -1410,8 +1562,8 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
       shape.outline.map(([x, y]) => face(x, y)),
       { stroke_mm: OUTLINE, fill: "#ffffff", holes: shape.holes.map((h) => h.pts.map(([x, y]) => face(x, y))) },
     );
-    pen.rect(...rectOf(edge(x0, 0), edge(x1, T)), { stroke_mm: OUTLINE, fill: "#ffffff" });
-    pen.rect(...rectOf(end(0, y0), end(T, y1)), { stroke_mm: OUTLINE, fill: "#ffffff" });
+    sideView(0, x0, x1);
+    sideView(1, y0, y1);
     for (const x of seenLines(shape, 0)) pen.line(...edge(x, 0), ...edge(x, T), OUTLINE);
     for (const y of seenLines(shape, 1)) pen.line(...end(0, y), ...end(T, y), OUTLINE);
     for (const h of shape.holes) {
@@ -1420,8 +1572,23 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     }
   } else {
     pen.rect(...rectOf(face(0, 0), face(L, W)), { stroke_mm: OUTLINE, fill: "#ffffff" });
-    pen.rect(...rectOf(edge(0, 0), edge(L, T)), { stroke_mm: OUTLINE, fill: "#ffffff" });
-    pen.rect(...rectOf(end(0, 0), end(T, W)), { stroke_mm: OUTLINE, fill: "#ffffff" });
+    sideView(0, 0, L);
+    sideView(1, 0, W);
+  }
+  if (bevels) {
+    // Where each bevel starts on its face, and where it meets the square edge on the view that looks at that edge.
+    for (const l of bevels.lines) pen.line(...face(...l.a), ...face(...l.b), l.shows ? OUTLINE : FINE, !l.shows);
+    const spans = [shape ? extent(shape.outline, 0) : [0, L], shape ? extent(shape.outline, 1) : [0, W]] as const;
+    for (const b of bevels.all) {
+      const z = squareAt(f, b);
+      const across: 0 | 1 = b.k === 0 ? 1 : 0;
+      // The edge view looks at the low edge and the end view at the high end, so the opposite one is out of sight.
+      const seen = b.k === 1 ? !b.high : b.high;
+      for (const [q0, q1] of sliceIntervals([bevelledSide(f, bevels.all, across, ...(spans[across] as [number, number]))], 1, z)) {
+        const at = (q: number) => (across === 0 ? edge(q, z) : end(z, q));
+        pen.line(...at(q0), ...at(q1), seen ? OUTLINE : FINE, !seen);
+      }
+    }
   }
 
   // Machining: hidden first, so what shows is drawn over it.
@@ -1541,7 +1708,7 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   // face view it shows.
   if (chosen.plan && shelf) {
     const ds = shelf.ds;
-    let x = area.x + Math.max(0, (area.w - shelf.w) / 2);
+    let x = area.x + Math.max(0, (area.w - rowW) / 2);
     const rowTop = fy - marginTop + chosen.h + GAP;
     chosen.plan.details.forEach((dt, i) => {
       const box = shelf!.boxes[i]!;
@@ -1607,6 +1774,54 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
         pen.text(cx + r + 0.8, cy + 1, dt.letter, { size_mm: 3, bold: true });
       }
       x += box.w + GAP;
+    });
+  }
+
+  // Each bevel at its own scale, looking along its edge with the edge at the top.
+  if (profiles) {
+    const { scale: bs, side } = profiles;
+    let x = area.x + Math.max(0, (area.w - rowW) / 2) + (shelf ? shelf.w + GAP : 0);
+    const rowTop = fy - marginTop + chosen.h + GAP;
+    sections.forEach((sec, i) => {
+      const box = profiles.boxes[i]!;
+      const x0 = x + Math.max(side, (box.w - T / bs) / 2);
+      const y0 = rowTop + dimMargin(1);
+      // The face you look down on goes on the left, as on the end view.
+      const at = (zz: number, down: number): [number, number] => [x0 + (T - zz) / bs, y0 + down / bs];
+      const left = sec.bevels.find((b) => b.shows)?.bevel;
+      const right = sec.bevels.find((b) => !b.shows)?.bevel;
+      const [a0, a1] = [left?.across_mm ?? 0, right?.across_mm ?? 0];
+      const foot = sec.depth_mm;
+      const wood: [number, number][] = [
+        ...(left ? [at(T, left.down_mm), at(T - a0, 0)] : [at(T, 0)]),
+        ...(right ? [at(a1, 0), at(0, right.down_mm)] : [at(0, 0)]),
+        at(0, foot),
+        at(T, foot),
+      ];
+      // The outline, open at the foot, where a break line cuts the part off.
+      wood.slice(0, -1).forEach((q, n) => n < wood.length - 2 && pen.line(...q, ...wood[n + 1]!, OUTLINE));
+      pen.line(...wood[wood.length - 1]!, ...wood[0]!, OUTLINE);
+      const [bx, by] = at(T, foot);
+      const mid = bx + T / bs / 2;
+      const step = Math.min(1.2, T / bs / 6);
+      const zig: [number, number][] = [[bx - 1, by], [mid - step, by], [mid - step / 3, by - 1.2], [mid + step / 3, by + 1.2], [mid + step, by], [bx + T / bs + 1, by]];
+      zig.slice(1).forEach((q, n) => pen.line(...zig[n]!, ...q, THIN));
+
+      const marks = uniqueSorted([0, a0, T - a1, T]);
+      const values = gapsBetween(marks.map(roundCut));
+      dimRow(pen, "above", y0, y0 - DIM_FIRST, marks.map((v) => x0 + v / bs), values);
+      const view = `bevel on the ${sideName(part, sec.edge)}`;
+      sheet.dims.push({ view, along: "thickness", kind: "chain", values_mm: values, scale: bs });
+      for (const [b, where] of [[left, "left"], [right, "right"]] as const) {
+        if (!b) continue;
+        const wall = where === "left" ? x0 : x0 + T / bs;
+        dimRow(pen, where, wall, wall + (where === "left" ? -1 : 1) * DIM_FIRST, [y0 + b.down_mm / bs, y0], [roundCut(b.down_mm)]);
+        sheet.dims.push({ view, along: `${b.side} face`, kind: "bevel", values_mm: [roundCut(b.down_mm)], angle_deg: Math.round(b.angle_deg * 10) / 10, scale: bs });
+      }
+      const words = y0 + foot / bs;
+      pen.text(x + box.w / 2, words + 5.5, sectionLabel(f, sec, bs), { size_mm: 3, bold: true, anchor: "middle" });
+      sec.caption.forEach((line, n) => pen.text(x + box.w / 2, words + 9 + n * 3.2, line, { size_mm: CAPTION, anchor: "middle" }));
+      x += box.w + 10;
     });
   }
 
@@ -1715,7 +1930,9 @@ function cutListSheets(list: CutList, d: DeriveResult, paper: Paper, sheetOf: Ma
   // The kinds of machining, counted. The row's own sheet has the detail.
   const summary = (r: CutRow) => {
     const counts = new Map<string, number>();
-    for (const m of d.byId.get(r.parts[0]!)?.machining ?? []) counts.set(m.label, (counts.get(m.label) ?? 0) + 1);
+    const part = d.byId.get(r.parts[0]!);
+    for (const m of part?.machining ?? []) counts.set(m.label, (counts.get(m.label) ?? 0) + 1);
+    for (const _ of part?.profile?.bevels ?? []) counts.set("bevel", (counts.get("bevel") ?? 0) + 1);
     return [...counts].map(([label, n]) => (n > 1 ? `${label} ×${n}` : label)).join(", ");
   };
   const parts = list.rows.reduce((s, r) => s + r.qty, 0);

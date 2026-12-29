@@ -465,6 +465,29 @@ describe("a cut's editor", () => {
     expect(out).toContain("Enter or leaving the box makes it, and Esc puts it back.");
   });
 
+  it("gives a bevel its two sizes and no choice of edge, with its edge lit", () => {
+    const d = applyOps(cabinet(), [{ op: "set_edge_bevel", id: "back", cut: "lip", edge: "top", side: "front", across: "5", down: "10", note: "Finger pull" }]);
+    const panel = panelOf(d, "back");
+    const cut = panel.cuts![0]!;
+    const fields = fieldsOf(cut, panel);
+    expect(cutTitle(cut, partOf(d, "back"))).toBe("Bevelled edge");
+    // The fields make the same cut again, and typing changes only what was typed.
+    expect(applyOps(d, [opOf("back", "lip", fields)])).toEqual(d);
+    expect(applyOps(d, [opOf("back", "lip", withField(fields, "across", "7"))]).parts.find((p) => p.id === "back")!.cuts).toEqual([{ ...cut, across: "7" }]);
+    expect(withField(fields, "edge", "left")).toEqual(fields);
+    const out = editor(d, "back");
+    expect(out).not.toContain('role="radio"');
+    expect(out).toContain("Bevel along the top edge, off the front face");
+    expect(out).toContain('value="5"');
+    expect(out).toContain('value="10"');
+    expect(out).toContain('<line class="fd-edge on"');
+    const state = stateOf(d);
+    const row = renderToStaticMarkup(createElement(ShapeSection, { now: state, part: state.derived.parts.find((p) => p.id === "back")!, panel, canEdit: true }));
+    expect(row).toContain("<strong>Bevelled edge</strong>");
+    expect(row).toContain(">Remove</button>");
+    expect(row).toContain("leaving 7 mm square at the back");
+  });
+
   it("gives a hole its centre and diameter, and folds the note away", () => {
     const out = editor(added(cabinet(), "back", "round").design, "back");
     expect(out).not.toContain('role="radio"');

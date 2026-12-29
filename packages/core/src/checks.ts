@@ -11,6 +11,7 @@ import { roundCut } from "./cutlist.js";
 import { fmt, gapPartsOf, refsOf } from "./expr.js";
 import { fitsLengths, fitsSheet, materialStock, stockSettings } from "./layout.js";
 import { JOINT_LIBRARY } from "./joints.js";
+import { bevelledAway } from "./bevel.js";
 import { partPrism } from "./profile.js";
 import { prismGap, prismsOverlap, rectLoop, uncutStretches, type Prism } from "./shape.js";
 import { AXES, FACE_AXIS, FACE_IS_MAX, FACES, hasPartToBuy, type Design, type Face } from "./types.js";
@@ -62,7 +63,7 @@ function intersect(a: Box, b: Box): Box {
 }
 
 /** Problems that can come more than once for the same parts, so their words tell them apart. */
-const KEYED_BY_MESSAGE = new Set(["rule_failed", "rule_error", "rule_reads_cut_face", "hardware_nothing_to_buy", "domino_mortise", "fastener_place"]);
+const KEYED_BY_MESSAGE = new Set(["rule_failed", "rule_error", "rule_reads_cut_face", "hardware_nothing_to_buy", "domino_mortise", "fastener_place", "bevel_joint", "bevel_meets_cut"]);
 
 function keyOf(i: DeriveIssue): string {
   return `${i.code}:${[...i.parts].sort().join(",")}:${KEYED_BY_MESSAGE.has(i.code) ? i.message : ""}`;
@@ -108,6 +109,8 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
     explained.set(k, [...(explained.get(k) ?? []), j.allowed]);
   }
   // A part with cuts is its solid as you cut it, so the checks below see the wood that's really there.
+  // Bevels are the exception. The solid keeps the wood they take, which can only find an overlap too
+  // readily, so each check asks bevelledAway first whether the two only meet where a bevel took the wood.
   const solids = new Map<string, Prism>();
   const solidOf = (p: DerivedPart) => {
     let s = solids.get(p.id);
@@ -122,6 +125,7 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
       const overlap = intersect(pa.box, pb.box);
       const regions = explained.get([pa.id, pb.id].sort().join("|")) ?? [];
       if (regions.some((r) => within(overlap, r))) continue;
+      if (bevelledAway(pa, overlap) || bevelledAway(pb, overlap)) continue;
       let size = [0, 1, 2].map((i) => fmt(overlap.max[i]! - overlap.min[i]!)).join(" × ");
       let by = "by";
       if (pa.profile || pb.profile) {
@@ -144,6 +148,7 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
       for (const p of live) {
         if (p.decor || !boxesOverlap(hb, p.box)) continue;
         const overlap = intersect(hb, p.box);
+        if (bevelledAway(p, overlap)) continue;
         let size = [0, 1, 2].map((i) => fmt(overlap.max[i]! - overlap.min[i]!)).join(" × ");
         let by = "by";
         if (p.profile) {
@@ -199,6 +204,8 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
       const [pa, pb] = [live[a]!, live[b]!];
       if (!(boxesTouch(pa.box, pb.box) || boxesOverlap(pa.box, pb.box))) continue;
       if ((pa.profile || pb.profile) && !solidsMeet(pa, pb)) continue;
+      const where = intersect(pa.box, pb.box);
+      if (bevelledAway(pa, where) || bevelledAway(pb, where)) continue;
       union(pa.id, pb.id);
     }
   }

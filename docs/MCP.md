@@ -132,8 +132,9 @@ with how many more there are.
 
 A part with cuts has its shape on its line too. A slope gives its two ends
 and its angle, such as `top sloped from 150 at the back to 80 at the
-front, 10.4°`. Holes, notches and corners cut off are counted, such as
-`2 holes, 1 notch`.
+front, 10.4°`. Holes, notches, bevels and corners cut off are counted,
+such as `2 holes, 1 notch`. `woodchuck_read` gives a bevel's sizes, its
+angle and the square edge it leaves.
 
 ## Reading the whole design
 

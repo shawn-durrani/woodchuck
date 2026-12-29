@@ -52,6 +52,7 @@ export const PLACES: Record<string, Where> = {
   delete_part: "part",
   set_edge_cut: "part",
   set_cutout: "part",
+  set_edge_bevel: "part",
   delete_cut: "part",
   add_joint: "part",
   delete_joint: "part",
@@ -337,9 +338,10 @@ export function describe(place: Place, look: Lookup): Described {
       break;
     case "set_edge_cut":
     case "set_cutout":
+    case "set_edge_bevel":
     case "delete_cut": {
       // A cut on an original shapes its copies too, so the camera frames them all.
-      verb = place.tool === "set_edge_cut" ? "cut an edge of" : place.tool === "set_cutout" ? "made a cutout in" : "removed a cut from";
+      verb = place.tool === "set_edge_cut" ? "cut an edge of" : place.tool === "set_cutout" ? "made a cutout in" : place.tool === "set_edge_bevel" ? "bevelled an edge of" : "removed a cut from";
       thing = partHere();
       frame = look.parts.filter((p) => p.source === id).map((p) => p.id);
       break;

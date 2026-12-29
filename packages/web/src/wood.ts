@@ -148,7 +148,8 @@ const FRAGMENT_MAIN = /* glsl */ `
 #endif
   vec3 g = vec3(dot(vWoodPos, uL), dot(vWoodPos, uW), dot(vWoodPos, uT));
   bool endGrain = abs(dot(wn, uL)) > 0.5;
-  bool edge = abs(dot(wn, uT)) < 0.5;
+  // A bevel leans into the thickness and shows the plies, so anything that is not flat on a broad face is an edge.
+  bool edge = abs(dot(wn, uT)) < 0.99;
   float fRaw = 1.0; vec3 fTint = vec3(1.0); float fCover = 0.0; vec3 fPigment = vec3(0.0); float fRough = 0.85;
   for (int i = 0; i < 6; i++) {
     if (i == wFace) { fRaw = uRaw[i]; fTint = uTint[i]; fCover = uCover[i]; fPigment = uPigment[i]; fRough = uRough[i]; }

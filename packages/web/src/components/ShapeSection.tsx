@@ -224,7 +224,7 @@ export function CutEditor({
   const groups = fieldGroups(panel, fields);
   const more = groups.filter((g) => g.more);
   const shownPart = fits?.after.parts.find((p) => p.id === part.id) ?? part;
-  const drawing = faceDrawing(shownPart, { ...(fields.kind === "edge" ? { edge: fields.edge } : {}), cut: cut.id });
+  const drawing = faceDrawing(shownPart, { ...(fields.kind === "edge" || fields.kind === "bevel" ? { edge: fields.edge } : {}), cut: cut.id });
   const note = result ? draftNote(result, part.id, cut.id) : null;
   const group = (g: FieldGroup) => (
     <div key={g.title} className="cut-group">

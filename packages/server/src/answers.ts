@@ -129,11 +129,11 @@ const UNIT_WORDS: Record<ParamUnit, string> = {
 /** The most a part's shape takes on its line in woodchuck_design. */
 const SHAPE_CHARS = 100;
 
-const CUT_NOUNS = { chamfer: ["corner cut off", "corners cut off"], hole: ["hole", "holes"], notch: ["notch", "notches"] } as const;
+const CUT_NOUNS = { chamfer: ["corner cut off", "corners cut off"], hole: ["hole", "holes"], notch: ["notch", "notches"], bevel: ["bevel", "bevels"] } as const;
 
 /**
  * A shaped part's cuts in a few words: each slope with its two ends and its
- * angle, then a count of corners cut off, holes and notches. "" for a part
+ * angle, then a count of corners cut off, holes, notches and bevels. "" for a part
  * its cuts haven't shaped.
  */
 export function shapeWords(p: Pick<DerivedPart, "source" | "profile">, design: Design): string {
@@ -142,7 +142,7 @@ export function shapeWords(p: Pick<DerivedPart, "source" | "profile">, design: D
   const own = design.parts.find((x) => x.id === p.source)?.cuts ?? [];
   const mm = (n: number | undefined) => fmt(Math.round((n ?? 0) * 10) / 10);
   const out: string[] = [];
-  const counts = { chamfer: 0, hole: 0, notch: 0 };
+  const counts = { chamfer: 0, hole: 0, notch: 0, bevel: 0 };
   for (const c of pr.cuts) {
     if (c.kind !== "slope") {
       counts[c.kind]++;
@@ -159,7 +159,7 @@ export function shapeWords(p: Pick<DerivedPart, "source" | "profile">, design: D
         : `${edge ?? "an edge"} sloped from ${mm(c.start_mm)} at the ${from} to ${mm(c.end_mm)} at the ${to}, ${fmt(angle)}°`,
     );
   }
-  for (const k of ["chamfer", "hole", "notch"] as const) if (counts[k]) out.push(`${counts[k]} ${CUT_NOUNS[k][counts[k] === 1 ? 0 : 1]}`);
+  for (const k of ["chamfer", "hole", "notch", "bevel"] as const) if (counts[k]) out.push(`${counts[k]} ${CUT_NOUNS[k][counts[k] === 1 ? 0 : 1]}`);
   return clip(out.join(", "), SHAPE_CHARS);
 }
 

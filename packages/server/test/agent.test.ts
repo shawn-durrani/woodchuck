@@ -524,6 +524,7 @@ describe("the tool list", () => {
         "request_tool",
         "set_array",
         "set_cutout",
+        "set_edge_bevel",
         "set_edge_cut",
         "set_finish",
         "set_hardware",

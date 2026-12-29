@@ -307,6 +307,7 @@ export const JUDGEMENT_TOOLS: ReadonlySet<string> = new Set([
   "set_hardware",
   "set_edge_cut",
   "set_cutout",
+  "set_edge_bevel",
   "delete_cut",
   "list_library_parts",
   "propose_library_part",
