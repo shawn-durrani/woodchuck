@@ -754,7 +754,12 @@ describe("woodchuck_drawings, woodchuck_photo and woodchuck_history", () => {
     expect((await tool("woodchuck_history", { action: "list" })).text).toMatch(/Named versions, oldest first: "First idea" \([0-9a-f]{7}\), "Final"/);
     expect((await tool("woodchuck_history", { action: "restore", version: "First idea", confirmed: true })).text).toMatch(/^Restored version/);
     expect((await now()).design.params.some((p) => p.name === "history_c")).toBe(false);
-    await twice({ action: "remove_name", version: "Final" });
+    // Back as it was, it's that version again, not a second one the same.
+    await twice({ action: "name", name: "First idea" });
+    expect((await tool("woodchuck_history", { action: "name", name: "Again" })).text).toMatch(/already named "First idea"/);
+    // An id works as well as a name.
+    const id = (await now()).milestones[1]!.sha.slice(0, 7);
+    await twice({ action: "remove_name", version: id });
     await twice({ action: "remove_name", version: "First idea" });
     expect((await now()).milestones).toEqual([]);
   });

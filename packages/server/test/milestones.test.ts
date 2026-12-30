@@ -29,6 +29,7 @@ describe("named versions", () => {
     expect(() => name(one, 2, "TALL")).toThrow(/already a version named "Tall"/);
     expect(() => name(one, 1, "Short")).toThrow(/already named "Tall"/);
     expect(() => name(one, 2, "  ")).toThrow(MilestoneError);
+    expect(() => name(one, 2, "now")).toThrow(/the piece as it is/);
     let all: readonly Milestone[] = [];
     for (let i = 0; i < MAX_MILESTONES; i++) all = name(all, i, `Idea ${i}`);
     expect(() => name(all, 99, "One more")).toThrow(/holds up to/);
@@ -56,7 +57,13 @@ describe("named versions of a design on disk", () => {
     const again = new Store(dir).open(p.slug);
     expect(again.milestones.map((m) => m.name)).toEqual(["Start"]);
     expect(store.versions.show(p.slug, again.milestones[0]!.sha)!.params).toEqual([]);
-    writeFileSync(path.join(p.dir, "milestones.json"), "{}");
-    expect(new Store(dir).open(p.slug).milestones).toEqual([]);
+    // Going back makes a new version, and it's still known by its name.
+    expect(again.atMilestone).toBeUndefined();
+    again.replace(store.versions.show(p.slug, again.milestones[0]!.sha)!, "you", "Go back");
+    expect(again.atMilestone?.name).toBe("Start");
+    for (const damaged of ["{}", '[{"name":']) {
+      writeFileSync(path.join(p.dir, "milestones.json"), damaged);
+      expect(new Store(dir).open(p.slug).milestones).toEqual([]);
+    }
   });
 });

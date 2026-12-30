@@ -30,6 +30,7 @@ const tidy = (s: unknown) => (typeof s === "string" ? s.replace(/\s+/g, " ").tri
 export function milestoneName(raw: unknown): string {
   const name = tidy(raw);
   if (!name || name.length > MAX_MILESTONE_NAME) throw new MilestoneError(`Give the version a name of 1 to ${MAX_MILESTONE_NAME} characters`);
+  if (same(name, "now")) throw new MilestoneError('"Now" is what the piece as it is goes by. Pick another name');
   return name;
 }
 

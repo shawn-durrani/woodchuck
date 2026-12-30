@@ -28,7 +28,7 @@ export function RenderOnly({ params }: { params: URLSearchParams }) {
   const compare = params.get("compare");
   const versions = useNamedVersions(state?.project.slug, state?.milestones ?? NONE, compare === "versions");
   // The named versions come after the design does.
-  const drawable = state !== null && (compare !== "versions" || versions !== null);
+  const drawable = state !== null && (compare !== "versions" || !versions.loading);
 
   useEffect(() => {
     if (!drawable) return;
@@ -58,13 +58,14 @@ export function RenderOnly({ params }: { params: URLSearchParams }) {
 
   const row = useMemo(() => {
     if (!compare || !shown) return null;
-    if (compare === "versions") return versions ? makeRow("render", versionEntries(state!.milestones, versions, shown), NOW) : null;
+    if (compare === "versions") return makeRow("render", versionEntries(state!.milestones, versions.loaded, shown, previewId ? null : state!.milestone_now), NOW);
     const { parts, hardware } = shown.derived;
     const all = variationsOf(shown.design);
     return makeRow("render", all.map((v) => ({ key: v.name, name: v.name, parts, hardware, design: { materials: shown.design.materials, finishes: v.finishes } })), all.find((v) => v.on)?.name ?? "");
   }, [compare, shown, versions]);
 
-  if (!state || !shown) return null;
+  // The camera frames what's there when the view opens, so the whole row has to be.
+  if (!state || !shown || !drawable) return null;
   return (
     <div className="render-only">
       <Viewport

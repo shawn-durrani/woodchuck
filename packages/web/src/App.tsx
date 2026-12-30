@@ -60,9 +60,6 @@ const around = (boxes: Box[]): Box | null =>
     : null;
 
 /** Where an error shows: beside the control that caused it. */
-/** Held steady, so nothing reloads while the design has none. */
-const NO_MILESTONES: ServerState["milestones"] = [];
-
 type Where = "design" | "history" | "view" | "photo";
 
 /**
@@ -639,17 +636,19 @@ export function App() {
   // The other colour variations, beside the one you're on. The plan views, the room photo and a suggested change show it alone, and they come back after.
   const alongside = mode === "3d" && !photoUp && !drawn?.ghost;
   const rowOn = compare === "colours" && variations.length > 1 && alongside;
-  const milestones = state?.milestones ?? NO_MILESTONES;
+  // Held steady, as every message from the server brings a new list.
+  const milestonesKey = JSON.stringify(state?.milestones ?? []);
+  const milestones = useMemo(() => JSON.parse(milestonesKey) as ServerState["milestones"], [milestonesKey]);
   const versionsOn = compare === "versions" && milestones.length > 0 && alongside;
-  const loadedVersions = useNamedVersions(state?.project.slug, milestones, versionsOn);
+  const past = useNamedVersions(state?.project.slug, milestones, versionsOn);
   const versionRow = useMemo(
-    () => (versionsOn && state && loadedVersions ? versionEntries(milestones, loadedVersions, state) : null),
+    () => (versionsOn && state && (past.loaded.size || !past.loading) ? versionEntries(milestones, past.loaded, state, state.milestone_now) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [versionsOn, loadedVersions, milestones, state?.design, state?.derived],
+    [versionsOn, past, milestones, state?.design, state?.derived, state?.milestone_now],
   );
   const row = useMemo(() => {
     if (!state) return null;
-    if (versionRow) return makeRow(`${state.project.slug}:versions:${milestones.map((m) => m.sha).join("/")}`, versionRow, NOW);
+    if (versionRow) return makeRow(`${state.project.slug}:versions:${versionRow.map((e) => e.key).join("/")}`, versionRow, NOW);
     if (!rowOn || !variation) return null;
     const { parts, hardware } = state.derived;
     return makeRow(
@@ -676,7 +675,8 @@ export function App() {
   useEffect(() => {
     setCompare((c) => ((c === "colours" && alone) || (c === "versions" && unnamed) ? null : c));
   }, [alone, unnamed]);
-  useEffect(() => setChosenVersion(null), [compare, state?.design]);
+  const lastChange = state?.history.at(-1)?.id;
+  useEffect(() => setChosenVersion(null), [compare, state?.project.slug, lastChange]);
   // A change to the variations is on its way until the design comes back with it.
   const variationKey = JSON.stringify([state?.project.slug, variation, variations.map((v) => v.name)]);
   const [varying, setVarying] = useState<string | null>(null);
@@ -972,7 +972,7 @@ export function App() {
       row: !row
         ? null
         : versionRow
-          ? { what: "versions", names: versionRow.map((e) => e.name), on: row.name }
+          ? { what: "versions", names: versionRow.filter((e) => e.key === NOW || row.others.some((o) => o.key === e.key)).map((e) => e.name), on: row.name }
           : { what: "colours", names: variations.map((v) => v.name), on: row.name },
       joint: focusJoint,
       section: section ? slots.section : null,
@@ -1518,7 +1518,8 @@ export function App() {
               entries={versionRow ?? []}
               on={NOW}
               chosen={chosenVersion}
-              loading={!versionRow}
+              loading={past.loading}
+              failed={past.failed}
               busy={state.busy}
               onChoose={setChosenVersion}
               onError={(e) => fail("view", e)}

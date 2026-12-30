@@ -321,7 +321,12 @@ export class Project {
     this.backdrop = settings.backdrop;
     this.starred = settings.starred === true;
     this.example = settings.example === "record_console" ? "record_console" : undefined;
-    this.milestones = readMilestones(readJson<unknown>(path.join(dir, "milestones.json"), []));
+    // Only names, so a damaged file loses them rather than keeping the design from opening.
+    try {
+      this.milestones = readMilestones(readJson<unknown>(path.join(dir, "milestones.json"), []));
+    } catch {
+      this.milestones = [];
+    }
     this.nextId = Math.max(0, ...this.history.map((e) => e.id), ...this.redo.map((e) => e.id)) + 1;
   }
 
@@ -345,6 +350,13 @@ export class Project {
         ...(this.example ? { example: this.example } : {}),
       }),
     );
+  }
+
+  /** The named version the design is just as, after going back to it, say. */
+  get atMilestone(): Milestone | undefined {
+    if (!this.milestones.length || !this.versions) return undefined;
+    const now = JSON.stringify(this.design);
+    return this.milestones.findLast((m) => this.versions!.text(this.slug, m.sha) === now);
   }
 
   /** Keeps the list of named versions. Only their file is written, since the design is as it was. */

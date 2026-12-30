@@ -259,6 +259,7 @@ export function createApp(opts: {
       repo,
       versions: store.versions.log(p.slug, 100),
       milestones: p.milestones,
+      milestone_now: p.atMilestone?.sha ?? null,
       library: { ...library.list(), proposals: library.proposals().filter((x) => x.status === "proposed") },
     };
   }
@@ -734,8 +735,8 @@ export function createApp(opts: {
           const d = v && store.versions.show(project.slug, sha);
           if (!v || !d) return fail(404, "There's no such version");
           if (JSON.stringify(d) === JSON.stringify(project.design)) return json(200, { ok: true, already: true });
-          const when = plainTime(v.at);
-          project.replace(d, "you", `Restore the version from ${when}`);
+          const named = project.milestones.find((m) => m.sha === sha);
+          project.replace(d, "you", named ? `Go back to "${named.name}"` : `Restore the version from ${plainTime(v.at)}`);
           broadcastState();
           return json(200, { ok: true });
         }
@@ -756,7 +757,13 @@ export function createApp(opts: {
               // With no version given, it's the one saved last, which is the design as it is unless Claude is part way through a change.
               if (!b.sha && turn) throw new MilestoneError("Claude is working. Wait or stop it first");
               const v = store.versions.log(project.slug).find((x) => !b.sha || x.sha === b.sha);
-              if (!v) throw new MilestoneError("There's no such version");
+              if (!v) throw new MilestoneError(b.sha ? "There's no such version" : "There's no saved version to name, so the design history may be off");
+              const kept = store.versions.text(project.slug, v.sha);
+              if (kept === null) throw new MilestoneError("There's no design in that version, such as when it was deleted");
+              if (!b.sha && kept !== JSON.stringify(project.design)) throw new MilestoneError("The latest change isn't in the design history yet, so there's nothing to name. Make a change and try again");
+              // Just as a named version was, it's that one, not a second the same.
+              const twin = project.milestones.find((m) => store.versions.text(project.slug, m.sha) === kept);
+              if (twin) return { action: "name", name: String(b.name ?? ""), version: twin };
               return { action: "name", name: String(b.name ?? ""), version: v };
             })();
             const next = changeMilestones(project.milestones, change);

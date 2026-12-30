@@ -121,6 +121,8 @@ export interface ServerState {
   versions: { sha: string; author: string; at: string; message: string }[];
   /** Versions with a name, oldest first. */
   milestones: { name: string; sha: string; at: string }[];
+  /** The named version the design is just as, if it is. */
+  milestone_now: string | null;
   library: {
     /** Merged parts and pending ones together. */
     parts: LibraryPart[];

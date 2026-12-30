@@ -53,9 +53,8 @@ export function NamedVersionList({ state, comparing, cantCompare, onCompare }: {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saves, setSaves] = useState(0);
-  const latest = state.versions[0]?.sha;
   const named = state.milestones;
-  const now = named.find((m) => m.sha === latest);
+  const now = named.find((m) => m.sha === state.milestone_now);
   const ask = async (body: Record<string, unknown>) => {
     const r = await post("/api/milestones", body);
     setError(r.ok ? null : (r.error ?? "That didn't work"));
@@ -68,7 +67,7 @@ export function NamedVersionList({ state, comparing, cantCompare, onCompare }: {
     <section className="named-versions" data-place="named-versions">
       <h4 className="first">Named versions</h4>
       <p className="muted small">Name the piece as it is now, to compare it with what it becomes. A named version never changes.</p>
-      {latest && !now && !state.busy && <NameForm key={saves} label="Name it as it is now" onSave={(name) => void ask({ action: "name", name, sha: latest })} />}
+      {state.versions.length > 0 && !now && !state.busy && <NameForm key={saves} label="Name it as it is now" onSave={(name) => void ask({ action: "name", name })} />}
       {named.length > 0 && (
         <ol className="versions">
           {named.map((m) => (
@@ -117,6 +116,7 @@ export function VersionBar({
   on,
   chosen,
   loading,
+  failed,
   busy,
   onChoose,
   onError,
@@ -128,18 +128,25 @@ export function VersionBar({
   /** The version you clicked, by key. */
   chosen: string | null;
   loading: boolean;
+  failed: number;
   busy: boolean;
   onChoose: (key: string) => void;
   onError: (error: string) => void;
   onClose: () => void;
 }) {
+  const note = failed
+    ? `Couldn't get ${failed} of them. Close this and show them again to retry.`
+    : loading
+      ? "Getting them."
+      : entries.length < 2
+        ? "Just this one so far. Change the piece, and the two stand side by side."
+        : null;
   const picked = entries.find((e) => e.key === chosen && e.key !== on);
   return (
     <div className="explode-bar open-bar" role="group" aria-label="Named versions side by side">
       <div className="explode-head">
         <span className="small open-title">
-          <strong>Versions</strong>{" "}
-          <span className="muted">{loading ? "Getting them." : entries.length < 2 ? "Just this one so far. Change the piece, and the two stand side by side." : "Click one to go back to it."}</span>
+          <strong>Versions</strong> {!note && <span className="muted">Click one to go back to it.</span>}
         </span>
         <button className="link explode-close" title="Show just the piece as it is" aria-label="Show just the piece as it is" onClick={onClose}>
           ×
@@ -162,9 +169,10 @@ export function VersionBar({
         )}
         {entries.map((e) => (
           <button key={e.key} type="button" className={e.key === (picked?.key ?? on) ? "on" : ""} aria-pressed={e.key === (picked?.key ?? on)} title={e.key === on ? "The piece as it is" : undefined} onClick={() => onChoose(e.key)}>
-            {e.name}
+            {e.parts.length ? e.name : `${e.name} (empty)`}
           </button>
         ))}
+        {note && <span className="small muted version-note">{note}</span>}
       </div>
     </div>
   );

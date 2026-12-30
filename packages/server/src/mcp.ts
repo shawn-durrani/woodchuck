@@ -881,7 +881,9 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
       try {
         const s = await getState();
         if (action === "list") return text(versionList(s));
-        const named = (s.milestones ?? []).find((m) => version && m.name.toLowerCase() === version.trim().toLowerCase());
+        const byId = <T extends { sha: string }>(all: readonly T[]) => all.filter((v) => version && version.length >= 4 && v.sha.startsWith(version));
+        const milestones = (s.milestones ?? []).map((m) => ({ ...m, message: m.name }));
+        const called = milestones.filter((m) => version && m.name.toLowerCase() === version.trim().toLowerCase());
         const tell = async (body: Record<string, unknown>, done: string) => {
           const r = await fetch(`${BASE}/api/milestones`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
           const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean };
@@ -890,14 +892,17 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         };
         if (action === "rename" || action === "remove_name") {
           if (!version) return text(`Nothing changed. Say which named version. ${namedList(s)}`);
-          if (action === "remove_name") return await tell({ action: "remove", name: version }, "Took the name off. The version stays in the history.");
+          const named = called[0] ?? byId(milestones)[0];
+          if (!named) return text(`No version is named "${version}", so nothing changed. ${namedList(s)}`);
+          if (action === "remove_name") return await tell({ action: "remove", name: named.name }, "Took the name off. The version stays in the history.");
           if (!name) return text("Nothing changed. Give the new name in name.");
-          return await tell({ action: "rename", name: version, to: name }, "Renamed it.");
+          return await tell({ action: "rename", name: named.name, to: name }, "Renamed it.");
         }
         if (action === "name" && !name) return text("Nothing changed. Give the name in name.");
         if (action === "name" && !version) return await tell({ action: "name", name }, `Named the design as it is now "${name}".`);
-        const found = named ? [{ ...named, message: named.name }] : (s.versions ?? []).filter((v) => version && version.length >= 4 && v.sha.startsWith(version));
-        if (found.length !== 1) return text(`Nothing changed. ${found.length ? `More than one version starts ${version}, so give more of its id.` : `There's no version ${version ?? "named"}. Call list for the ids.`}`);
+        // By name or by id. When one's name is another's id, both are found, and it asks for more.
+        const found = [...new Map([...called, ...byId([...(s.versions ?? []), ...milestones])].map((v) => [v.sha, v])).values()];
+        if (found.length !== 1) return text(`Nothing changed. ${found.length ? `More than one version goes by ${version}, so give more of its id.` : `There's no version ${version ?? "named"}. Call list for the ids.`}`);
         const v = found[0]!;
         if (action === "name") return await tell({ action: "name", name, sha: v.sha }, `Named version ${shortSha(v.sha)} "${name}".`);
         if (!confirmed) {
