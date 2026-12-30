@@ -432,7 +432,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
       title: "Change the Woodchuck window's view",
       // Crossband cuts a description at 900 characters, so the detail is in the inputs.
       description:
-        "Change what the open Woodchuck window shows. It never changes the design. Use it whenever the woodworker wants to see something in Woodchuck, rather than asking Woodchuck's Claude. For the cut list or the cutting layout, such as \"show me the cut list\", open tab \"make\"; for problems, \"check\"; for colours, \"finish\"; for sizes or a picked part, \"edit\"; for past versions, \"history\". For a one-off turn, such as \"turn it a bit\", use turn_degrees. For a turn that keeps going, such as \"spin it slowly\", \"keep rotating\" or \"show it off while we talk\", use orbit \"start\", and orbit \"stop\" to hold it still. It can also show the 2D plan views, set the look, lighting and camera view, zoom, fit the model, turn see-through on, pull the piece or a joint apart, place the room photo, fill the window, highlight parts, show the waiting preview or a worked joint, and render a picture to the downloads.",
+        "Change what the open Woodchuck window shows. It never changes the design. Use it whenever the woodworker wants to see something in Woodchuck, rather than asking Woodchuck's Claude. For the cut list or the cutting layout, such as \"show me the cut list\", open tab \"make\"; for problems, \"check\"; for colours, \"finish\"; for sizes or a picked part, \"edit\"; for past versions, \"history\". For a one-off turn, such as \"turn it a bit\", use turn_degrees. For a turn that keeps going, such as \"spin it slowly\", \"keep rotating\" or \"show it off while we talk\", use orbit \"start\", and orbit \"stop\" to hold it still. It can also show the 2D plan views, set look, lighting and camera, zoom, fit the model, turn see-through on, pull the piece or a joint apart, open the drawers and doors, place the room photo, fill the window, highlight parts, show the waiting preview or a worked joint, and save a picture.",
       inputSchema: {
         plan_views: z.boolean().optional().describe("true shows the 2D plan views (front, top, side and iso drawings); false goes back to the 3D view"),
         look: z.enum(["finished", "plain"]).optional(),
@@ -464,6 +464,17 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
           .string()
           .optional()
           .describe('Pull one of the design\'s joints apart on its own, by its id from woodchuck_status, with the rest faded and its section and sizes beside it, for "how does this joint go together" or "what size is that tenon". "" goes back to the whole piece'),
+        open: z
+          .number()
+          .min(0)
+          .max(1)
+          .optional()
+          .describe("Slide out the drawers and swing open the doors, with the rest of the piece staying put: 1 fully open, 0 closed, anything between partly open"),
+        open_parts: z
+          .array(z.string())
+          .min(1)
+          .optional()
+          .describe('Which drawers and doors open changes, by id or name from woodchuck_status, such as "Top drawer". The rest stay as they are. Leave it out for all of them. A drawer behind a door opens the door too'),
         photo: z.boolean().optional().describe("Place the design in its room photo, or put the photo away"),
         render: z.boolean().optional().describe("After the other changes, save a picture of what the window shows to the woodworker's downloads"),
         fill_window: z.boolean().optional().describe("true fills the window with the 3D view; false brings the panels back"),
@@ -493,6 +504,8 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         if (a.see_through !== undefined) view.seeThrough = a.see_through;
         if (a.explode !== undefined) view.explode = a.explode;
         if (a.focus_joint !== undefined) view.focusJoint = a.focus_joint;
+        if (a.open !== undefined) view.open = a.open;
+        if (a.open_parts !== undefined) view.openParts = a.open_parts;
         if (a.photo !== undefined) view.photo = a.photo;
         if (a.render) view.render = true;
         if (a.look) view.look = a.look;

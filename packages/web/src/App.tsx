@@ -3,7 +3,8 @@
 // Check and History. A change Claude suggests is drawn on the model itself.
 // While Claude works, the screen follows it through the same tabs and
 // controls, until you touch anything. Explode pulls the piece apart, or
-// one of its joints, with a slider over the model.
+// one of its joints, and Open opens its drawers and doors, each with a
+// slider over the model.
 // On a phone the same pieces rearrange: the model fills the screen, and the
 // chat and the tabs share one bottom sheet (PhoneShell and BottomSheet).
 
@@ -20,9 +21,11 @@ import { ChangeLists } from "./components/ChangeLists";
 import { DesignMenu } from "./components/DesignMenu";
 import { Toolbar, type ToolbarMenu } from "./components/Toolbar";
 import type { Lighting } from "./lighting";
-import { Viewport, type CameraView, type ExplodeView, type Look, type Pin, type PointMode, type ViewportApi } from "./components/Viewport";
+import { Viewport, type CameraView, type ExplodeView, type Look, type OpenView, type Pin, type PointMode, type ViewportApi } from "./components/Viewport";
 import { ExplodeBar } from "./components/ExplodeBar";
-import { describeView, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, sheetSvg, type Box, type Face, type ViewCommand } from "@woodchuck/core";
+import { OpenBar } from "./components/OpenBar";
+import { awayBoxes } from "./spread";
+import { describeView, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, openAmounts, openPoses, sheetSvg, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type ViewCommand } from "@woodchuck/core";
 import { allControls, applyView, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState } from "./toolbar";
 import { shortcutFor, type Shortcut } from "./shortcuts";
 import { isFace } from "./select";
@@ -42,6 +45,15 @@ import { FollowCaption, FollowChip, FollowSwitch } from "./components/Follow";
 import { layoutFor, statusWords } from "./phone";
 import { useLayout, usePhoneShell, useUndoneNote } from "./components/PhoneShell";
 import { SheetBar, UndoneNote } from "./components/BottomSheet";
+
+/** The box round some others, or null round none. */
+const around = (boxes: Box[]): Box | null =>
+  boxes.length
+    ? {
+        min: [0, 1, 2].map((k) => Math.min(...boxes.map((b) => b.min[k]!))) as Box["min"],
+        max: [0, 1, 2].map((k) => Math.max(...boxes.map((b) => b.max[k]!))) as Box["max"],
+      }
+    : null;
 
 /** Where an error shows: beside the control that caused it. */
 type Where = "design" | "history" | "view" | "photo";
@@ -259,6 +271,12 @@ export function App() {
   const [apart, setApart] = useState(false);
   /** Frame the piece apart once its plan is worked out, after Explode or Whole piece. */
   const frameApart = useRef(false);
+  /** Frame the piece opened, after Open. */
+  const frameOpen = useRef(false);
+  /** The drawers and doors that are open, and how far, or null with Open off. */
+  const [opened, setOpened] = useState<OpenNow | null>(null);
+  /** Whether the last change to them glides, as a button does, or jumps, as the slider does. */
+  const [openGlide, setOpenGlide] = useState(true);
   const [pointMode, setPointMode] = useState<PointMode>("pick");
   const [pins, setPins] = useState<Pin[]>([]);
   const [look, setLook] = useKept<Look>("woodchuck.look", "plain");
@@ -361,8 +379,8 @@ export function App() {
   tabRef.current = tab;
   /** The view settings now, for commands from outside the window. */
   const explodeNow = explodeOn ? explode.amount : 0;
-  const viewNow = useRef<ViewState>({ mode, look, lighting, view, planView, xray, photo: photoOn === "on", full, explode: explodeNow, focusJoint });
-  viewNow.current = { mode, look, lighting, view, planView, xray, photo: photoOn === "on", full, explode: explodeNow, focusJoint };
+  const viewNow = useRef<ViewState>({ mode, look, lighting, view, planView, xray, photo: photoOn === "on", full, explode: explodeNow, focusJoint, open: opened });
+  viewNow.current = { mode, look, lighting, view, planView, xray, photo: photoOn === "on", full, explode: explodeNow, focusJoint, open: opened };
   /** The keyboard shortcuts, set each render so they act on what's showing now. */
   const onShortcut = useRef<(e: KeyboardEvent) => void>(() => {});
   /** The latest Render, so a request from outside renders what the window shows then. */
@@ -416,7 +434,8 @@ export function App() {
   useEffect(() => {
     const apply = (v: ViewCommand) => {
       // The same settings the toolbar's controls change, so each command shows on its control.
-      const { state: next, effects } = applyView(viewNow.current, v, !!stateRef.current?.backdrop);
+      const opens = v.open !== undefined && stateRef.current ? whatOpens(stateRef.current.derived) : [];
+      const { state: next, effects } = applyView(viewNow.current, v, !!stateRef.current?.backdrop, opens);
       setMode(next.mode);
       setXray(next.xray);
       if (v.photo !== undefined || next.photo !== viewNow.current.photo) setPhotoOn(next.photo ? "on" : "off");
@@ -438,6 +457,18 @@ export function App() {
           if (waiting) setGhostPref((p) => hideGhost(waiting, p));
         }
       }
+      // Opened as the bar's own controls open them. It's either opened or pulled apart, so one puts the other away.
+      if (next.open !== viewNow.current.open) {
+        setOpened(next.open);
+        setOpenGlide(true);
+      }
+      if (v.open !== undefined && next.open) {
+        setExplodeOn(false);
+        setExplode({ amount: 0, glide: true });
+        const waiting = liveRef.current;
+        if (waiting) setGhostPref((p) => hideGhost(waiting, p));
+      }
+      if (v.open && next.open) frameOpen.current = true;
       if (effects.refit) setFitCount((n) => n + 1);
       setFull(next.full);
       // An orbit keeps going until it's stopped. A room photo holds the
@@ -480,7 +511,7 @@ export function App() {
       // The caller's name starts the line, so it takes a capital, as "another app" does here.
       const who = v.from ? v.from.charAt(0).toUpperCase() + v.from.slice(1) : "Another chat";
       if (still && !routed.note) note(`${who} asked for the model to keep turning, but ${still}`);
-      else note(routed.note ? `${who}: ${routed.note}` : v.note ? `${who}: ${v.note}` : `${who} changed the view: ${describeView(v)}.`);
+      else note(routed.note ? `${who}: ${routed.note}` : v.note ? `${who}: ${v.note}` : `${who} changed the view: ${describeView(v, (id) => opens.find((i) => i.id === id)?.label ?? id)}.`);
     };
     takeView.current = apply;
     // A command can come in just as the window opens, before the design has drawn.
@@ -564,6 +595,26 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state?.design, state?.derived, fits, shown?.side, names, draft],
   );
+  // What opens, and how far open each one should be. A drawer or a door the design loses drops out, and the rest stay open.
+  const openables = useMemo(() => (drawn ? whatOpens(drawn) : []), [drawn]);
+  const nothingOpens = useMemo(() => (drawn && !openables.length ? whyNothingOpens(drawn) : null), [drawn, openables]);
+  // The plan views, the room photo and a suggested change show the piece closed, and it opens again after them.
+  const openOn = !!opened && !!openables.length && mode === "3d" && !photoUp && !drawn?.ghost;
+  const openGoal = useMemo(() => (openOn ? openAmounts(openables, opened!.ids, opened!.amount) : new Map<string, number>()), [openOn, openables, opened]);
+  useEffect(() => {
+    if (!opened || !drawn || drawn.ghost) return;
+    const kept = opened.ids.filter((id) => openables.some((i) => i.id === id));
+    if (!openables.length) setOpened(null);
+    else if (kept.length < opened.ids.length) setOpened({ ...opened, ids: kept });
+  }, [opened, openables, drawn]);
+  // Open frames the piece with everything out, from where you're looking.
+  useEffect(() => {
+    if (!frameOpen.current || !opened || !drawn) return;
+    frameOpen.current = false;
+    const live = drawn.parts.filter((p) => !p.broken);
+    const box = around([...live.map((p) => p.nominal), ...awayBoxes(live, openPoses(openables, openAmounts(openables, opened.ids, 1)).parts)]);
+    if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
+  }, [opened, openables, drawn]);
   // The way the piece, or one joint, comes apart, worked out while it's apart or going back together.
   const exploding = explodeOn || apart;
   const piecePlan = useMemo(
@@ -588,12 +639,8 @@ export function App() {
       const o = off.get(p.id) ?? [0, 0, 0];
       return [p.nominal, { min: p.nominal.min.map((v, k) => v + o[k]!) as Box["min"], max: p.nominal.max.map((v, k) => v + o[k]!) as Box["max"] }];
     });
-    if (!boxes.length) return;
-    const box: Box = {
-      min: [0, 1, 2].map((k) => Math.min(...boxes.map((b) => b.min[k]!))) as Box["min"],
-      max: [0, 1, 2].map((k) => Math.max(...boxes.map((b) => b.max[k]!))) as Box["max"],
-    };
-    setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
+    const box = around(boxes);
+    if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
   }, [piecePlan, drawn]);
 
   useEffect(() => {
@@ -629,6 +676,7 @@ export function App() {
     setExplodeOn(false);
     setExplode({ amount: 0, glide: false });
     setFocusJoint(null);
+    setOpened(null);
     answering.current = null;
     takenIn.current = slug ?? null;
   }, [slug]);
@@ -845,6 +893,7 @@ export function App() {
       look: inPhoto ? "finished" : look,
       seeThrough: xray,
       explode: explodeOn ? explode.amount : null,
+      open: openOn ? { names: openables.filter((i) => opened!.ids.includes(i.id)).map((i) => i.label), amount: opened!.amount } : null,
       joint: focusJoint,
       section: section ? slots.section : null,
       picked: selection,
@@ -896,7 +945,7 @@ export function App() {
   const empty = state.derived.parts.length === 0;
 
   const ghostOn = !!drawn?.ghost;
-  const tools = toolbarState(viewNow.current, { pointMode, hasPhoto: !!backdropUrl, empty, paper, ghost: ghostOn, exploded: explodeOn });
+  const tools = toolbarState(viewNow.current, { pointMode, hasPhoto: !!backdropUrl, empty, paper, ghost: ghostOn, exploded: explodeOn, nothingOpens });
   const controls = allControls(tools);
   /** Runs a control's action only when the control could: a shortcut never does what a disabled button can't. */
   const can = (id: string) => controls.get(id)?.disabled === false;
@@ -920,9 +969,35 @@ export function App() {
       return;
     }
     setFocusJoint(null);
+    putAway();
     setExplodeOn(true);
     setExplode({ amount: 1, glide: true });
     frameApart.current = true;
+  };
+  const putAway = () => {
+    setOpened(null);
+    setOpenGlide(true);
+  };
+  /** Opens every drawer and door, or closes them all and puts the bar away. */
+  const toggleOpen = () => {
+    if (opened) {
+      putAway();
+      const box = wholeBox();
+      if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
+      return;
+    }
+    setExplodeOn(false);
+    setExplode({ amount: 0, glide: true });
+    setOpened(openAfter(openables, null, 1));
+    setOpenGlide(true);
+    frameOpen.current = true;
+  };
+  /** Opens or closes one, with whatever has to open or close with it. With the slider all the way back, opening one brings it out. */
+  const toggleOne = (id: string) => {
+    if (!opened) return;
+    const ids = opened.ids.includes(id) ? withoutThese(openables, opened.ids, [id]) : withNeeds(openables, [...opened.ids, id]);
+    setOpened({ amount: opened.amount || 1, ids });
+    setOpenGlide(true);
   };
   /** Pulls one joint apart on its own and frames it, as the Edit tab's joint cards ask. */
   const explodeAt = (id: string) => {
@@ -932,6 +1007,7 @@ export function App() {
     if (photoOn === "on") setPhotoOn("off");
     if (live && shown) setGhostPref((p) => hideGhost(live.id, p));
     setFocusJoint(id);
+    putAway();
     setExplodeOn(true);
     setExplode({ amount: 1, glide: true });
     setFrame((f) => ({ box: plan.focus, key: (f?.key ?? 0) + 1 }));
@@ -958,6 +1034,7 @@ export function App() {
         joint: jointPlan ? { id: jointPlan.joint, host: jointPlan.host, guest: jointPlan.guest } : null,
       }
     : null;
+  const openView: OpenView = { items: openables, goal: openGoal, glide: openGlide || !openOn };
   const choosePhoto = () => (backdropUrl ? setPhotoOn(inPhoto ? "off" : "on") : photoFile.current?.click());
   // In the photo, the 3D view shows it; from the 2D view, Photo brings the 3D view back.
   const onPhoto = () => {
@@ -986,7 +1063,10 @@ export function App() {
   const showMe = (ids: string[]) => {
     select(ids, { stay: true });
     setMode("3d");
-    const box = boxOf(state.derived.parts, ids);
+    // An opened part is framed where it sits.
+    const live = state.derived.parts.filter((p) => ids.includes(p.id) && !p.broken);
+    const { parts: poses } = openPoses(openables, openGoal);
+    const box = around([...live.filter((p) => !poses.has(p.id)).map((p) => p.nominal), ...awayBoxes(live, poses)]);
     if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
   };
   // The ghost of the waiting change: See it flips the model, and the switch over the model picks a side.
@@ -1016,6 +1096,9 @@ export function App() {
         return;
       case "explode":
         if (can("explode")) toggleExplode();
+        return;
+      case "open":
+        if (can("open")) toggleOpen();
         return;
       case "camera":
         if (can(`camera.${sc.view}`)) chooseCamera(sc.view);
@@ -1180,6 +1263,7 @@ export function App() {
           onFit={() => setFitCount((n) => n + 1)}
           onSeeThrough={toggleSeeThrough}
           onExplode={toggleExplode}
+          onOpen={toggleOpen}
           onLook={setLook}
           onLighting={setLighting}
           onMode={setMode}
@@ -1224,6 +1308,7 @@ export function App() {
                   orbit={orbit}
                   onOrbitEnd={() => setOrbit(null)}
                   explode={explodeView}
+                  open={openView}
                   onApart={setApart}
                   mode={pointMode}
                   pins={pins}
@@ -1288,6 +1373,18 @@ export function App() {
               {...(focusJoint && slots.section !== focusJoint ? { onSection: () => setSlots((s) => openSlot(s, { kind: "joint", id: focusJoint })) } : {})}
               onWholePiece={wholePiece}
               onClose={toggleExplode}
+            />
+          )}
+          {openOn && (
+            <OpenBar
+              items={openables.map((i) => ({ id: i.id, label: i.label, open: opened!.ids.includes(i.id), needs: i.needs.map((n) => openables.find((o) => o.id === n)?.label ?? n) }))}
+              amount={opened!.amount}
+              onToggle={toggleOne}
+              onAmount={(amount) => {
+                setOpened({ ...opened!, amount });
+                setOpenGlide(false);
+              }}
+              onClose={toggleOpen}
             />
           )}
           {live && mode === "3d" && !draft && (

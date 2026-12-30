@@ -13,6 +13,7 @@ export type Shortcut =
   | { do: "fit" }
   | { do: "see-through" }
   | { do: "explode" }
+  | { do: "open" }
   | { do: "chat" }
   | { do: "camera"; view: CameraView }
   | { do: "tool"; tool: PointMode };
@@ -63,6 +64,7 @@ export function shortcutFor(e: KeyPress, target: KeyTarget | null | undefined): 
   if (key === "f") return { do: "fit" };
   if (key === "x") return { do: "see-through" };
   if (key === "e") return { do: "explode" };
+  if (key === "o") return { do: "open" };
   const camera = CAMERAS.find((c) => c.key === key);
   if (camera) return { do: "camera", view: camera.id };
   const tool = TOOLS.find((t) => t.key.toLowerCase() === key);

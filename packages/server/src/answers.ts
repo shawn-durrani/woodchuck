@@ -23,6 +23,7 @@ import {
   refsOf,
   runChecks,
   speciesOf,
+  whatOpens,
   type DerivedPart,
   type Design,
   type Op,
@@ -92,6 +93,9 @@ export function summarise(s: AppState): string {
   }
   // A joint's id is what woodchuck_view's focus_joint takes.
   if (d.joints.length) lines.push(`Joints, by id: ${listed(d.joints.map((j) => j.id), 20)}`);
+  // What opens, by the id woodchuck_view's open_parts takes.
+  const opens = whatOpens(derive(d));
+  if (opens.length) lines.push(`What opens, by id: ${listed(opens.map((o) => `${o.id} (${o.label}${o.needs.length ? `, opens after ${listed(o.needs)}` : ""})`), 20)}`);
   // A change's number is what woodchuck_undo and woodchuck_redo take.
   const said = (c: Change) => `${c.id} "${c.label}"`;
   if (s.history?.length) lines.push(`Changes, latest first: ${listed([...s.history].reverse().map(said), 5)}`);

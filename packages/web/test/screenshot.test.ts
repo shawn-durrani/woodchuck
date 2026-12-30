@@ -13,6 +13,7 @@ const base: WindowView = {
   look: "plain",
   seeThrough: false,
   explode: null,
+  open: null,
   joint: null,
   section: null,
   picked: [],
@@ -33,6 +34,12 @@ describe("the words with a screenshot", () => {
     expect(describeWindow({ ...base, picked: ["a", "b", "c", "d", "e"] })).toContain("a, b, c and 2 more picked");
     expect(describeWindow({ ...base, inPhoto: true })).toContain("placed in the room photo, which is left out of the picture");
     expect(describeWindow({ ...base, inPhoto: true, withPhoto: true })).toMatch(/placed in the room photo\.$/);
+  });
+
+  it("say which drawers and doors are open", () => {
+    expect(describeWindow({ ...base, open: { names: ["Top drawer", "Door"], amount: 1 } })).toContain("Top drawer and Door open");
+    expect(describeWindow({ ...base, open: { names: ["Door"], amount: 0.5 } })).toContain("Door partly open");
+    expect(describeWindow({ ...base, open: { names: [], amount: 1 } })).toContain("every drawer and door closed, with Open on");
   });
 
   it("say a joint is pulled apart on its own, and that its section is the second picture", () => {

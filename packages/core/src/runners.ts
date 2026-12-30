@@ -13,7 +13,7 @@
 // beside it and over and under it, from every part but the runners it rides.
 // With no part tagged runner, nothing here runs.
 
-import type { DeriveIssue, DeriveResult, DerivedPart } from "./derive.js";
+import type { DeriveIssue, DeriveResult, DerivedJoint, DerivedPart } from "./derive.js";
 import { fmt } from "./expr.js";
 import { prismGap, type Prism } from "./shape.js";
 
@@ -50,14 +50,46 @@ function gapAlong(a: DerivedPart, b: DerivedPart, axis: "x" | "y", solidOf: (p: 
 
 const middle = (p: DerivedPart) => (p.box.min[1] + p.box.max[1]) / 2;
 
+/** One runner, what slides on it and what's fixed to it. */
+export interface RunnerRide {
+  runner: DerivedPart;
+  /** Housings that hold the runner, such as a groove in a drawer side. Each one's host slides on it. */
+  housings: DerivedJoint[];
+  /** Parts that rest on its top with no joint, so they slide on it. */
+  resting: string[];
+  /** Parts that rest on its top but are joined to it, with those joints. */
+  fixed: { id: string; joints: string[] }[];
+}
+
+/** What rides each runner. Opening a drawer reads it as the checks do. */
+export function runnerRides(d: { parts: readonly DerivedPart[]; joints: readonly DerivedJoint[] }, solidOf: (p: DerivedPart) => Prism): RunnerRide[] {
+  const live = d.parts.filter((p) => !p.broken && !p.decor);
+  const movable = new Set(live.filter((p) => !isRunner(p)).map((p) => p.id));
+  return live.filter(isRunner).map((r) => {
+    const housings = d.joints.filter((j) => j.guest === r.id && j.family === "housing" && movable.has(j.host));
+    const held = new Set(housings.map((j) => j.host));
+    const resting: string[] = [];
+    // What rests on it with a joint is fixed there. On a shelf that's a partition, and on a strip it's a mistake.
+    const fixed: RunnerRide["fixed"] = [];
+    for (const p of live) {
+      if (!movable.has(p.id) || held.has(p.id) || middle(p) <= middle(r)) continue;
+      const g = gapAlong(r, p, "y", solidOf);
+      if (g === null || Math.abs(g) >= TOUCH) continue;
+      const joints = d.joints.filter((j) => (j.host === p.id && j.guest === r.id) || (j.host === r.id && j.guest === p.id)).map((j) => j.id);
+      if (joints.length) fixed.push({ id: p.id, joints });
+      else resting.push(p.id);
+    }
+    return { runner: r, housings, resting, fixed };
+  });
+}
+
 /**
  * What the checks say about runners: one that nothing slides on, a groove
  * that holds its runner tight, and a drawer short of running clearance.
  */
 export function runnerChecks(d: DeriveResult, solidOf: (p: DerivedPart) => Prism): DeriveIssue[] {
   const live = d.parts.filter((p) => !p.broken && !p.decor);
-  const runners = live.filter(isRunner);
-  if (!runners.length) return [];
+  if (!live.some(isRunner)) return [];
   const out: DeriveIssue[] = [];
 
   // Each drawer is the parts its joints hold together, apart from runners.
@@ -69,15 +101,12 @@ export function runnerChecks(d: DeriveResult, solidOf: (p: DerivedPart) => Prism
     return r;
   };
   for (const j of d.joints) if (parent.has(j.host) && parent.has(j.guest)) parent.set(find(j.host), find(j.guest));
-  const joined = (a: string, b: string) => d.joints.filter((j) => (j.host === a && j.guest === b) || (j.host === b && j.guest === a));
 
   // The runners each drawer rides, by the drawer's root part.
   const rides = new Map<string, Set<string>>();
-  for (const r of runners) {
-    const riders = new Set<string>();
-    for (const j of d.joints) {
-      if (j.guest !== r.id || j.family !== "housing" || !parent.has(j.host)) continue;
-      riders.add(j.host);
+  for (const { runner: r, housings, resting, fixed } of runnerRides(d, solidOf)) {
+    const riders = new Set([...housings.map((j) => j.host), ...resting]);
+    for (const j of housings) {
       const fit = j.params.fit ?? 0;
       if (fit < RUNNING_CLEARANCE_MM - EPS) {
         out.push({
@@ -87,16 +116,6 @@ export function runnerChecks(d: DeriveResult, solidOf: (p: DerivedPart) => Prism
           parts: [j.host, r.id],
         });
       }
-    }
-    // What rests on it with a joint is fixed there. On a shelf that's a partition, and on a strip it's a mistake.
-    const fixed: { id: string; joints: string[] }[] = [];
-    for (const p of live) {
-      if (!parent.has(p.id) || riders.has(p.id) || middle(p) <= middle(r)) continue;
-      const g = gapAlong(r, p, "y", solidOf);
-      if (g === null || Math.abs(g) >= TOUCH) continue;
-      const fixings = joined(p.id, r.id).map((j) => j.id);
-      if (fixings.length) fixed.push({ id: p.id, joints: fixings });
-      else riders.add(p.id);
     }
     if (!riders.size) {
       const [first] = fixed;

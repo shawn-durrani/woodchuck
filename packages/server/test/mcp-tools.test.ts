@@ -272,6 +272,47 @@ describe("woodchuck_view", () => {
     await fetch(`${process.env.WOODCHUCK_URL}/api/undo`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   });
 
+  // Issue #148: whatever the window's Open, its list and its slider do, another chat can do too, and a call sent twice changes nothing more.
+  it("opens the drawers and doors, or one by name, and closes them, the same however often it's sent", async () => {
+    const post = (p: string, body: unknown) => fetch(`${process.env.WOODCHUCK_URL}${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const ops = [
+      { op: "define_material", id: "ply18", name: "18 mm ply", kind: "sheet", thickness_mm: 18, grained: true },
+      ...["shelf", "tray"].map((id, i) => ({ op: "add_panel", id, name: i ? "Tray" : "Shelf", material: "ply18", thickness_axis: "y", grain_axis: "x", x: { start: { at: "0" }, size: "600" }, y: { start: { at: i ? "200" : "300" } }, z: { start: { at: "0" }, size: "400" } })),
+      { op: "add_panel", id: "side_l", name: "Side", material: "ply18", thickness_axis: "x", grain_axis: "y", x: { end: { at: "0" } }, y: { start: { at: "0" }, size: "600" }, z: { start: { at: "0" }, size: "400" } },
+      { op: "add_panel", id: "door", name: "Door", material: "ply18", thickness_axis: "z", grain_axis: "x", x: { start: { at: "0" }, size: "600" }, y: { start: { at: "0" }, size: "180" }, z: { start: { at: "400" } } },
+      { op: "add_joint", id: "shelf_side", type: "screws", host: "side_l", guest: "shelf" },
+    ];
+    expect((await post("/api/ops", { ops })).status).toBe(200);
+    expect((await tool("woodchuck_status")).text).not.toContain("What opens");
+    expect((await tool("woodchuck_view", { open: 1 })).text).toMatch(/^Woodchuck refused that: Nothing here opens yet: the design has no drawer slides/);
+    const hardware = [
+      { op: "set_hardware", id: "slide", kind: "drawer_slide", name: "AcmeCo slide", connects: ["shelf", "tray"], spec: { length_mm: 300 } },
+      { op: "set_hardware", id: "hinges", kind: "hinge", name: "AcmeCo hinge", connects: ["door", "side_l"], spec: { cup_mm: 35 } },
+    ];
+    expect((await post("/api/ops", { ops: hardware })).status).toBe(200);
+    expect((await tool("woodchuck_status")).text).toContain("What opens, by id: tray (Tray) and door (Door)");
+
+    const win = await windowOpen();
+    const calls: [Record<string, unknown>, string, Record<string, unknown>][] = [
+      [{ open: 1 }, "every drawer and door open", { open: 1 }],
+      [{ open: 0.5 }, "every drawer and door partly open", { open: 0.5 }],
+      // A name does as well as an id, and naming one opens it.
+      [{ open_parts: ["tray"] }, "Tray open", { open: 1, openParts: ["tray"] }],
+      [{ open: 0, open_parts: ["DOOR"] }, "Door closed", { open: 0, openParts: ["door"] }],
+      [{ open: 0 }, "every drawer and door closed", { open: 0 }],
+    ];
+    for (const [args, said] of calls) for (let i = 0; i < 2; i++) expect((await tool("woodchuck_view", args)).text).toBe(`The Woodchuck window now shows ${said}.`);
+    await win.got(10);
+    // Each command says where things end up, so the second lands where the first did.
+    expect(win.views.map(({ from: _, ...v }) => v)).toEqual(calls.flatMap(([, , v]) => [v, v]));
+    expect((await tool("woodchuck_view", { open_parts: ["attic"] })).text).toBe("Woodchuck refused that: Nothing that opens is called attic. What opens: Tray (tray), Door (door)");
+    expect((await tool("woodchuck_view", { open: 1, explode: 1 })).text).toMatch(/^Woodchuck refused that: the piece is either opened or pulled apart/);
+    expect(win.views).toHaveLength(10);
+    win.ws.close();
+    await post("/api/undo", {});
+    await post("/api/undo", {});
+  });
+
   // Crossband keeps the first 900 characters of a tool's description, so anything after that never reaches its models.
   it("keeps every tool's description within the 900 characters a chat app reads", async () => {
     const { tools } = await client.listTools();

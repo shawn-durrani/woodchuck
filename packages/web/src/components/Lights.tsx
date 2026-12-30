@@ -6,7 +6,7 @@
 import { Environment, Lightformer } from "@react-three/drei";
 import { useLayoutEffect, useRef } from "react";
 import * as THREE from "three";
-import type { DerivedPart } from "@woodchuck/core";
+import type { Box, DerivedPart } from "@woodchuck/core";
 import type { Lighting } from "../lighting";
 
 export { LIGHTINGS, type Lighting } from "../lighting";
@@ -64,11 +64,11 @@ export function backgroundOf(lighting: Lighting): string {
   return PRESETS[lighting].background;
 }
 
-function modelBounds(parts: DerivedPart[]) {
+function modelBounds(boxes: Box[]) {
   const box = new THREE.Box3();
-  for (const p of parts) {
-    box.expandByPoint(new THREE.Vector3(...p.nominal.min));
-    box.expandByPoint(new THREE.Vector3(...p.nominal.max));
+  for (const b of boxes) {
+    box.expandByPoint(new THREE.Vector3(...b.min));
+    box.expandByPoint(new THREE.Vector3(...b.max));
   }
   if (box.isEmpty()) box.set(new THREE.Vector3(0, 0, 0), new THREE.Vector3(600, 600, 400));
   return { centre: box.getCenter(new THREE.Vector3()), radius: Math.max(box.getSize(new THREE.Vector3()).length() / 2, 200) };
@@ -76,13 +76,14 @@ function modelBounds(parts: DerivedPart[]) {
 
 /**
  * In a photo, the photo is the background and the floor: the model's
- * shadow falls on it, so the floor here only catches shadow.
+ * shadow falls on it, so the floor here only catches shadow. open is where
+ * the drawers and doors reach to, so an open door casts its whole shadow.
  */
-export function FinishedLights({ lighting, parts, photo }: { lighting: Lighting; parts: DerivedPart[]; photo?: { shadow: number } }) {
+export function FinishedLights({ lighting, parts, open = [], photo }: { lighting: Lighting; parts: DerivedPart[]; open?: Box[]; photo?: { shadow: number } }) {
   const p = PRESETS[lighting];
   const key = useRef<THREE.DirectionalLight>(null);
   const fill = useRef<THREE.DirectionalLight>(null);
-  const { centre, radius } = modelBounds(parts);
+  const { centre, radius } = modelBounds([...parts.map((p) => p.nominal), ...open]);
   const sig = `${centre.toArray().join(",")}:${radius}:${lighting}`;
 
   // Aim both lights at the piece, and fit the shadow to it.

@@ -997,6 +997,39 @@ cut is solid grey. Every real face gets a size, and each view takes the
 largest standard scale that fits. Under the drawing are the joint's
 settings and each part's cuts, in the cut list's own words.
 
+## Drawers and doors open where the hardware says
+
+Open slides out the drawers and swings the doors, and the rest of the
+piece stays put. `packages/core/src/open.ts` works out what opens from
+what a design already records, so there's no field to fill in. Parts
+joined to each other move as one. A drawer slide or a hinge between two
+such groups lets one of them open, and so does a wooden runner under a
+drawer. The bigger group is the cabinet and stays. Hardware that can't be
+read this way opens nothing, such as a hinge between two parts that are
+also joined.
+
+A drawer travels as far as its slide's spec says, by `travel_mm`, then
+`length_mm`, then `nominal_length_mm`. Without one it goes the length of
+the slide's model, or three quarters of its own depth. It never goes
+further than its own depth. A door turns about the outer corner of its
+hinged edge, which keeps an inset door out of the side beside it. That
+edge is the one nearest the hinges and the part they're fixed to. A door
+opens to 90°, or to the hinge's `opening_angle_deg`, and stops before it
+runs into the piece. A flap turns on its top or bottom edge. A lid turns on
+its back edge, where it meets the box, and a lid set in between the sides
+turns about its top corner.
+
+A drawer behind a door opens the door too, and the bar over the model says
+so. The door takes the first half of the slider and the drawer the second.
+Slides and mounting plates stay with the cabinet, and a hinge rides its
+door.
+
+`packages/web/src/spread.ts` says where each part sits now, for Open and
+Explode both. A click, a pin, a label and a box select all read it, and a
+pin on an open door is saved at its spot on the closed one. A piece is
+either opened or pulled apart, so each puts the other away. Open waits for
+the plan views, the room photo and a suggested change, as Explode does.
+
 ## Other chats use the same tools
 
 Woodchuck is also an MCP server, so a chat app such as Crossband can work

@@ -36,6 +36,25 @@ describe("view commands from outside the window", () => {
     expect(readViewCommand({ explode: 0, mode: "plan" })).toEqual({ explode: 0, mode: "plan" });
   });
 
+  it("opens the drawers and doors, or some of them, and closes them (#148)", () => {
+    const say = (v: object) => describeView(readViewCommand(v), (id) => ({ up_front: "Top drawer", door: "Door" })[id] ?? id);
+    expect(readViewCommand({ open: 1 })).toEqual({ open: 1 });
+    expect(say({ open: 1 })).toBe("every drawer and door open");
+    expect(say({ open: 0.5 })).toBe("every drawer and door partly open");
+    expect(say({ open: 0 })).toBe("every drawer and door closed");
+    // Naming some opens them, unless it says how far.
+    expect(readViewCommand({ openParts: ["door"] })).toEqual({ open: 1, openParts: ["door"] });
+    expect(say({ openParts: ["up_front", "door"] })).toBe("Top drawer and Door open");
+    expect(say({ open: 0, openParts: ["door"] })).toBe("Door closed");
+    expect(() => readViewCommand({ open: 2 })).toThrow(/open must be between 0, closed, and 1, fully open/);
+    expect(() => readViewCommand({ openParts: [] })).toThrow(/openParts must be a list/);
+    expect(() => readViewCommand({ open: 1, explode: 1 })).toThrow(/either opened or pulled apart/);
+    expect(() => readViewCommand({ open: 1, focusJoint: "rail_in_leg" })).toThrow(/either opened or pulled apart/);
+    expect(() => readViewCommand({ open: 1, mode: "plan" })).toThrow(/can't go with the plan views/);
+    expect(() => readViewCommand({ open: 1, photo: true })).toThrow(/room photo shows the piece closed/);
+    expect(readViewCommand({ open: 0, explode: 1 })).toEqual({ open: 0, explode: 1 });
+  });
+
   it("sets the room photo's lens and shadow, and starts a blend (#69)", () => {
     expect(readViewCommand({ photoLens: 55.4, photoShadow: 0.333 })).toEqual({ photoLens: 55, photoShadow: 0.33 });
     expect(describeView(readViewCommand({ photoLens: 55, photoShadow: 0.4 }))).toBe("a 55° lens on the photo and the shadow at 40%");

@@ -5,7 +5,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { readViewCommand, type ViewCommand } from "@woodchuck/core";
+import { readViewCommand, type Openable, type ViewCommand } from "@woodchuck/core";
 import { Toolbar, type ToolbarActions, type ToolbarMenu } from "../src/components/Toolbar.js";
 import {
   allControls,
@@ -35,6 +35,8 @@ const base: ToolbarState = {
   empty: false,
   paper: "A4",
   exploded: false,
+  opened: false,
+  nothingOpens: null,
   ghost: false,
 };
 
@@ -45,6 +47,7 @@ const actions: ToolbarActions = {
   onFit: noop,
   onSeeThrough: noop,
   onExplode: noop,
+  onOpen: noop,
   onLook: noop,
   onLighting: noop,
   onMode: noop,
@@ -73,12 +76,12 @@ describe("one toolbar row", () => {
     const groups = toolbar(base);
     expect(groups.map((g) => [g.label, g.controls.map((c) => c.label)])).toEqual([
       ["Tools", ["Select", "Box", "Pin", "Pan"]],
-      ["View", ["Iso", "Fit", "See-through", "Explode", "Look"]],
+      ["View", ["Iso", "Fit", "See-through", "Explode", "Open", "Look"]],
       ["Share", ["Share"]],
     ]);
     const markup = html(base);
     expect([...markup.matchAll(/role="group" aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Tools", "View", "Share"]);
-    expect(drawn(markup)).toEqual(["tool.pick", "tool.box", "tool.pin", "tool.pan", "camera", "fit", "see-through", "explode", "look", "share"]);
+    expect(drawn(markup)).toEqual(["tool.pick", "tool.box", "tool.pin", "tool.pan", "camera", "fit", "see-through", "explode", "open", "look", "share"]);
   });
 
   it("keeps every control in its slot, whatever the mode, look or tool", () => {
@@ -107,6 +110,25 @@ describe("one toolbar row", () => {
     // On, but held together by a suggested change, it doesn't show as on.
     expect(allControls({ ...base, exploded: true, ghost: true }).get("explode")!.on).toBe(false);
     expect(allControls({ ...base, exploded: true }).get("explode")!.on).toBe(true);
+  });
+
+  it("greys out Open the same way, and when nothing in the design opens (#148)", () => {
+    expect(allControls(base).get("open")).toMatchObject({ disabled: false, key: "O", on: false });
+    expect(allControls(base).get("open")!.tip).toContain("(O)");
+    const nothing = "Nothing here opens yet: the design has no drawer slides, wooden runners or hinges.";
+    for (const [state, why] of [
+      [{ ...base, mode: "2d" as const }, "3D view"],
+      [{ ...base, inPhoto: true, hasPhoto: true }, "room photo"],
+      [{ ...base, ghost: true }, "suggested change"],
+      [{ ...base, empty: true, nothingOpens: nothing }, "Nothing to open yet"],
+      [{ ...base, nothingOpens: nothing }, "no drawer slides"],
+    ] as const) {
+      const c = allControls({ ...state, opened: true }).get("open")!;
+      expect(c, why).toMatchObject({ disabled: true, on: false });
+      expect(c.tip, why).toContain(why);
+      expect(greyed(html(state), "open"), why).toBe(true);
+    }
+    expect(allControls({ ...base, opened: true }).get("open")!.on).toBe(true);
   });
 
   it("leaves Faces to the Finish tab", () => {
@@ -181,11 +203,17 @@ describe("one toolbar row", () => {
   });
 });
 
-const view: ViewState = { mode: "3d", look: "plain", lighting: "daylight", view: "iso", planView: "front", xray: false, photo: false, full: false, explode: 0, focusJoint: null };
+const view: ViewState = { mode: "3d", look: "plain", lighting: "daylight", view: "iso", planView: "front", xray: false, photo: false, full: false, explode: 0, focusJoint: null, open: null };
 const rest = { pointMode: "pick" as PointMode, hasPhoto: true, empty: false, paper: "A4" as const };
+/** What opens in an invented cabinet: a door with a drawer behind it, and a drawer above. */
+const opens: Openable[] = [
+  { id: "top_front", kind: "drawer", label: "Top drawer", parts: ["top_front"], hardware: [], needs: [], slide_mm: [0, 0, 300] },
+  { id: "door", kind: "door", label: "Door", parts: ["door"], hardware: [], needs: [] },
+  { id: "inner_front", kind: "drawer", label: "Inner drawer", parts: ["inner_front"], hardware: [], needs: ["door"], slide_mm: [0, 0, 300] },
+];
 /** A command from outside, then the toolbar as it would draw. */
 const after = (v: ViewCommand, from: ViewState = view, hasPhoto = true) => {
-  const r = applyView(from, readViewCommand(v), hasPhoto);
+  const r = applyView(from, readViewCommand(v), hasPhoto, opens);
   return { ...r, controls: allControls(toolbarState(r.state, { ...rest, hasPhoto })), bar: toolbar(toolbarState(r.state, { ...rest, hasPhoto })) };
 };
 
@@ -213,9 +241,11 @@ describe("view commands reach the toolbar", () => {
     const tab = readViewCommand({ tab: "make" });
     // Pulling the piece apart can't go with the photo either.
     const apart = readViewCommand({ explode: 0.5, focusJoint: "rail_in_leg" });
+    // Opening it can't go with pulling it apart.
+    const open = readViewCommand({ open: 1, openParts: ["door"] });
     // The photo bar's lens, shadow and blend, issue #69.
     const photoBar = readViewCommand({ photoLens: 55, photoShadow: 0.4, blend: true });
-    const routed = [...Object.keys(every), ...Object.keys(orbit), ...Object.keys(tab), ...Object.keys(apart), ...Object.keys(photoBar)].filter((k) => k !== "from" && k !== "note");
+    const routed = [...Object.keys(every), ...Object.keys(orbit), ...Object.keys(tab), ...Object.keys(apart), ...Object.keys(open), ...Object.keys(photoBar)].filter((k) => k !== "from" && k !== "note");
     expect(routed.sort()).toEqual(Object.keys(ROUTES).sort());
     const ids = [...allControls(base).keys()];
     for (const [key, home] of Object.entries(ROUTES)) {
@@ -250,6 +280,31 @@ describe("view commands reach the toolbar", () => {
     expect(after({ focusJoint: "rail_in_leg" }, { ...view, photo: true }).state.photo).toBe(false);
     // A command about something else leaves it apart.
     expect(after({ seeThrough: true }, apart.state).state.explode).toBe(1);
+  });
+
+  it("opens the drawers and doors, some or all, and closes them (#148)", () => {
+    const all = after({ open: 1 });
+    expect(all.state.open).toEqual({ amount: 1, ids: ["top_front", "door", "inner_front"] });
+    expect(all.controls.get("open")!.on).toBe(true);
+    // Closing one leaves the rest, and a door takes the drawer behind it.
+    expect(after({ open: 0, openParts: ["door"] }, all.state).state.open).toEqual({ amount: 1, ids: ["top_front"] });
+    // Opening one adds it to what's open, with what's in front of it, and sent twice it's the same.
+    const inner = after({ open: 0.5, openParts: ["inner_front"] });
+    expect(inner.state.open).toEqual({ amount: 0.5, ids: ["door", "inner_front"] });
+    expect(after({ open: 0.5, openParts: ["inner_front"] }, inner.state).state.open).toEqual(inner.state.open);
+    expect(after({ open: 0 }, all.state).state.open).toBeNull();
+    expect(after({ open: 0, openParts: ["top_front"] }).state.open).toBeNull();
+  });
+
+  it("keeps Open and Explode apart, and the room photo closes everything (#148)", () => {
+    const all = after({ open: 1 });
+    expect(after({ explode: 1 }, all.state).state).toMatchObject({ explode: 1, open: null });
+    expect(after({ focusJoint: "rail_in_leg" }, all.state).state.open).toBeNull();
+    expect(after({ explode: 0 }, all.state).state.open).toEqual(all.state.open);
+    expect(after({ open: 1 }, { ...view, explode: 0.6, focusJoint: "rail_in_leg" }).state).toMatchObject({ explode: 0, focusJoint: null });
+    expect(after({ photo: true }, all.state).state.open).toBeNull();
+    expect(after({ open: 1 }, { ...view, photo: true }).state.photo).toBe(false);
+    expect(after({ seeThrough: true }, all.state).state.open).toEqual(all.state.open);
   });
 
   it("puts the design in its room photo for a blend, and pulls nothing apart there (#69)", () => {

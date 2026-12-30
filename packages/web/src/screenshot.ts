@@ -22,6 +22,8 @@ export interface WindowView {
   seeThrough: boolean;
   /** From 0, together, to 1, fully apart, or null when Explode is off. */
   explode: number | null;
+  /** The drawers and doors that are open, by name, and how far, or null with Open off. */
+  open: { names: string[]; amount: number } | null;
   /** A joint pulled apart on its own, by id. */
   joint: string | null;
   /** A joint's section and sizes, open beside the model. */
@@ -38,6 +40,11 @@ export function describeWindow(w: WindowView): string {
   const bits = [`the 3D model in the ${w.look === "finished" ? "Finished" : "Plain"} look, from the woodworker's own camera angle, starting from the ${w.view} view`];
   if (w.joint) bits.push(`joint ${w.joint} pulled apart on its own, with the rest faded`);
   else if (w.explode !== null) bits.push(w.explode >= 1 ? "the piece pulled apart" : w.explode <= 0 ? "the piece together, with Explode on" : "the piece partly pulled apart");
+  if (w.open) {
+    const { names, amount } = w.open;
+    const said = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+    bits.push(!said || amount <= 0 ? "every drawer and door closed, with Open on" : `${said} ${amount >= 1 ? "open" : "partly open"}`);
+  }
   if (w.seeThrough) bits.push("see-through on");
   if (w.picked.length) bits.push(`${w.picked.length > 3 ? `${w.picked.slice(0, 3).join(", ")} and ${w.picked.length - 3} more` : w.picked.join(", ")} picked`);
   if (w.inPhoto) bits.push(w.withPhoto ? "placed in the room photo" : "placed in the room photo, which is left out of the picture");
