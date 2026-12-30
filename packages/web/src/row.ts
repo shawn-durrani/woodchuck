@@ -4,13 +4,14 @@
 // about the row, and the others are placed around it. Kept free of React so
 // the tests can hold it.
 
-import type { Box, Design, DerivedHardware, DerivedPart, Vec3 } from "@woodchuck/core";
+import type { Box, Design, DerivedHardware, DerivedJoint, DerivedPart, Vec3 } from "@woodchuck/core";
 
 /** One piece in the row beside the one you're on. */
 export interface RowPiece {
   key: string;
   name: string;
   parts: DerivedPart[];
+  joints: DerivedJoint[];
   hardware: DerivedHardware[];
   design: Pick<Design, "materials" | "finishes">;
   /** How far it stands from the one you're on. */
@@ -56,6 +57,7 @@ export interface RowEntry {
   key: string;
   name: string;
   parts: DerivedPart[];
+  joints: DerivedJoint[];
   hardware: DerivedHardware[];
   design: Pick<Design, "materials" | "finishes">;
 }

@@ -70,6 +70,8 @@ export interface ViewCommand {
   compare?: boolean;
   /** Stand the named versions beside the piece as it is (true), or show just the piece (false). */
   compareVersions?: boolean;
+  /** Which named version the row has picked, by name, or "now" for the piece as it is. Open works on that one. */
+  version?: string;
   /** Place the design in its room photo, or take it out. */
   photo?: boolean;
   /** The room photo's lens, as the camera's field of view up and down, in degrees. */
@@ -168,8 +170,14 @@ export function readViewCommand(input: unknown): ViewCommand {
   }
   if (typeof o.compare === "boolean") c.compare = o.compare;
   if (typeof o.compareVersions === "boolean") c.compareVersions = o.compareVersions;
+  if (o.version !== undefined && o.version !== null) {
+    if (typeof o.version !== "string" || !o.version.trim()) throw new Error('version must be a named version, or "now" for the piece as it is');
+    if (c.compareVersions === false) throw new Error("version picks one of the named versions side by side, so it can't go with compareVersions false");
+    c.version = o.version.trim();
+    c.compareVersions = true;
+  }
   if (c.compare && c.compareVersions) throw new Error("Compare the colour variations or the named versions, not both at once");
-  if ((c.compare || c.compareVersions) && (c.explode || c.focusJoint || c.open || o.seeThrough === true || o.photo === true || mode === "plan")) throw new Error("compare and compareVersions stand them side by side, together and shut, so they can't go with explode, focusJoint, open, seeThrough, photo or the plan views");
+  if ((c.compare || c.compareVersions) && (c.explode || c.focusJoint || o.seeThrough === true || o.photo === true || mode === "plan")) throw new Error("compare and compareVersions stand them side by side in one piece, so they can't go with explode, focusJoint, seeThrough, photo or the plan views");
   if (c.open && (c.explode || c.focusJoint)) throw new Error("the piece is either opened or pulled apart, so open can't go with explode or focusJoint");
   if (c.open && mode === "plan") throw new Error("open works in the 3D view, so it can't go with the plan views");
   if (c.open && o.photo === true) throw new Error("the room photo shows the piece closed, so it can't go with open");
@@ -209,7 +217,7 @@ export function readViewCommand(input: unknown): ViewCommand {
   if (typeof o.from === "string" && o.from.trim()) c.from = o.from.trim().slice(0, 40);
   if (typeof o.note === "string" && o.note.trim()) c.note = o.note.trim().slice(0, 160);
   if (Object.keys(c).filter((k) => k !== "from").length === 0) {
-    throw new Error("Say what to change: mode, look, lighting, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, photo, photoLens, photoShadow, blend, fill, select, drawer, tab or render");
+    throw new Error("Say what to change: mode, look, lighting, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, version, photo, photoLens, photoShadow, blend, fill, select, drawer, tab or render");
   }
   return c;
 }
@@ -234,7 +242,7 @@ export function describeView(c: ViewCommand, nameOf: (id: string) => string = (i
   else if (c.focusJoint === "") parts.push(`the whole piece ${apart(c.explode ?? 0)}`);
   else if (c.explode !== undefined) parts.push(`the piece ${apart(c.explode)}`);
   if (c.compare !== undefined) parts.push(c.compare ? "the colour variations side by side" : "just the one variation");
-  if (c.compareVersions !== undefined) parts.push(c.compareVersions ? "the named versions side by side" : "just the piece as it is");
+  if (c.compareVersions !== undefined) parts.push(c.compareVersions ? `the named versions side by side${c.version ? `, with ${c.version === "now" ? "the piece as it is" : `"${c.version}"`} picked` : ""}` : "just the piece as it is");
   if (c.open !== undefined) {
     const names = c.openParts?.map(nameOf) ?? ["every drawer and door"];
     parts.push(`${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]} ${c.open === 0 ? "closed" : c.open === 1 ? "open" : "partly open"}`);

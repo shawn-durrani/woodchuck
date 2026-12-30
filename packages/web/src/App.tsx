@@ -29,7 +29,7 @@ import { NamedVersionList, VersionBar } from "./components/NamedVersions";
 import { NOW, useNamedVersions, versionEntries } from "./namedVersions";
 import { makeRow } from "./row";
 import { awayBoxes } from "./spread";
-import { describeView, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type ViewCommand } from "@woodchuck/core";
+import { describeView, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, type Openable, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type ViewCommand } from "@woodchuck/core";
 import { allControls, applyView, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState, type Comparing } from "./toolbar";
 import { shortcutFor, type Shortcut } from "./shortcuts";
 import { isFace } from "./select";
@@ -49,6 +49,7 @@ import { FollowCaption, FollowChip, FollowSwitch } from "./components/Follow";
 import { layoutFor, statusWords } from "./phone";
 import { useLayout, usePhoneShell, useUndoneNote } from "./components/PhoneShell";
 import { SheetBar, UndoneNote } from "./components/BottomSheet";
+import { isPicked, openHere, type WantedVersion } from "./rowOpen";
 
 /** The box round some others, or null round none. */
 const around = (boxes: Box[]): Box | null =>
@@ -58,6 +59,8 @@ const around = (boxes: Box[]): Box | null =>
         max: [0, 1, 2].map((k) => Math.max(...boxes.map((b) => b.max[k]!))) as Box["max"],
       }
     : null;
+
+const NONE_OPEN: ReadonlyMap<string, number> = new Map();
 
 /** Where an error shows: beside the control that caused it. */
 type Where = "design" | "history" | "view" | "photo";
@@ -446,13 +449,27 @@ export function App() {
   const earlyViews = useRef<ViewCommand[]>([]);
   /** The design the window has taken in, once its fresh start has run. */
   const takenIn = useRef<string | null>(null);
+  /** What opens on the piece picked in the row, and whether that's one of the others. */
+  const openablesRef = useRef<Openable[]>([]);
+  const asideRef = useRef(false);
+  /** A named version asked for from outside, and what to open on it, until the row has it. */
+  const wantVersion = useRef<WantedVersion | null>(null);
+  const [asked, setAsked] = useState(0);
   const takeView = useRef<(v: ViewCommand) => void>(() => {});
   // Another chat, such as Crossband, can change what this window shows.
   useEffect(() => {
     const apply = (v: ViewCommand) => {
       // The same settings the toolbar's controls change, so each command shows on its control.
-      const opens = v.open !== undefined && stateRef.current ? whatOpens(stateRef.current.derived) : [];
-      const { state: next, effects } = applyView(viewNow.current, v, !!stateRef.current?.backdrop, opens);
+      const opens = v.open === undefined || !stateRef.current ? [] : whatOpens(stateRef.current.derived);
+      const hasPhoto = !!stateRef.current?.backdrop;
+      const plain = applyView(viewNow.current, v, hasPhoto, opens);
+      // Opening with no version named is for the piece as it is, so a version you'd picked in the row gives way to it.
+      const version = v.version ?? (asideRef.current && v.open !== undefined && plain.state.compare === "versions" ? "now" : null);
+      const { state: next, effects } = version ? applyView(viewNow.current, { ...v, open: undefined, openParts: undefined }, hasPhoto, opens) : plain;
+      if (version) {
+        wantVersion.current = { version, open: v.open, openParts: v.openParts };
+        setAsked((n) => n + 1);
+      }
       setMode(next.mode);
       setXray(next.xray);
       if (v.photo !== undefined || next.photo !== viewNow.current.photo) setPhotoOn(next.photo ? "on" : "off");
@@ -535,7 +552,7 @@ export function App() {
       // The caller's name starts the line, so it takes a capital, as "another app" does here.
       const who = v.from ? v.from.charAt(0).toUpperCase() + v.from.slice(1) : "Another chat";
       if (still && !routed.note) note(`${who} asked for the model to keep turning, but ${still}`);
-      else note(routed.note ? `${who}: ${routed.note}` : v.note ? `${who}: ${v.note}` : `${who} changed the view: ${describeView(v, (id) => opens.find((i) => i.id === id)?.label ?? id)}.`);
+      else note(routed.note ? `${who}: ${routed.note}` : v.note ? `${who}: ${v.note}` : `${who} changed the view: ${describeView(v, (id) => (v.version ? openablesRef.current : opens).find((i) => i.id === id)?.label ?? id.replaceAll("_", " "))}.`);
     };
     takeView.current = apply;
     // A command can come in just as the window opens, before the design has drawn.
@@ -619,18 +636,6 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state?.design, state?.derived, fits, shown?.side, names, draft],
   );
-  // What opens, and how far open each one should be. A drawer or a door the design loses drops out, and the rest stay open.
-  const openables = useMemo(() => (drawn ? whatOpens(drawn) : []), [drawn]);
-  const nothingOpens = useMemo(() => (drawn && !openables.length ? whyNothingOpens(drawn) : null), [drawn, openables]);
-  // The plan views, the room photo and a suggested change show the piece closed, and it opens again after them.
-  const openOn = !!opened && !!openables.length && mode === "3d" && !photoUp && !drawn?.ghost;
-  const openGoal = useMemo(() => (openOn ? openAmounts(openables, opened!.ids, opened!.amount) : new Map<string, number>()), [openOn, openables, opened]);
-  useEffect(() => {
-    if (!opened || !drawn || drawn.ghost) return;
-    const kept = opened.ids.filter((id) => openables.some((i) => i.id === id));
-    if (!openables.length) setOpened(null);
-    else if (kept.length < opened.ids.length) setOpened({ ...opened, ids: kept });
-  }, [opened, openables, drawn]);
   const variations = useMemo(() => (state ? variationsOf(state.design) : []), [state?.design]);
   const variation = variations.find((v) => v.on)?.name ?? null;
   // The other colour variations, beside the one you're on. The plan views, the room photo and a suggested change show it alone, and they come back after.
@@ -650,14 +655,42 @@ export function App() {
     if (!state) return null;
     if (versionRow) return makeRow(`${state.project.slug}:versions:${versionRow.map((e) => e.key).join("/")}`, versionRow, NOW);
     if (!rowOn || !variation) return null;
-    const { parts, hardware } = state.derived;
+    const { parts, joints, hardware } = state.derived;
     return makeRow(
       `${state.project.slug}:${variations.map((v) => v.name).join("/")}`,
-      variations.map((v) => ({ key: v.name, name: v.name, parts, hardware, design: { materials: state.design.materials, finishes: v.finishes } })),
+      variations.map((v) => ({ key: v.name, name: v.name, parts, joints, hardware, design: { materials: state.design.materials, finishes: v.finishes } })),
       variation,
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowOn, versionRow, state?.design, state?.derived]);
+  // What opens, and how far open each one should be. A drawer or a door the design loses drops out, and the rest stay open.
+  // With a named version picked in the row, they're that one's.
+  const aside = (versionRow && chosenVersion && row?.others.find((o) => o.key === chosenVersion)) || null;
+  asideRef.current = !!aside;
+  const opening = aside ?? drawn;
+  const mainOpenables = useMemo(() => (aside && drawn ? whatOpens(drawn) : []), [aside, drawn]);
+  const openables = useMemo(() => (opening ? whatOpens(opening) : []), [opening]);
+  openablesRef.current = openables;
+  const nothingOpens = useMemo(() => (opening && !openables.length ? whyNothingOpens(opening) : null), [opening, openables]);
+  // The plan views, the room photo and a suggested change show the piece closed, and it opens again after them.
+  const openOn = !!opened && !!openables.length && mode === "3d" && !photoUp && !drawn?.ghost;
+  const openGoal = useMemo(() => (openOn ? openAmounts(openables, opened!.ids, opened!.amount) : new Map<string, number>()), [openOn, openables, opened]);
+  const openedOn = useRef("");
+  useEffect(() => {
+    // The plan views, the photo and a suggested change leave it all as it was, to come back to.
+    if (!alongside) return;
+    const on = aside?.key ?? "";
+    const nowName = versionRow?.find((e) => e.key === NOW)?.name ?? null;
+    const want = wantVersion.current && versionRow && isPicked(wantVersion.current, aside?.name ?? null, nowName) ? wantVersion.current : null;
+    const next = openHere(openables, opened, openedOn.current !== on, want);
+    openedOn.current = on;
+    if (want) {
+      wantVersion.current = null;
+      setOpenGlide(true);
+    }
+    if (next !== opened) setOpened(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, openables, drawn, aside?.key, versionRow, asked, alongside]);
   // The row comes into view as it's made, or as it gets longer or shorter, from where you're looking.
   const rowKey = row ? `${state!.project.slug}:${compare}:${row.others.length}` : "";
   // Put away for a drawing or a suggestion, it comes back as you left it.
@@ -677,6 +710,20 @@ export function App() {
   }, [alone, unnamed]);
   const lastChange = state?.history.at(-1)?.id;
   useEffect(() => setChosenVersion(null), [compare, state?.project.slug, lastChange]);
+  useEffect(() => {
+    if (compare !== "versions") return void (wantVersion.current = null);
+    const want = wantVersion.current?.version;
+    const e = want && versionRow?.find((x) => (want === "now" ? x.key === NOW : x.name === want));
+    if (e) setChosenVersion(e.key === NOW ? null : e.key);
+    // One with nothing to open on it is done with, and so is one that couldn't be fetched.
+    if (want && (e ? wantVersion.current!.open === undefined || !e.parts.length : versionsOn && !past.loading)) wantVersion.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compare, versionRow, asked, past.loading]);
+  /** Picks a named version in the row by hand, which counts over one asked for and still on its way. */
+  const chooseVersion = (key: string) => {
+    wantVersion.current = null;
+    setChosenVersion(key);
+  };
   // A change to the variations is on its way until the design comes back with it.
   const variationKey = JSON.stringify([state?.project.slug, variation, variations.map((v) => v.name)]);
   const [varying, setVarying] = useState<string | null>(null);
@@ -685,6 +732,8 @@ export function App() {
   useEffect(() => {
     if (!frameOpen.current || !opened || !drawn) return;
     frameOpen.current = false;
+    // The row holds still, so the others stay in view.
+    if (row) return;
     const live = drawn.parts.filter((p) => !p.broken);
     const box = around([...live.map((p) => p.nominal), ...awayBoxes(live, openPoses(openables, openAmounts(openables, opened.ids, 1)).parts)]);
     if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
@@ -972,8 +1021,8 @@ export function App() {
       row: !row
         ? null
         : versionRow
-          ? { what: "versions", names: versionRow.filter((e) => e.key === NOW || row.others.some((o) => o.key === e.key)).map((e) => e.name), on: row.name }
-          : { what: "colours", names: variations.map((v) => v.name), on: row.name },
+          ? { what: "versions", names: versionRow.filter((e) => e.key === NOW || row.others.some((o) => o.key === e.key)).map((e) => e.name), on: row.name, picked: aside?.name ?? null }
+          : { what: "colours", names: variations.map((v) => v.name), on: row.name, picked: null },
       joint: focusJoint,
       section: section ? slots.section : null,
       picked: selection,
@@ -1047,7 +1096,6 @@ export function App() {
   const showRow = (what: Comparing) => {
     setExplodeOn(false);
     setExplode({ amount: 0, glide: true });
-    putAway();
     setXray(false);
     setMode("3d");
     if (photoOn === "on") setPhotoOn("off");
@@ -1070,6 +1118,7 @@ export function App() {
     say("view", r);
     return r.ok;
   };
+  const renameVariation = (from: string, to: string) => void vary({ action: "rename", variation: from, name: to }, `Rename the colours "${from}" to "${to}"`);
   const pickVariation = (name: string) => void vary({ action: "pick", variation: name }, `Switch to the colours "${name}"`);
   const addVariation = async () => {
     if (await vary({ action: "add" }, "Add a colour variation")) showRow("colours");
@@ -1101,13 +1150,12 @@ export function App() {
   const toggleOpen = () => {
     if (opened) {
       putAway();
-      const box = wholeBox();
+      const box = row ? null : wholeBox();
       if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
       return;
     }
     setExplodeOn(false);
     setExplode({ amount: 0, glide: true });
-    setCompare(null);
     setOpened(openAfter(openables, null, 1));
     setOpenGlide(true);
     frameOpen.current = true;
@@ -1156,6 +1204,8 @@ export function App() {
       }
     : null;
   const openView: OpenView = { items: openables, goal: openGoal, glide: openGlide || !openOn };
+  // The piece as it is shuts while one of the others is picked.
+  const mainOpen: OpenView = aside ? { items: mainOpenables, goal: NONE_OPEN, glide: true } : openView;
   const choosePhoto = () => (backdropUrl ? setPhotoOn(inPhoto ? "off" : "on") : photoFile.current?.click());
   // In the photo, the 3D view shows it; from the 2D view, Photo brings the 3D view back.
   const onPhoto = () => {
@@ -1186,7 +1236,7 @@ export function App() {
     setMode("3d");
     // An opened part is framed where it sits.
     const live = state.derived.parts.filter((p) => ids.includes(p.id) && !p.broken);
-    const { parts: poses } = openPoses(openables, openGoal);
+    const poses = aside ? new Map() : openPoses(openables, openGoal).parts;
     const box = around([...live.filter((p) => !poses.has(p.id)).map((p) => p.nominal), ...awayBoxes(live, poses)]);
     if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
   };
@@ -1430,10 +1480,11 @@ export function App() {
                   orbit={orbit}
                   onOrbitEnd={() => setOrbit(null)}
                   explode={explodeView}
-                  open={openView}
+                  open={mainOpen}
                   onApart={setApart}
                   row={row}
-                  onPickRow={versionRow ? setChosenVersion : pickVariation}
+                  rowPick={aside ? { key: aside.key, open: openView } : null}
+                  onPickRow={versionRow ? chooseVersion : pickVariation}
                   mode={pointMode}
                   pins={pins}
                   apiRef={viewportApi}
@@ -1500,32 +1551,36 @@ export function App() {
               onClose={toggleExplode}
             />
           )}
-          {openOn && (
-            <OpenBar
-              items={openables.map((i) => ({ id: i.id, label: i.label, open: opened!.ids.includes(i.id), needs: i.needs.map((n) => openables.find((o) => o.id === n)?.label ?? n) }))}
-              amount={opened!.amount}
-              onToggle={toggleOne}
-              onAmount={(amount) => {
-                setOpened({ ...opened!, amount });
-                setOpenGlide(false);
-              }}
-              onClose={toggleOpen}
-            />
-          )}
-          {row && !versionRow && <CompareBar busy={!!varying} names={variations.map((v) => v.name)} on={variation} onPick={pickVariation} onAdd={() => void addVariation()} onClose={() => toggleCompare("colours")} />}
-          {versionsOn && (
-            <VersionBar
-              entries={versionRow ?? []}
-              on={NOW}
-              chosen={chosenVersion}
-              loading={past.loading}
-              failed={past.failed}
-              busy={state.busy}
-              onChoose={setChosenVersion}
-              onError={(e) => fail("view", e)}
-              onClose={() => toggleCompare("versions")}
-            />
-          )}
+          <div className="bars">
+            {openOn && (
+              <OpenBar
+                of={row ? (aside?.name ?? row.name) : null}
+                items={openables.map((i) => ({ id: i.id, label: i.label, open: opened!.ids.includes(i.id), needs: i.needs.map((n) => openables.find((o) => o.id === n)?.label ?? n) }))}
+                amount={opened!.amount}
+                onToggle={toggleOne}
+                onAmount={(amount) => {
+                  setOpened({ ...opened!, amount });
+                  setOpenGlide(false);
+                }}
+                onClose={toggleOpen}
+              />
+            )}
+            {row && !versionRow && <CompareBar busy={!!varying} names={variations.map((v) => v.name)} on={variation} onPick={pickVariation} onAdd={() => void addVariation()} onRename={renameVariation} onClose={() => toggleCompare("colours")} />}
+            {versionsOn && (
+              <VersionBar
+                entries={versionRow ?? []}
+                on={NOW}
+                chosen={chosenVersion}
+                loading={past.loading}
+                failed={past.failed}
+                busy={state.busy}
+                named={milestones.find((m) => m.sha === state.milestone_now)?.name ?? null}
+                onChoose={chooseVersion}
+                onError={(e) => fail("view", e)}
+                onClose={() => toggleCompare("versions")}
+              />
+            )}
+          </div>
           {live && mode === "3d" && !draft && (
             <GhostSwitch
               title={live.title}
@@ -1638,7 +1693,7 @@ export function App() {
                 cantCompare={ghostOn ? "A suggested change shows on the piece alone. Answer it or hide it first." : null}
                 onPick={pickVariation}
                 onAdd={() => void addVariation()}
-                onRename={(from, to) => void vary({ action: "rename", variation: from, name: to }, `Rename the colours "${from}" to "${to}"`)}
+                onRename={renameVariation}
                 onDelete={(name) => void vary({ action: "delete", variation: name }, `Delete the colours "${name}"`)}
                 onCompare={() => toggleCompare("colours")}
               />

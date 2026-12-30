@@ -9,7 +9,7 @@ import type { RowEntry } from "./row";
 type Milestone = ServerState["milestones"][number];
 interface Loaded {
   design: Design;
-  derived: Pick<Derived, "parts" | "hardware">;
+  derived: Pick<Derived, "parts" | "joints" | "hardware">;
 }
 
 /** The key and the name of the design as it is, when no name is on it. */
@@ -26,6 +26,7 @@ export function versionEntries(milestones: readonly Milestone[], loaded: Readonl
     key,
     name,
     parts: v.derived.parts,
+    joints: v.derived.joints,
     hardware: v.derived.hardware,
     design: { materials: v.design.materials, ...(v.design.finishes ? { finishes: v.design.finishes } : {}) },
   });

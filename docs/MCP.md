@@ -120,9 +120,9 @@ changes nothing, and the reply says which one the design is on.
 
 `woodchuck_view` with `compare` stands them in a row in the open window,
 and `woodchuck_picture` with `compare` set to `colours` draws the row with
-their names. The row shows each piece together and shut, so `compare`
-can't go with `explode`, `focus_joint`, `open`, `see_through`, the photo or
-the plan views.
+their names. `open` opens the one the design is on and leaves the rest
+beside it, shut. `compare` can't go with `explode`, `focus_joint`,
+`see_through`, the photo or the plan views.
 
 ## Naming a version to come back to
 
@@ -133,7 +133,11 @@ name, or removing a name that's gone, changes nothing.
 
 `woodchuck_view` with `compare_versions` stands the named versions beside
 the piece as it is. `woodchuck_picture` takes `compare` as `colours` or
-`versions` and draws either row. `compare_versions` has the same limits as
+`versions` and draws either row. `version` picks one of them by name, or
+the piece as it is with `now`, and brings the row up if it isn't showing.
+`open` in the same call opens that one, and `open_parts` takes that
+version's own drawers and doors. Without `version`, `open` is for the piece
+as it is. `compare_versions` has the same limits as
 `compare`, and the two can't both be on.
 
 ## Changing a size straight away

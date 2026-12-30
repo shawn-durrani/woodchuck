@@ -337,6 +337,7 @@ export const ROUTES: Record<Exclude<keyof ViewCommand, "from" | "note">, string>
   openParts: "open",
   compare: "compare.colours",
   compareVersions: "compare.versions",
+  version: "compare.versions",
   photo: "share.photo",
   photoLens: "share.photo",
   photoShadow: "share.photo",
@@ -399,7 +400,8 @@ export interface ViewEffects {
  * the room photo away, and the room photo puts it together. Opening its
  * drawers and doors does the same, and puts it together first, since it's
  * either opened or pulled apart. Standing its variations side by side puts
- * the piece together and shut, and any of the others ends that.
+ * the piece together, and exploding or see-through ends that. Opening leaves
+ * the rest in view.
  */
 export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, openables: readonly Openable[] = []): { state: ViewState; effects: ViewEffects } {
   const keepsMode =
@@ -433,11 +435,10 @@ export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, opena
   if (v.compare || v.compareVersions) {
     next.explode = 0;
     next.focusJoint = null;
-    next.open = null;
     next.xray = false;
     next.photo = false;
     if (!v.look) next.look = "finished";
-  } else if (v.explode || v.focusJoint || v.open || v.seeThrough) next.compare = null;
+  } else if (v.explode || v.focusJoint || v.seeThrough) next.compare = null;
   // The blend relights the piece in its photo, so the photo shows.
   if (v.blend && hasPhoto) next.photo = true;
   if (next.photo && hasPhoto && (v.photo || v.blend)) {

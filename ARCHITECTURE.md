@@ -905,10 +905,16 @@ change you can undo. A design with no variations stores nothing new.
 
 Standing them side by side changes only the picture. The one you're on
 stays where it always is, so picking parts and faces, pins and Claude's
-pictures work as they do on their own. The others are drawn around it,
-together and shut, and a click anywhere on one moves you to it. The camera
-moves along with you, so the row holds still. Exploding, opening and
-see-through show one piece, so each puts the row away.
+pictures work as they do on their own. The others are drawn around it, shut,
+and a click anywhere on one moves you to it. The camera moves along with
+you, so the row holds still.
+
+Opening the drawers and doors opens the one you're on and leaves the rest in
+view. Move to another and the same ones open there, while the last piece
+shuts. Exploding and see-through show one piece, so each puts the row away.
+
+A name is changed where you read it. Click a variation to move to it, and
+click its name again to type a new one, in the row's bar or the Finish tab.
 
 Each colour you pick in the window names the variation it's for. Claude
 and other chat apps can name one too. Without a name, a colour goes to the
@@ -934,7 +940,11 @@ The names belong to this design on this computer. Duplicating or
 downloading a design carries its colour variations, but not its named
 versions, since the copy starts a history of its own. Backups keep them.
 
-Clicking a version offers to go back to it. That's one change you can undo,
+Clicking a version picks it. Open then works on that version, with its own
+drawers and doors, and clicking its name again renames it. Clicking the
+name of the piece as it is gives that a name.
+
+Picking a version also offers to go back to it. That's one change you can undo,
 and it waits for your yes, where picking a colour variation doesn't. Going
 back replaces the whole design.
 

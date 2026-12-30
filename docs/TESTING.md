@@ -186,7 +186,9 @@ leave the others alone, a change of size has to reach them all, and undoing
 has to bring back one you deleted. The row's layout is tested on plain
 boxes: moving along it mustn't shift any piece. The row is drawn in the 3D
 view, so check it by hand after a change there. Stand three side by side,
-click each in turn, and nothing should jump.
+click each in turn, and nothing should jump. Then press Open. Only the one
+you're on should open, and it should shut as the next one opens. Do the same
+with named versions that have different drawers.
 
 Named versions are tested for what they mustn't do: change the design, add
 to its history, or take a name that's in use. A name has to last through a

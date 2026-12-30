@@ -367,7 +367,21 @@ describe("woodchuck_view", () => {
     expect((await tool("woodchuck_view", { open_parts: ["attic"] })).text).toBe("Woodchuck refused that: Nothing that opens is called attic. What opens: Tray (tray), Door (door)");
     expect((await tool("woodchuck_view", { open: 1, explode: 1 })).text).toMatch(/^Woodchuck refused that: the piece is either opened or pulled apart/);
     expect(win.views).toHaveLength(10);
+    // One can open while the rest stand beside it (#168), and exploding still can't.
+    expect((await post("/api/ops", { ops: [{ op: "set_variation", action: "add" }] })).status).toBe(200);
+    for (let i = 0; i < 2; i++) expect((await tool("woodchuck_view", { compare: true, open: 1 })).text).toBe("The Woodchuck window now shows the colour variations side by side and every drawer and door open.");
+    await win.got(12);
+    expect(win.views.slice(10).map(({ from: _, ...v }) => v)).toEqual([{ open: 1, compare: true }, { open: 1, compare: true }]);
+    expect((await tool("woodchuck_view", { compare: true, explode: 1 })).text).toMatch(/can't go with explode/);
+    // So can a named version, picked by its name. What opens is that version's own.
+    expect((await tool("woodchuck_history", { action: "name", name: "With a tray" })).text).toContain("With a tray");
+    for (let i = 0; i < 2; i++) expect((await tool("woodchuck_view", { version: "with a TRAY", open_parts: ["Tray"] })).text).toBe('The Woodchuck window now shows the named versions side by side, with "With a tray" picked and Tray open.');
+    await win.got(14);
+    expect(win.views.slice(12).map(({ from: _, ...v }) => v)).toEqual(Array(2).fill({ open: 1, openParts: ["tray"], version: "With a tray", compareVersions: true }));
+    expect((await tool("woodchuck_view", { version: "Attic" })).text).toMatch(/^Woodchuck refused that: No version is named "Attic". The named versions: With a tray/);
+    expect((await tool("woodchuck_view", { version: "now", compare_versions: false })).text).toMatch(/can't go with compareVersions false/);
     win.ws.close();
+    await post("/api/undo", {});
     await post("/api/undo", {});
     await post("/api/undo", {});
   });

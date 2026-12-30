@@ -139,11 +139,12 @@ would be lost.
   ones you want left bare. The model changes as you drag, and a drag is one
   undo.
 - **Compare colours side by side.** Copy the piece's colours, change the
-  copy, and stand them in a row. They share every size, so a change to the
-  piece shows on them all.
+  copy, and stand them in a row. Name each one, and open any one's drawers
+  and doors with the rest in view. They share every size, so a change to
+  the piece shows on them all.
 - **Compare it with how it was.** Name the piece at any point, keep working,
-  and stand the named versions beside it. Click one to go back to it, once
-  you say yes.
+  and stand the named versions beside it. Pick one to open its drawers and
+  doors, or to go back to it once you say yes.
 - **Your room, with the piece in it.** Photo places the design in a photo
   of your room at its true size. The optional AI blend relights the piece
   to match, and labels the result as not to scale.

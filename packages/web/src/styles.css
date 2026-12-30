@@ -1615,6 +1615,9 @@ input[aria-invalid="true"] {
 .centre:has(.explode-bar) .toast {
   bottom: 170px;
 }
+.centre:has(.bars > .explode-bar + .explode-bar) .toast {
+  bottom: 230px;
+}
 .topbar button.working-button:disabled {
   opacity: 1;
   cursor: progress;
@@ -1861,7 +1864,8 @@ input[aria-invalid="true"] {
   .stage.beside-joint > .canvas-wrap {
     right: clamp(320px, 42%, 600px);
   }
-  .beside-joint .explode-bar {
+  .beside-joint .explode-bar,
+  .beside-joint .bars {
     left: calc((100% - clamp(320px, 42%, 600px)) / 2);
     width: min(460px, calc(100% - clamp(320px, 42%, 600px) - 20px));
   }
@@ -2464,6 +2468,37 @@ a.primary-link:hover {
 .explode-slider input[type="range"] {
   flex: 1 1 auto;
   min-width: 0;
+}
+/* Open and side by side can show at once, one above the other. */
+.bars {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(460px, calc(100% - 20px));
+  pointer-events: none;
+}
+.bars:empty {
+  display: none;
+}
+.centre .bars > .explode-bar {
+  position: relative;
+  bottom: auto;
+  left: auto;
+  width: auto;
+  transform: none;
+  pointer-events: auto;
+}
+.name-pencil {
+  margin-left: 6px;
+  opacity: 0.7;
+}
+.name-chip {
+  flex: 0 1 190px;
 }
 /* A name over each piece in the Compare row. */
 .row-name {
@@ -3661,6 +3696,23 @@ a.primary-link:hover {
     transform: none;
     padding: 4px 6px 4px 10px;
   }
+  .app.phone .bars,
+  .app.phone .stage.beside-joint .bars {
+    top: 8px;
+    bottom: auto;
+    left: 8px;
+    width: auto;
+    right: 8px;
+    transform: none;
+  }
+  .app.phone .stage .bars > .explode-bar {
+    top: auto;
+    left: auto;
+    right: auto;
+  }
+  .app.phone .name-chip {
+    flex: 0 0 230px;
+  }
   /* One row to swipe along, so the list doesn't cover the model. */
   .app.phone .open-items {
     flex-wrap: nowrap;
@@ -3692,6 +3744,10 @@ a.primary-link:hover {
   }
   .app.phone .centre:has(.open-bar) .toast {
     top: 138px;
+  }
+  .app.phone .centre:has(.bars > .explode-bar + .explode-bar) .toast {
+    top: 190px;
+    bottom: auto;
   }
   .app.phone .plan-head {
     padding: 6px 8px;

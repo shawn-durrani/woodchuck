@@ -2,9 +2,10 @@
 // it or take its name off, and the bar over the model while they stand
 // beside the piece as it is.
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { post, type ServerState } from "../api";
 import type { RowEntry } from "../row";
+import { NameChip } from "./NameChip";
 
 const NAME_LENGTH = 40;
 const WAIT = "Claude is working. Wait or stop it first.";
@@ -118,6 +119,7 @@ export function VersionBar({
   loading,
   failed,
   busy,
+  named,
   onChoose,
   onError,
   onClose,
@@ -130,6 +132,8 @@ export function VersionBar({
   loading: boolean;
   failed: number;
   busy: boolean;
+  /** The name on the piece as it is, when it's just as a named version was. */
+  named: string | null;
   onChoose: (key: string) => void;
   onError: (error: string) => void;
   onClose: () => void;
@@ -146,31 +150,46 @@ export function VersionBar({
     <div className="explode-bar open-bar" role="group" aria-label="Named versions side by side">
       <div className="explode-head">
         <span className="small open-title">
-          <strong>Versions</strong> {!note && <span className="muted">Click one to go back to it.</span>}
+          <strong>Versions</strong> {!note && <span className="muted">Click one to pick it, and again to name it.</span>}
         </span>
         <button className="link explode-close" title="Show just the piece as it is" aria-label="Show just the piece as it is" onClick={onClose}>
           ×
         </button>
       </div>
       <div className="open-items" role="group" aria-label="Versions">
-        {picked && (
-          <button
-            type="button"
-            className="primary"
-            disabled={busy}
-            title={busy ? WAIT : "Makes the piece as it was then. It's a change you can undo"}
-            onClick={async () => {
-              const wrong = await restoreVersion(picked.key, `"${picked.name}"`);
-              if (wrong) onError(wrong);
-            }}
-          >
-            Go back to {picked.name}
-          </button>
-        )}
         {entries.map((e) => (
-          <button key={e.key} type="button" className={e.key === (picked?.key ?? on) ? "on" : ""} aria-pressed={e.key === (picked?.key ?? on)} title={e.key === on ? "The piece as it is" : undefined} onClick={() => onChoose(e.key)}>
-            {e.parts.length ? e.name : `${e.name} (empty)`}
-          </button>
+          <Fragment key={e.key}>
+            <NameChip
+              name={e.name}
+              shown={e.parts.length ? e.name : `${e.name} (empty)`}
+              start={e.key === on ? (named ?? "") : e.name}
+              on={e.key === (picked?.key ?? on)}
+              max={NAME_LENGTH}
+              // The piece as it is can't be named part way through a change.
+              busy={busy && e.key === on && !named && !picked}
+              title={e.key === on ? "The piece as it is" : `Look at ${e.name}`}
+              onPick={() => onChoose(e.key)}
+              onRename={async (to) => {
+                const fresh = e.key === on && !named;
+                const r = await post("/api/milestones", fresh ? { action: "name", name: to } : { action: "rename", name: e.name, to });
+                if (!r.ok) onError(r.error ?? "That didn't work");
+              }}
+            />
+            {picked === e && (
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                title={busy ? WAIT : `Makes the piece as it was at ${e.name}. It's a change you can undo`}
+                onClick={async () => {
+                  const wrong = await restoreVersion(e.key, `"${e.name}"`);
+                  if (wrong) onError(wrong);
+                }}
+              >
+                Go back to it
+              </button>
+            )}
+          </Fragment>
         ))}
         {note && <span className="small muted version-note">{note}</span>}
       </div>
