@@ -151,7 +151,7 @@ export function toolbar(s: ToolbarState): Group[] {
         },
         explodeControl(s),
         openControl(s),
-        { id: "look", label: "Look", tip: "Plain or Finished, the lighting, and the 3D or 2D views", disabled: false },
+        { id: "look", label: "Look", tip: "Plain or Finished, the lighting, the 3D or 2D views, and side by side", disabled: false },
       ],
     },
     { id: "share", label: "Share", controls: [{ id: "share", label: "Share", tip: "Render, Photo, Full screen and the workshop drawings", disabled: false }] },
@@ -236,7 +236,7 @@ export interface MenuSection {
   note?: string;
 }
 
-/** The Look menu: Plain or Finished, the lighting, and 3D or the 2D views. */
+/** The Look menu: Plain or Finished, the lighting, 3D or the 2D views, and what stands side by side. */
 export function lookMenu(s: ToolbarState): MenuSection[] {
   const flat = s.mode === "2d";
   const finished = s.look === "finished" || s.inPhoto;
