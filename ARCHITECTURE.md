@@ -874,6 +874,15 @@ The plan views draw the same mix as a gradient. The oil needed counts each
 colour by the share of the face it covers. A real fade overlaps its colours,
 so allow a little more.
 
+A finish can also put one colour in the grain lines and another between
+them. On a real board, the first colour soaks in, the flats are sanded back
+and the second goes over them. Each species has a figure for how well its
+lines hold a colour, so oak comes out bold and birch ply faint. Those
+figures are judged by eye rather than measured, so the app says to try a
+sample. Seen from far off, lines finer than a pixel settle into streaks,
+which keeps them from shimmering. The plan views draw stripes, wider than
+the real lines so they show at that size.
+
 ## One screen, and Claude drives it
 
 The window is one screen, whoever is driving. The chat sits on the left,
@@ -945,7 +954,8 @@ goes only when it's asked for.
 The pictures Claude looks at are plan views drawn on the server, with no
 browser, so they're quick and need no key to test. They come in the plain
 look or the finished one. The finished look gives each face the average
-colour of its timber with its finish on it, or a gradient for a fade. That's the same arithmetic as
+colour of its timber with its finish on it, a gradient for a fade
+or stripes for two colours in the grain. That's the same arithmetic as
 the 3D view's Finished look, without the grain or the lighting, so Claude
 can check the colours before it says they're on.
 

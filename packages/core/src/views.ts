@@ -13,7 +13,7 @@
 
 import { AXIS_INDEX, type Box, type DeriveResult, type DerivedPart, type Vec3 } from "./derive.js";
 import { fmt } from "./expr.js";
-import { fadeBand, fadeColour, fadeSpan, finishedFaceColour, finishOn, parseFade, pieceBox } from "./finishes.js";
+import { fadeBand, fadeColour, fadeSpan, finishedFaceColour, finishOn, grainColours, parseFade, parseGrain, pieceBox } from "./finishes.js";
 import { speciesOf } from "./species.js";
 import { solidOf, type Solid, type SolidCap, type SolidRecess, type SolidWall } from "./outline.js";
 import { clipHalfPlane, signedArea, sliceIntervals, type Pt } from "./shape.js";
@@ -519,9 +519,10 @@ function viewBody(view: ViewName, d: DeriveResult, opts: ViewOptions, w: number,
     const opacity = opts.xray ? ' fill-opacity="0.12"' : "";
     for (const f of fs) {
       const flat = p.unverified ? "url(#unverified)" : shade(faceBase(p, f.face, opts.finished, piece, f.plane?.at), f.light);
-      const fade = opts.finished && fadeGradient(`fade-${view}-${defs.length}`, view, p, f, opts.finished, piece, tx);
-      if (fade) defs.push(fade.svg);
-      const fill = fade ? `url(#${fade.id})` : flat;
+      const id = `finish-${view}-${defs.length}`;
+      const paint = opts.finished && (fadeGradient(id, view, p, f, opts.finished, piece, tx) ?? grainPattern(id, view, p, f, opts.finished, scale));
+      if (paint) defs.push(paint.svg);
+      const fill = paint ? `url(#${paint.id})` : flat;
       // A finished face is outlined in a shade of its own colour, so the line shows on a dark oil too.
       const edge = opts.finished && !hl && !opts.xray && !p.unverified ? edgeOn(flat) : stroke;
       if (f.holes) {
@@ -639,6 +640,37 @@ function fadeGradient(id: string, view: ViewName, p: DerivedPart, f: ViewFace, f
   const stops = places.map(([at, t]) => `<stop offset="${at!.toFixed(4)}" stop-color="${shade(fadeColour(s, fade, t!), f.light)}"/>`).join("");
   const xy = (q: P2, i: number) => `x${i}="${q[0].toFixed(2)}" y${i}="${q[1].toFixed(2)}"`;
   return { id, svg: `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" ${xy(p0, 1)} ${xy(p1, 2)}>${stops}</linearGradient>` };
+}
+
+/** Where the lines fall in one repeat of the grain, as a start and a width out of 10. They cover the share of the wood that LATE_SHARE says. */
+const GRAIN_LINES: [number, number][] = [[0.3, 0.9], [2.1, 0.5], [3.6, 1], [6.2, 0.35], [8.1, 0.25]];
+
+/**
+ * Two colours in the grain across one face, as stripes that run along the
+ * grain. Null when the face takes something else, or shows end grain, which
+ * takes the average. Real lines are finer than a small picture can show, so
+ * these are drawn wider.
+ */
+function grainPattern(id: string, view: ViewName, p: DerivedPart, f: ViewFace, finished: NonNullable<ViewOptions["finished"]>, scale: number): { id: string; svg: string } | null {
+  if (p.material === HARDWARE || p.decor || p.unverified) return null;
+  const grain = parseGrain(finishOn(finished, p, f.face));
+  const s = speciesOf(finished.materials.find((m) => m.id === p.material));
+  if (!grain || s.grain_hold === 0 || FACE_AXIS[f.face] === p.grain_axis) return null;
+  const along: Vec3 = [0, 0, 0];
+  const g = AXIS_INDEX[p.grain_axis];
+  along[g] = 1;
+  // On a sloped face the lines run down the slope.
+  const n = f.plane?.normal;
+  const [dx, dy] = project(view, ...(n ? (along.map((c, i) => c - n[g] * n[i]!) as Vec3) : along));
+  if (Math.hypot(dx, dy) < 1e-9) return null;
+  const turn = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const repeat = Math.max(s.ring_mm * 8 * scale, 14);
+  const { lines, between } = grainColours(s, grain);
+  const bars = GRAIN_LINES.map(([at, wide]) => `<rect y="${((at * repeat) / 10).toFixed(2)}" width="${repeat.toFixed(2)}" height="${((wide * repeat) / 10).toFixed(2)}" fill="${shade(lines, f.light)}"/>`).join("");
+  return {
+    id,
+    svg: `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${repeat.toFixed(2)}" height="${repeat.toFixed(2)}" patternTransform="rotate(${turn.toFixed(2)})"><rect width="${repeat.toFixed(2)}" height="${repeat.toFixed(2)}" fill="${shade(between, f.light)}"/>${bars}</pattern>`,
+  };
 }
 
 const DEFS = `<defs><pattern id="unverified" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#f6c27f"/><rect width="4" height="8" fill="#e8892c"/></pattern></defs>`;

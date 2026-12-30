@@ -15,7 +15,8 @@
 //
 // A finish can also fade from one colour to the next, or to bare timber. A
 // fade is stored as one line of text, like any other finish, so history,
-// undo and copies treat it the same. `Fade` says what's in it.
+// undo and copies treat it the same. `Fade` says what's in it. A two-colour
+// grain finish is stored the same way, and `GrainFinish` says what's in it.
 
 import { SPECIES, speciesOf, type Species } from "./species.js";
 import { FACE_AXIS, FACE_IS_MAX, FACES, type Design, type Face } from "./types.js";
@@ -210,6 +211,7 @@ function slugify(s: string): string {
 export function normaliseFinish(input: string): string | null {
   const s = input.trim().toLowerCase();
   if (s.startsWith(FADE)) return parseFade(s) ? s : null;
+  if (s.startsWith(GRAIN)) return parseGrain(s) ? s : null;
   if (s === RAW || s === "none" || s === "unfinished") return RAW;
   const slash = s.indexOf("/");
   const key = slugify(slash < 0 ? s : s.slice(slash + 1));
@@ -230,6 +232,10 @@ export function lookupFinish(id: string): ResolvedFinish | null {
 }
 
 const FADE = "fade:";
+const GRAIN = "grain:";
+
+/** Bare timber or one colour from the cards, rather than a finish made of several. */
+const isColour = (id: string) => id === RAW || lookupFinish(id) !== null;
 
 /** The most colours one fade runs through. */
 export const MAX_FADE_COLOURS = 3;
@@ -254,8 +260,8 @@ export const MIN_SOFT_THROUGH_PCT = 10;
 /** What a fade takes when it isn't told: an even change over the whole length, going down. */
 export const FADE_DEFAULTS = { towards: "bottom", at_pct: 50, soft_pct: 100 } as const;
 
-/** Why a fade was refused, in words for whoever asked for it. */
-export class FadeError extends Error {}
+/** Why a finish was refused, in words for whoever asked for it. */
+export class FinishError extends Error {}
 
 /**
  * Turns a fade someone asked for into the finish id it's stored as. Its
@@ -263,25 +269,25 @@ export class FadeError extends Error {}
  * runs over when it doesn't say.
  */
 export function fadeFinish(input: unknown, across: Fade["across"] = "part"): string {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new FadeError('A fade must be an object, such as {"colours": ["moskva", "gent"], "towards": "bottom"}');
+  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new FinishError('A fade must be an object, such as {"colours": ["moskva", "gent"], "towards": "bottom"}');
   const f = input as Partial<Record<keyof Fade, unknown>>;
-  if (!Array.isArray(f.colours) || f.colours.length < 2 || f.colours.length > MAX_FADE_COLOURS) throw new FadeError(`A fade needs 2 or ${MAX_FADE_COLOURS} colours, in order, with "raw" for bare timber`);
+  if (!Array.isArray(f.colours) || f.colours.length < 2 || f.colours.length > MAX_FADE_COLOURS) throw new FinishError(`A fade needs 2 or ${MAX_FADE_COLOURS} colours, in order, with "raw" for bare timber`);
   const colours = f.colours.map((c) => {
     const id = normaliseFinish(String(c));
-    if (!id || id.startsWith(FADE)) throw new FadeError(`"${String(c)}" isn't a colour a fade can use. Give a colour's name or number, or "raw"`);
+    if (!id || !isColour(id)) throw new FinishError(`"${String(c)}" isn't a colour a fade can use. Give a colour's name or number, or "raw"`);
     return id;
   });
-  if (colours.every((c) => c === colours[0])) throw new FadeError("A fade needs at least two different colours");
+  if (colours.every((c) => c === colours[0])) throw new FinishError("A fade needs at least two different colours");
   const towards = f.towards ?? FADE_DEFAULTS.towards;
-  if (!FACES.includes(towards as Face)) throw new FadeError(`A fade runs towards one of ${FACES.join(", ")}`);
+  if (!FACES.includes(towards as Face)) throw new FinishError(`A fade runs towards one of ${FACES.join(", ")}`);
   const pct = (v: unknown, name: string, fallback: number) => {
     const n = v ?? fallback;
-    if (typeof n !== "number" || !(n >= 0 && n <= 100)) throw new FadeError(`A fade's ${name} must be from 0 to 100`);
+    if (typeof n !== "number" || !(n >= 0 && n <= 100)) throw new FinishError(`A fade's ${name} must be from 0 to 100`);
     return Math.round(n);
   };
   const soft = Math.max(pct(f.soft_pct, "soft_pct", FADE_DEFAULTS.soft_pct), colours.length > 2 ? MIN_SOFT_THROUGH_PCT : 0);
   const over = f.across ?? across;
-  if (over !== "part" && over !== "piece") throw new FadeError('A fade goes across each "part" or the whole "piece"');
+  if (over !== "part" && over !== "piece") throw new FinishError('A fade goes across each "part" or the whole "piece"');
   return `${FADE}${over}:${String(towards)}:${pct(f.at_pct, "at_pct", FADE_DEFAULTS.at_pct)}:${soft}:${colours.join(">")}`;
 }
 
@@ -297,6 +303,69 @@ export function parseFade(id: string | undefined): Fade | null {
   } catch {
     return null;
   }
+}
+
+/** One colour in the grain lines, and another on the timber between them. */
+export interface GrainFinish {
+  lines: string;
+  between: string;
+}
+
+/** Turns a two-colour grain finish someone asked for into the finish id it's stored as. */
+export function grainFinish(input: unknown): string {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new FinishError('A grain finish must be an object, such as {"lines": "delft", "between": "moskva"}');
+  const g = input as Partial<Record<keyof GrainFinish, unknown>>;
+  const one = (v: unknown, where: string) => {
+    if (v === undefined || v === null) throw new FinishError(`A grain finish needs a colour for ${where}`);
+    const id = normaliseFinish(String(v));
+    if (!id || !isColour(id)) throw new FinishError(`"${String(v)}" isn't a colour a grain finish can use. Give a colour's name or number, or "raw"`);
+    return id;
+  };
+  const lines = one(g.lines, "lines, the grain lines");
+  const between = one(g.between, "between, the timber between them");
+  if (lines === between) throw new FinishError("A grain finish needs two different colours");
+  return `${GRAIN}${lines}>${between}`;
+}
+
+/** Reads a stored two-colour grain finish back, or null when the finish isn't one. */
+export function parseGrain(id: string | undefined): GrainFinish | null {
+  if (!id?.startsWith(GRAIN)) return null;
+  const [lines, between, ...rest] = id.slice(GRAIN.length).split(">");
+  if (!lines || !between || rest.length || lines === between) return null;
+  return isColour(lines) && isColour(between) ? { lines, between } : null;
+}
+
+/** A finish as asked for: one colour, a fade or two colours in the grain. Null clears it. */
+export interface FinishAsk {
+  finish?: unknown;
+  fade?: unknown;
+  grain?: unknown;
+}
+
+/**
+ * The finish id for what someone asked for, or null to clear it. Exactly one
+ * of the three has to be there. A material is usually the whole piece, so a
+ * fade on one runs over the piece as one unless it says.
+ */
+export function askedFinish(ask: FinishAsk, targets: unknown[]): string | null {
+  const given = (["finish", "fade", "grain"] as const).filter((k) => ask[k] !== undefined && !(k !== "finish" && ask[k] === null));
+  // null beside a fade or a grain finish says nothing more.
+  const what = given.length > 1 && ask.finish === null ? given.filter((k) => k !== "finish") : given;
+  if (what.length !== 1) throw new FinishError(what.length ? "Give one of finish, fade or grain, not several" : "Give finish for one colour, fade for one that runs into another, or grain for one in the grain lines and one between");
+  if (what[0] === "fade") return fadeFinish(ask.fade, targets.some((t) => String(t).startsWith("material:")) ? "piece" : "part");
+  if (what[0] === "grain") return grainFinish(ask.grain);
+  if (ask.finish === null || String(ask.finish).trim() === "") return null;
+  const id = normaliseFinish(String(ask.finish));
+  if (id) return id;
+  const cards = PALETTES.map((p) => `"${p.id}/<colour>" from the ${p.maker} ${p.name} card`).join(" or ");
+  throw new FinishError(`Finish "${String(ask.finish)}" isn't known. Use "raw", or ${cards}, with a colour name or number`);
+}
+
+/** What to expect of two colours in this timber's grain, when they won't be bold. */
+export function grainNote(s: Species): string | null {
+  if (s.grain_hold === 0) return `${s.name} has no grain lines to hold a colour, so only the one between them shows`;
+  if (s.grain_hold < 0.45) return `${s.name} has a mild grain, so expect the lines to be faint`;
+  return null;
 }
 
 /** The stretch of a fade its colours change over, as shares of the length. A soft one near an end runs off it. */
@@ -359,12 +428,15 @@ function fadeShares(f: Fade, places: number[]): number[] {
 
 const TOWARDS: Record<Face, string> = { top: "going up", bottom: "going down", left: "going left", right: "going right", front: "going forward", back: "going back" };
 
-/** "13 Amsterdam", "Raw timber", or "a fade from 47 Moskva to 30 Gent, going down". */
+/** "13 Amsterdam", "Raw timber", "a fade from 47 Moskva to 30 Gent, going down" or "32 Delft in the grain and 47 Moskva between". */
 export function finishLabel(id: string | undefined): string {
   if (!id || id === RAW) return "Raw timber";
+  const name = (c: string) => (c === RAW ? "bare timber" : finishLabel(c));
+  const grain = parseGrain(id);
+  if (grain) return `${name(grain.lines)} in the grain and ${name(grain.between)} between`;
   const fade = parseFade(id);
   if (fade) {
-    const names = fade.colours.map((c) => (c === RAW ? "bare timber" : finishLabel(c)));
+    const names = fade.colours.map(name);
     const middle = names.length > 2 ? ` through ${names.slice(1, -1).join(" and ")}` : "";
     return `a fade from ${names[0]}${middle} to ${names.at(-1)}, ${TOWARDS[fade.towards]}${fade.across === "piece" ? " over the whole piece" : ""}`;
   }
@@ -542,6 +614,25 @@ function finishedLight(s: Species, id: string | undefined): [number, number, num
   return applyFinish(f.colour.base === "raw" ? rawColour(s) : oiledColour(s), f.colour);
 }
 
+/** One of a timber's own two colours with a finish on it, in linear light. */
+function onWood(s: Species, id: string, wood: "early" | "late"): [number, number, number] {
+  const f = lookupFinish(id);
+  if (!f) return toLinear(s[`raw_${wood}`]);
+  return applyFinish(toLinear(f.colour.base === "raw" ? s[`raw_${wood}`] : s[wood]), f.colour);
+}
+
+/**
+ * How a two-colour grain finish looks on a timber: its lines, the wood
+ * between them, and the average. The lines are the late wood, and take their
+ * own colour only as far as the timber holds it. The 3D view draws the same.
+ */
+export function grainColours(s: Species, g: GrainFinish): { lines: string; between: string; average: string } {
+  const between = onWood(s, g.between, "early");
+  const under = onWood(s, g.between, "late");
+  const lines = onWood(s, g.lines, "late").map((v, i) => v * s.grain_hold + under[i]! * (1 - s.grain_hold));
+  return { lines: toHex(lines), between: toHex(between), average: toHex(between.map((v, i) => v * (1 - LATE_SHARE) + lines[i]! * LATE_SHARE)) };
+}
+
 /** Adds up a fade's colours on a timber by how much of each there is. */
 function mixFade(s: Species, f: Fade, weights: number[]): string {
   const lights = f.colours.map((c) => finishedLight(s, c));
@@ -557,6 +648,8 @@ export function fadeColour(s: Species, f: Fade, along: number): string {
 export function finishedColour(speciesId: string | undefined, finishId: string | undefined): string {
   const s = SPECIES[speciesId ?? ""] ?? SPECIES.douglas_fir!;
   if (!finishId || finishId === RAW) return toHex(rawColour(s));
+  const grain = parseGrain(finishId);
+  if (grain) return grainColours(s, grain).average;
   const fade = parseFade(finishId);
   if (fade) return mixFade(s, fade, fadeShares(fade, Array.from({ length: FADE_SAMPLES }, (_, i) => (i + 0.5) / FADE_SAMPLES)));
   return toHex(lookupFinish(finishId) ? finishedLight(s, finishId) : oiledColour(s));
@@ -577,6 +670,8 @@ export function finishedFaceColour(
 ): string {
   const s = speciesOf(design.materials.find((m) => m.id === p.material));
   const id = finishOn(design, p, face);
+  const grain = parseGrain(id);
+  if (grain) return grainColours(s, grain).average;
   const fade = parseFade(id);
   if (fade) return mixFade(s, fade, fadeShares(fade, fadePlaces(fade, p, face, piece, at)));
   return toHex(finishedLight(s, id));
@@ -594,7 +689,8 @@ export interface FinishUse {
  * How much of each finish the design needs, counting every face it's on. A
  * part with cuts counts the faces its cuts leave, and a box counts its six
  * rectangles. A fade counts each of its colours by the share of the face it
- * covers, and its bare timber takes none.
+ * covers, and its bare timber takes none. Two colours in the grain each
+ * go over the whole face, since the first is sanded back off the flats.
  */
 export function finishSchedule(design: Design, parts: DerivedPart[]): FinishUse[] {
   const area = new Map<string, number>();
@@ -603,8 +699,10 @@ export function finishSchedule(design: Design, parts: DerivedPart[]): FinishUse[
     const id = finishOn(design, p, face);
     if (!id) return;
     const fade = parseFade(id);
-    const shares = fade ? fadeShares(fade, fadePlaces(fade, p, face, piece)) : [1];
-    (fade?.colours ?? [id]).forEach((c, i) => {
+    const grain = parseGrain(id);
+    const colours = fade?.colours ?? (grain ? [grain.lines, grain.between] : [id]);
+    const shares = fade ? fadeShares(fade, fadePlaces(fade, p, face, piece)) : colours.map(() => 1);
+    colours.forEach((c, i) => {
       if (c !== RAW && shares[i]! > 0) area.set(c, (area.get(c) ?? 0) + m2 * shares[i]!);
     });
   };

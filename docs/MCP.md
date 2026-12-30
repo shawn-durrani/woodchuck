@@ -54,7 +54,7 @@ there. The finer points of a tool go in the descriptions of its inputs.
 | `woodchuck_progress` | Says at once what Woodchuck's Claude is doing, its steps and time so far, whether it waits on the woodworker, and its reply once it's done. |
 | `woodchuck_reply` | Waits a few seconds for the latest request to finish, then gives what Claude said and did, or how it's going. |
 | `woodchuck_preview` | Applies the preview Woodchuck's Claude is showing, or says not now. |
-| `woodchuck_finish` | Changes colours straight away, through the same operation as the Finish tab, mid-build too. It takes one colour, or a fade through two or three. Woodchuck's Claude is told after its current step. |
+| `woodchuck_finish` | Changes colours straight away, through the same operation as the Finish tab, mid-build too. It takes one colour, a fade through two or three, or two colours in the grain. Woodchuck's Claude is told after its current step. |
 | `woodchuck_set_param` | Sets parameters the design already has straight away, mid-build too, as one undo step. A change over 20%, or to zero or less, waits for the woodworker's yes. Woodchuck's Claude is told after its current step. |
 | `woodchuck_colours` | Lists the Linolie and Osmo colours by number and name. |
 | `woodchuck_view` | Changes what the open window shows: the 3D or plan views, look, lighting, camera, orbit, see-through, exploding, opening drawers and doors, the room photo, highlights, the waiting preview, a worked joint, a side panel tab and a render to the downloads. |

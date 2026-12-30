@@ -204,10 +204,24 @@ describe("woodchuck_finish with a fade", () => {
     expect(await state()).toEqual(after);
   });
 
+  it("puts two colours in the grain, sent twice makes one change, and warns when the lines will be faint", async () => {
+    const ops = [{ op: "define_material", id: "ply15", name: "15 mm birch ply", kind: "sheet", thickness_mm: 15, grained: true, species: "birch_ply" }];
+    await fetch(`${url()}/api/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops }) });
+    const grain = { lines: "delft", between: "moskva" };
+    const bold = await tool("woodchuck_finish", { targets: ["material:oak40"], grain });
+    expect(bold.text).toMatch(/^Done: material:oak40 now finished with 32 Delft in the grain and 47 Moskva between\./);
+    expect(bold.text).not.toMatch(/faint/);
+    const after = await state();
+    expect(after.design.finishes!["material:oak40"]).toBe("grain:satin_wood_oil/delft>satin_wood_oil/moskva");
+    expect((await tool("woodchuck_finish", { targets: ["material:oak40"], grain })).text).toMatch(/^That's already so: .* Nothing changed\.$/);
+    expect(await state()).toEqual(after);
+    expect((await tool("woodchuck_finish", { targets: ["material:ply15"], grain })).text).toMatch(/Birch plywood has a mild grain, so expect the lines to be faint\./);
+  });
+
   it("changes nothing for a colour it doesn't know, or with both or neither given", async () => {
     const before = await state();
     expect((await tool("woodchuck_finish", { targets: ["material:oak40"], fade: { colours: ["moskva", "mauve"] } })).text).toMatch(/^Nothing changed\. "mauve" isn't a colour/);
-    expect((await tool("woodchuck_finish", { targets: ["material:oak40"], finish: "raw", fade: { colours: ["moskva", "raw"] } })).text).toMatch(/^Nothing changed\. Give finish/);
+    expect((await tool("woodchuck_finish", { targets: ["material:oak40"], finish: "raw", fade: { colours: ["moskva", "raw"] } })).text).toMatch(/^Nothing changed\. Give one of finish, fade or grain/);
     expect((await tool("woodchuck_finish", { targets: ["material:oak40"] })).text).toMatch(/^Nothing changed\. Give finish/);
     expect(await state()).toEqual(before);
   });

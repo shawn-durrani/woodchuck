@@ -1,7 +1,8 @@
 // Timber species, for the finished view. Each one says how its grain looks
 // so the app can draw it: the colour of the early and late wood in each
 // growth ring, both bare and with a clear oil on it, how far apart the
-// rings are, how wavy they run and how open the pores are. Plywood also
+// rings are, how wavy they run, how open the pores are and how well the
+// lines hold a colour of their own. Plywood also
 // says how thick its plies are, since they show on the edges.
 
 export type SpeciesKind = "solid" | "plywood" | "fibreboard";
@@ -23,6 +24,12 @@ export interface Species {
   wave: number;
   /** How visible the pores are, from 0 (closed) to 1 (open, like oak). */
   pores: number;
+  /**
+   * How well a colour stays in the grain lines once the flats are sanded back,
+   * from 0 (not at all) to 1 (bold, like oak). Judged from how open or how
+   * strongly striped the grain is, so it's an estimate.
+   */
+  grain_hold: number;
   /** Ply thickness, for plywood edges. */
   ply_mm?: number;
   note: string;
@@ -40,6 +47,7 @@ const LIST: Species[] = [
     ring_mm: 5,
     wave: 0.35,
     pores: 0.35,
+    grain_hold: 0.6,
     note: "Pale straw to light brown eucalypt, sold dressed all round in most hardware stores.",
   },
   {
@@ -53,6 +61,7 @@ const LIST: Species[] = [
     ring_mm: 5,
     wave: 0.3,
     pores: 0.3,
+    grain_hold: 0.6,
     note: "Pale eucalypt with straight grain, very like Tasmanian oak.",
   },
   {
@@ -66,6 +75,7 @@ const LIST: Species[] = [
     ring_mm: 6,
     wave: 0.6,
     pores: 0.25,
+    grain_hold: 0.5,
     note: "Hard, mid to dark brown, often with a wavy figure.",
   },
   {
@@ -79,6 +89,7 @@ const LIST: Species[] = [
     ring_mm: 6,
     wave: 0.4,
     pores: 0.2,
+    grain_hold: 0.4,
     note: "Deep red-brown hardwood from Western Australia.",
   },
   {
@@ -92,6 +103,7 @@ const LIST: Species[] = [
     ring_mm: 6,
     wave: 0.3,
     pores: 0.25,
+    grain_hold: 0.5,
     note: "Golden brown hardwood with fairly even grain.",
   },
   {
@@ -105,6 +117,7 @@ const LIST: Species[] = [
     ring_mm: 9,
     wave: 0.45,
     pores: 0,
+    grain_hold: 0.7,
     note: "Pale, fast-grown pine with wide, clear growth rings.",
   },
   {
@@ -118,6 +131,7 @@ const LIST: Species[] = [
     ring_mm: 4,
     wave: 0.4,
     pores: 0,
+    grain_hold: 0.9,
     note: "Warm, strongly striped softwood. Linolie shows its colours on it.",
   },
   {
@@ -131,6 +145,7 @@ const LIST: Species[] = [
     ring_mm: 3,
     wave: 0.35,
     pores: 0.8,
+    grain_hold: 1,
     note: "Light brown with open pores that oil darkens.",
   },
   {
@@ -144,6 +159,7 @@ const LIST: Species[] = [
     ring_mm: 4,
     wave: 0.4,
     pores: 0.45,
+    grain_hold: 0.6,
     note: "Dark chocolate brown.",
   },
   {
@@ -157,6 +173,7 @@ const LIST: Species[] = [
     ring_mm: 12,
     wave: 0.7,
     pores: 0,
+    grain_hold: 0.2,
     ply_mm: 1.4,
     note: "Pale, even faces with many thin plies on the edge.",
   },
@@ -171,6 +188,7 @@ const LIST: Species[] = [
     ring_mm: 14,
     wave: 0.6,
     pores: 0,
+    grain_hold: 0.35,
     ply_mm: 2.4,
     note: "Australian pine plywood with a pale, mild face.",
   },
@@ -185,6 +203,7 @@ const LIST: Species[] = [
     ring_mm: 1,
     wave: 0,
     pores: 0,
+    grain_hold: 0,
     note: "No grain. Usually painted rather than oiled.",
   },
 ];

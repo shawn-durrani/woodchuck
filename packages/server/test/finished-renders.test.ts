@@ -65,7 +65,7 @@ describe("render_views", () => {
     const { out, asked } = run({ views: ["front", "iso"], look: "finished" });
     expect(asked).toEqual([{ highlight: undefined, isolate: undefined, xray: false, look: "finished" }]);
     expect(words(out)).toBe(
-      "Views: front, iso, finished look. Each face shows its timber with its finish as one flat colour, or a gradient for a fade, an estimate like the app's. Part ids are written on the parts. Overall sizes are marked on the flat views.",
+      "Views: front, iso, finished look. Each face shows its timber with its finish as one flat colour, a gradient for a fade or stripes for two colours in the grain, an estimate like the app's. Part ids are written on the parts. Overall sizes are marked on the flat views.",
     );
   });
 

@@ -259,7 +259,7 @@ CONVERTED = {
 # is not one of these reads as shouting. Add one when a converted doc needs it;
 # a name in a code span or a file name like README.md is never read as prose.
 CAPS_ALLOWED = {"API", "CLI", "CNC", "DAE", "DNS", "DOM", "DXF", "GLB", "GPT", "HTTP",
-                "HTTPS", "ISO", "JSON", "MCP", "MIT", "OLED", "PDF", "SDK", "SKP",
+                "HTTPS", "ISO", "JSON", "MCP", "MDF", "MIT", "OLED", "PDF", "SDK", "SKP",
                 "STEP", "STT", "URL", "USDZ", "UTC", "WAV"}
 
 # A colon may introduce a list, a command or a quoted value. Approximated as:
