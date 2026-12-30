@@ -730,6 +730,39 @@ describe("woodchuck_drawings, woodchuck_photo and woodchuck_history", () => {
     expect((await tool("woodchuck_history", { action: "restore", version: id, confirmed: true })).text).toBe(`The design is already as version ${id}, so nothing changed.`);
     expect((await tool("woodchuck_history", { action: "restore", version: "abcdef0", confirmed: true })).text).toBe("Nothing changed. There's no version abcdef0. Call list for the ids.");
   });
+
+  it("names versions, and each call sent twice changes nothing more (#163)", async () => {
+    type Named = { milestones: { name: string; sha: string }[]; design: { params: { name: string }[] }; versions: { sha: string }[] };
+    const now = () => app("/api/state") as unknown as Promise<Named>;
+    const twice = async (args: Record<string, unknown>) => {
+      const once = (await tool("woodchuck_history", args)).text;
+      const after = await now();
+      expect((await tool("woodchuck_history", args)).text).toMatch(/nothing changed/i);
+      expect(await now()).toEqual(after);
+      return once;
+    };
+    expect((await tool("woodchuck_view", { compare_versions: true })).text).toMatch(/no named versions to compare yet/);
+    const was = await now();
+    expect(await twice({ action: "name", name: "First idea" })).toMatch(/^Named the design as it is now "First idea"\. Named versions, oldest first: "First idea"/);
+    // Naming changes no design and saves no version.
+    expect((await now()).versions).toEqual(was.versions);
+    await post("/api/ops", { ops: [{ op: "set_param", name: "history_c", expr: "30", unit: "mm" }], label: "Set history_c" });
+    await twice({ action: "name", name: "Second idea" });
+    expect((await tool("woodchuck_history", { action: "name", name: "first idea" })).text).toMatch(/^Nothing changed\. There's already a version named "First idea"/);
+    await twice({ action: "rename", version: "second idea", name: "Final" });
+    expect((await now()).milestones.map((m) => m.name)).toEqual(["First idea", "Final"]);
+    expect((await tool("woodchuck_history", { action: "list" })).text).toMatch(/Named versions, oldest first: "First idea" \([0-9a-f]{7}\), "Final"/);
+    expect((await tool("woodchuck_history", { action: "restore", version: "First idea", confirmed: true })).text).toMatch(/^Restored version/);
+    expect((await now()).design.params.some((p) => p.name === "history_c")).toBe(false);
+    // Back as it was, it's that version again, not a second one the same.
+    await twice({ action: "name", name: "First idea" });
+    expect((await tool("woodchuck_history", { action: "name", name: "Again" })).text).toMatch(/already named "First idea"/);
+    // An id works as well as a name.
+    const id = (await now()).milestones[1]!.sha.slice(0, 7);
+    await twice({ action: "remove_name", version: id });
+    await twice({ action: "remove_name", version: "First idea" });
+    expect((await now()).milestones).toEqual([]);
+  });
 });
 
 // Another chat sees what the woodworker's window shows: the window is asked

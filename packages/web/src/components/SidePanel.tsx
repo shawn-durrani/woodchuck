@@ -10,6 +10,7 @@ import type { Issue, JointType, Rule, Severity } from "@woodchuck/core";
 import { applyOps, post, type ServerState } from "../api";
 import { fixesFor, problemWords } from "../checkFixes";
 import type { PreviewResult } from "../ghost";
+import { NameForm, restoreVersion } from "./NamedVersions";
 import { historyRows, type HistoryRow } from "../historyList";
 import { partNamer } from "../names";
 import { savedNote } from "../signals";
@@ -266,7 +267,7 @@ function RuleEditor({ rule, onDone }: { rule: Rule; onDone: () => void }) {
 }
 
 /** History: Undo and Redo, then every change set and version, newest first. */
-export function HistoryTab({ state }: { state: ServerState }) {
+export function HistoryTab({ state, named }: { state: ServerState; named: ReactNode }) {
   const rows = useMemo(() => historyRows(state.history, state.versions), [state.history, state.versions]);
   return (
     <div className="panel-body history-tab">
@@ -282,12 +283,14 @@ export function HistoryTab({ state }: { state: ServerState }) {
         Every change you or Claude make is kept as a version, in a git history on the computer running Woodchuck. Restoring one is a change you can undo. Duplicate,
         Download and Open a file are in the design menu, on the design's name.
       </p>
+      {named}
+      <h4>Every change</h4>
       {rows.length === 0 ? (
         <div className="empty">No changes yet.</div>
       ) : (
         <ol className="versions">
           {rows.map((r) => (
-            <HistoryItem key={r.key} row={r} busy={state.busy} />
+            <HistoryItem key={r.key} row={r} busy={state.busy} name={state.milestones.find((m) => m.sha === r.sha)?.name ?? null} />
           ))}
         </ol>
       )}
@@ -295,7 +298,8 @@ export function HistoryTab({ state }: { state: ServerState }) {
   );
 }
 
-function HistoryItem({ row, busy }: { row: HistoryRow; busy: boolean }) {
+function HistoryItem({ row, busy, name }: { row: HistoryRow; busy: boolean; name: string | null }) {
+  const [naming, setNaming] = useState(false);
   const [lines, setLines] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   // In the viewer's own language and date order.
@@ -304,6 +308,7 @@ function HistoryItem({ row, busy }: { row: HistoryRow; busy: boolean }) {
     <li className="version">
       <div>
         <span className={`who ${row.whoClass}`}>{row.who}</span> {row.label}
+        {name && <span className="badge">{name}</span>}
         {row.latest && <span className="badge">now</span>}
       </div>
       <div className="row">
@@ -324,15 +329,18 @@ function HistoryItem({ row, busy }: { row: HistoryRow; busy: boolean }) {
             >
               {lines ? "Hide" : "What changed"}
             </button>
+            {!name && (
+              <button className="link" title="Name this version, to compare or go back to" onClick={() => setNaming(!naming)}>
+                Name
+              </button>
+            )}
             {!row.latest && (
               <button
                 className="link"
                 disabled={busy}
                 title={busy ? WAIT_FOR_CLAUDE : undefined}
                 onClick={async () => {
-                  if (!confirm(`Go back to the version from ${when}? It's a change you can undo.`)) return;
-                  const r = await post("/api/versions/restore", { sha: row.sha });
-                  if (!r.ok) setError(r.error ?? "Couldn't restore");
+                  setError(await restoreVersion(row.sha!, `the version from ${when}`));
                 }}
               >
                 Restore
@@ -341,6 +349,17 @@ function HistoryItem({ row, busy }: { row: HistoryRow; busy: boolean }) {
           </span>
         )}
       </div>
+      {naming && !name && (
+        <NameForm
+          label="The version's name"
+          onCancel={() => setNaming(false)}
+          onSave={async (to) => {
+            const r = await post("/api/milestones", { action: "name", name: to, sha: row.sha });
+            setError(r.ok ? null : (r.error ?? "That didn't work"));
+            if (r.ok) setNaming(false);
+          }}
+        />
+      )}
       {lines && (
         <ul className="small">
           {lines.length ? lines.map((l) => <li key={l}>{l}</li>) : <li className="muted">No change to the design itself</li>}

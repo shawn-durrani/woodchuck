@@ -6,7 +6,7 @@
 
 import type { CameraView, Look, PointMode } from "./Viewport";
 import type { Lighting } from "../lighting";
-import { cameraMenu, compactToolbar, lookMenu, shareMenu, toolbar, type Control, type Mode, type ToolbarState } from "../toolbar";
+import { cameraMenu, compactToolbar, lookMenu, shareMenu, toolbar, type Comparing, type Control, type Mode, type ToolbarState } from "../toolbar";
 import { Menu, MenuChoice, MenuDivider, MenuItem, MenuSection } from "./Menu";
 
 export type ToolbarMenu = "tools" | "camera" | "look" | "share" | null;
@@ -18,7 +18,7 @@ export interface ToolbarActions {
   onSeeThrough: () => void;
   onExplode: () => void;
   onOpen: () => void;
-  onCompare: () => void;
+  onCompare: (what: Comparing) => void;
   onLook: (l: Look) => void;
   onLighting: (l: Lighting) => void;
   onMode: (m: Mode) => void;
@@ -107,7 +107,7 @@ export function Toolbar({
                     if (s.id === "look") a.onLook(v as Look);
                     else if (s.id === "lighting") a.onLighting(v as Lighting);
                     // Switching between 3D and the drawings is a bigger step, so the menu gets out of the way.
-                    else pick(() => (v === "compare" ? a.onCompare() : a.onMode(v as Mode)))();
+                    else pick(() => (s.id === "compare" ? a.onCompare(v as Comparing) : a.onMode(v as Mode)))();
                   }}
                 >
                   {c.label}
@@ -165,7 +165,7 @@ function CompactToolbar({ state, menu, onMenu, ...a }: { state: ToolbarState; me
     onMenu(null);
     fn();
   };
-  const [lookSection, lighting, views] = lookMenu(state);
+  const [lookSection, lighting, views, compare] = lookMenu(state);
   const choices = (s: NonNullable<typeof lookSection>, on: (v: string) => void) => (
     <MenuSection key={s.id} label={s.label} {...(s.note ? { note: s.note } : {})}>
       {s.items.map((c) => (
@@ -205,7 +205,8 @@ function CompactToolbar({ state, menu, onMenu, ...a }: { state: ToolbarState; me
         <MenuItem kind="check" checked={!!open.on} disabled={open.disabled} title={open.tip} control={open.id} onSelect={pick(a.onOpen)}>
           {open.label}
         </MenuItem>
-        {choices(views!, (v) => pick(() => (v === "compare" ? a.onCompare() : a.onMode(v as Mode)))())}
+        {choices(views!, (v) => pick(() => a.onMode(v as Mode))())}
+        {choices(compare!, (v) => pick(() => a.onCompare(v as Comparing))())}
       </Menu>
       <Menu id="share-menu" label={share.label} title={share.tip} open={menu === "share"} onOpen={opener("share")} control={share.id} align="right">
         <ShareItems state={state} pick={pick} a={a} />

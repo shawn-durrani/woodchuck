@@ -83,6 +83,20 @@ export class DesignHistory {
     }
   }
 
+  private texts = new Map<string, string>();
+
+  /** A version's design as text, to tell whether another is just the same. A version never changes, so it's read once. */
+  text(slug: string, sha: string): string | null {
+    const key = `${slug}:${sha}`;
+    if (!this.texts.has(key)) {
+      const d = this.show(slug, sha);
+      if (!d) return null;
+      if (this.texts.size >= 60) this.texts.clear();
+      this.texts.set(key, JSON.stringify(d));
+    }
+    return this.texts.get(key)!;
+  }
+
   /** The design as it was at a version, or the version before it. */
   show(slug: string, sha: string, parent = false): Design | null {
     if (!this.ok || !/^[0-9a-f]{7,40}$/.test(sha)) return null;

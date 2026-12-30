@@ -2479,6 +2479,9 @@ a.primary-link:hover {
 .variations {
   margin-bottom: 14px;
 }
+.version-note {
+  align-self: center;
+}
 .variation-links {
   display: flex;
   gap: 14px;

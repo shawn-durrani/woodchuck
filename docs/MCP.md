@@ -63,7 +63,7 @@ there. The finer points of a tool go in the descriptions of its inputs.
 | `woodchuck_undo` | Undoes the latest change, named by its number. |
 | `woodchuck_redo` | Puts back the change undone last, named by its number. |
 | `woodchuck_designs` | Lists, opens, starts, copies, renames, stars and deletes designs, as the design menu does, and links to the open one's file. |
-| `woodchuck_history` | Lists the design's saved versions by id, or restores one after the woodworker's yes. |
+| `woodchuck_history` | Lists the design's saved versions by id, names one to keep, or restores one after the woodworker's yes. |
 | `woodchuck_drawings` | Lists the workshop drawings by sheet, on A4 or A3, and sends one sheet back as a picture. It links to the drawings as a PDF, the cutting plan on its own and the cut list as a spreadsheet file. |
 | `woodchuck_stock` | Reads the cutting plan board by board, or sets the boards and sheets the woodworker already has, the widths and lengths the yard sells and the saw kerf, as one undo step. |
 | `woodchuck_photo` | Works the room photo bar: shows the design in its photo and sets the lens and shadow. The AI blend and removing the photo wait for the woodworker's yes. |
@@ -119,10 +119,22 @@ name. Adding a name that's there already, or deleting one that's gone,
 changes nothing, and the reply says which one the design is on.
 
 `woodchuck_view` with `compare` stands them in a row in the open window,
-and `woodchuck_picture` with `compare` draws the row with their names. The
+and `woodchuck_picture` with `compare` set to `colours` draws the row with
+their names. The
 row shows each piece together and shut, so `compare` can't go with
 `explode`, `focus_joint`, `open`, `see_through`, the photo or the plan
 views.
+
+## Naming a version to come back to
+
+`woodchuck_history` with `name` names the design as it is, or an older
+version given by its id. `rename` and `remove_name` change only the name.
+`restore` takes a name as well as an id. Naming one that already has that
+name, or removing a name that's gone, changes nothing.
+
+`woodchuck_view` with `compare_versions` stands the named versions beside
+the piece as it is. `woodchuck_picture` takes `compare` as `colours` or
+`versions` and draws either row.
 
 ## Changing a size straight away
 
