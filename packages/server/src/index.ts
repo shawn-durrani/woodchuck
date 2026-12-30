@@ -21,10 +21,12 @@ import {
   describeView,
   diffDesigns,
   emptyDesign,
-  fadeFinish,
-  FadeError,
+  askedFinish,
+  FinishError,
+  grainNote,
+  parseGrain,
+  speciesOf,
   finishLabel,
-  normaliseFinish,
   OpError,
   openableNamed,
   paperFromParams,
@@ -514,19 +516,14 @@ export function createApp(opts: {
           const caller = callerOf(b);
           const targets = Array.isArray(b.targets) ? b.targets.map(String) : [];
           if (!targets.length) return fail(400, "targets must be a list");
-          if ((b.finish === undefined) === (b.fade === undefined)) return json(200, { text: "Nothing changed. Give finish for one colour, or fade for a colour that runs into another." });
           let id: string;
-          if (b.fade !== undefined) {
-            try {
-              id = fadeFinish(b.fade, targets.some((t) => t.startsWith("material:")) ? "piece" : "part");
-            } catch (e) {
-              if (e instanceof FadeError) return json(200, { text: `Nothing changed. ${e.message}. Call woodchuck_colours for the colours.` });
-              throw e;
-            }
-          } else {
-            const known = normaliseFinish(String(b.finish));
-            if (!known) return json(200, { text: `"${String(b.finish)}" isn't a colour Woodchuck knows. Call woodchuck_colours for the list.` });
-            id = known;
+          try {
+            const asked = askedFinish(b, targets);
+            if (!asked) return json(200, { text: "Nothing changed. Give a colour, or raw for bare timber." });
+            id = asked;
+          } catch (e) {
+            if (e instanceof FinishError) return json(200, { text: `Nothing changed. ${e.message}. Call woodchuck_colours for the colours.` });
+            throw e;
           }
           const what = targets.length > 3 ? `${targets.slice(0, 2).join(", ")} and ${targets.length - 2} more` : targets.join(", ");
           const op: Op = { op: "set_finish", targets, finish: id };
@@ -546,9 +543,14 @@ export function createApp(opts: {
           const windows = showInWindows(
             readViewCommand({ from: caller.name, look: "finished", note: `${id === "raw" ? "took the finish off" : "finished"} ${shown}${id === "raw" ? "" : ` with ${finishLabel(id)}`}.` }),
           );
+          // Say when the timber won't show the lines much, since the picture is only an estimate.
+          const timbers = parseGrain(id)
+            ? project.design.materials.filter((m) => targets.some((t) => t === `material:${m.id}` || project.design.parts.some((p) => p.id === t.split(/[.#]/)[0] && p.material === m.id)))
+            : [];
+          const faint = [...new Set(timbers.flatMap((m) => grainNote(speciesOf(m)) ?? []))];
           return json(200, {
             text:
-              `Done: ${what} now ${id === "raw" ? "bare timber" : `finished with ${finishLabel(id)}`}. It's one change the woodworker can undo, and Woodchuck's Claude will be told.` +
+              `Done: ${what} now ${id === "raw" ? "bare timber" : `finished with ${finishLabel(id)}`}. It's one change the woodworker can undo, and Woodchuck's Claude will be told.${faint.map((n) => ` ${n}.`).join("")}` +
               (windows ? " The Woodchuck window shows it now." : " No Woodchuck window is open to show it; woodchuck_picture can draw it."),
           });
         }

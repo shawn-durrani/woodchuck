@@ -37,6 +37,20 @@ describe("the wood's finish", () => {
     expect(at("low", -150)).toBeCloseTo(1, 9);
   });
 
+  it("puts the grain's two colours in their slots, and how well the timber holds them", () => {
+    const { r, look } = build({ op: "set_finish", targets: ["low"], grain: { lines: "delft", between: "raw" } });
+    const m = makeWoodMaterial();
+    setWood(m, r.byId.get("low")!, look("low"));
+    const u = m.userData.uniforms;
+    // Below zero marks the grain rather than a fade.
+    expect(u.uBand.value[front].z).toBe(-1);
+    expect(u.uPigment.value[front * MAX_FADE_COLOURS].w).toBe(1);
+    expect(u.uPigment.value[front * MAX_FADE_COLOURS + 1].w).toBe(0);
+    expect(u.uHold.value).toBe(1);
+    const other = build({ op: "set_finish", targets: ["low"], grain: { lines: "raw", between: "delft" } });
+    expect(lookKey(other.look("low"))).not.toBe(lookKey(look("low")));
+  });
+
   it("fills a slot for each colour, and changes its key with any setting", () => {
     const with_ = (f: object) => build({ op: "set_finish", targets: ["low"], fade: { colours: ["moskva", "raw", "gent"], ...f } });
     const { r, look } = with_({ at_pct: 40, soft_pct: 20 });

@@ -2,7 +2,7 @@
 // selected, all of one timber, or everything in a material), then click a
 // colour. Each click
 // is one undoable change, and Claude hears about it. A fade takes two or
-// three colours, then goes on with its own button. Also sets each
+// three colours, and the grain two, then goes on with its own button. Also sets each
 // material's timber and says how much oil the design needs.
 
 import { useEffect, useState } from "react";
@@ -22,12 +22,17 @@ import {
   finishesWithin,
   finishLabel,
   finishedColour,
+  grainColours,
+  grainFinish,
+  grainNote,
   parseFade,
+  parseGrain,
   speciesOf,
   type Face,
   type Fade,
   type FinishColour,
   type FinishPalette,
+  type GrainFinish,
   type Material,
 } from "@woodchuck/core";
 import { post, type ServerState } from "../api";
@@ -55,6 +60,12 @@ const TOWARDS: [Face, string][] = [
 function fadeStrip(speciesId: string, f: Fade): string {
   const s = SPECIES[speciesId]!;
   return `linear-gradient(to right, ${Array.from({ length: 21 }, (_, i) => `${fadeColour(s, f, i / 20)} ${i * 5}%`).join(", ")})`;
+}
+
+/** A strip of two colours in the grain as it looks on a timber. */
+function grainStrip(speciesId: string, g: GrainFinish): string {
+  const { lines, between } = grainColours(SPECIES[speciesId]!, g);
+  return `repeating-linear-gradient(to bottom, ${between} 0 4px, ${lines} 4px 6px, ${between} 6px 9px, ${lines} 9px 10px)`;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -157,19 +168,26 @@ export function FinishPanel({
     return found.size === 1 ? [...found][0]! : found.size ? "mixed" : null;
   })();
 
-  // One colour, or a fade. The panel opens on whichever the target has, until you choose.
+  // One colour, a fade or two in the grain. The panel opens on whichever the target has, until you choose.
   const has = parseFade(current ?? undefined);
+  const hasGrain = parseGrain(current ?? undefined);
   const targetKey = target ? `${keyOf(target)}|${picked}|${current}` : "";
-  const [mode, setMode] = useState<"one" | "fade" | null>(null);
+  const [mode, setMode] = useState<"one" | "fade" | "grain" | null>(null);
   const [draft, setDraft] = useState<Fade | null>(null);
+  const [grainDraft, setGrainDraft] = useState<GrainFinish | null>(null);
   const [slot, setSlot] = useState(0);
   useEffect(() => {
     setMode(null);
     setDraft(null);
+    setGrainDraft(null);
     setSlot(0);
   }, [targetKey]);
-  const fading = mode ? mode === "fade" : has !== null;
-  const start = current && current !== "mixed" && !has ? current : RAW;
+  const shown = mode ?? (has ? "fade" : hasGrain ? "grain" : "one");
+  const pickMode = (m: "one" | "fade" | "grain") => {
+    setMode(m);
+    setSlot(0);
+  };
+  const start = current && current !== "mixed" && !has && !hasGrain ? current : RAW;
   const fade: Fade =
     draft ?? has ?? { ...FADE_DEFAULTS, colours: [start, start === RAW ? "satin_wood_oil/natur" : RAW], across: target?.kind === "materials" ? "piece" : "part" };
   const softest = (colours: string[]) => (colours.length > 2 ? MIN_SOFT_THROUGH_PCT : 0);
@@ -177,10 +195,16 @@ export function FinishPanel({
     const next = { ...fade, ...f };
     setDraft({ ...next, soft_pct: Math.max(next.soft_pct, softest(next.colours)) });
   };
+  const grain: GrainFinish = grainDraft ?? hasGrain ?? { lines: start === RAW ? "satin_wood_oil/natur" : RAW, between: start };
+  const holds = grainNote(species);
   const sameColours = fade.colours.every((c) => c === fade.colours[0]);
-  /** A swatch goes on the target, or into the fade colour you're choosing. */
-  const choose = (id: string) => (fading ? editFade({ colours: fade.colours.map((c, i) => (i === slot ? id : c)) }) : void apply(id));
-  const lit = fading ? fade.colours[slot] : current;
+  /** A swatch goes on the target, or into the colour of the fade or the grain you're choosing. */
+  const choose = (id: string) => {
+    if (shown === "fade") editFade({ colours: fade.colours.map((c, i) => (i === slot ? id : c)) });
+    else if (shown === "grain") setGrainDraft(slot === 0 ? { ...grain, lines: id } : { ...grain, between: id });
+    else void apply(id);
+  };
+  const lit = shown === "fade" ? fade.colours[slot] : shown === "grain" ? (slot === 0 ? grain.lines : grain.between) : current;
 
   const apply = async (finish: string | null) => {
     if (!targets.length) return;
@@ -322,16 +346,38 @@ export function FinishPanel({
       {error && <p className="form-error">{error}</p>}
       <div className="row">
         <span className="muted small">Finish with</span>
-        <div className="seg" role="group" aria-label="One colour or a fade">
-          <button className={fading ? "" : "on"} aria-pressed={!fading} onClick={() => setMode("one")} title="The same colour all over">
+        <div className="seg" role="group" aria-label="One colour, a fade or two in the grain">
+          <button className={shown === "one" ? "on" : ""} aria-pressed={shown === "one"} onClick={() => pickMode("one")} title="The same colour all over">
             One colour
           </button>
-          <button className={fading ? "on" : ""} aria-pressed={fading} onClick={() => setMode("fade")} title="One colour running into another, or into bare timber">
+          <button className={shown === "fade" ? "on" : ""} aria-pressed={shown === "fade"} onClick={() => pickMode("fade")} title="One colour running into another, or into bare timber">
             A fade
+          </button>
+          <button className={shown === "grain" ? "on" : ""} aria-pressed={shown === "grain"} onClick={() => pickMode("grain")} title="One colour in the grain lines, and another between them">
+            Two in the grain
           </button>
         </div>
       </div>
-      {fading && (
+      {shown === "grain" && (
+        <div className="fade-editor" data-place="grain">
+          <div className="fade-strip" style={{ background: grainStrip(species.id, grain) }} role="img" aria-label="How the two colours look in the grain" />
+          <div className="fade-colours" role="radiogroup" aria-label="Which colour a swatch sets">
+            {[grain.lines, grain.between].map((c, i) => (
+              <button key={i} role="radio" aria-checked={slot === i} className={`fade-colour ${slot === i ? "on" : ""}`} onClick={() => setSlot(i)}>
+                <span className="muted small">{i === 0 ? "In the grain" : "Between"}</span>
+                <span>{c === RAW ? "Bare timber" : finishLabel(c)}</span>
+              </button>
+            ))}
+          </div>
+          <p className="muted small">
+            Pick one, then a colour below. {holds ? `${holds}.` : "How strongly the lines show is an estimate, so try a sample first."}
+          </p>
+          <button className="primary" disabled={!targets.length || grain.lines === grain.between || grainFinish(grain) === current} onClick={() => void apply(grainFinish(grain))}>
+            Put both colours on
+          </button>
+        </div>
+      )}
+      {shown === "fade" && (
         <div className="fade-editor" data-place="fade">
           <div className="fade-strip" style={{ background: fadeStrip(species.id, fade) }} role="img" aria-label="How the fade looks, from its start to its end" />
           <div className="fade-colours" role="radiogroup" aria-label="Which colour of the fade a swatch sets">

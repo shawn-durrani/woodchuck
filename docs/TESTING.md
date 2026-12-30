@@ -165,6 +165,11 @@ end of the part to the other, or of the piece. In the 3D view's wood, two
 parts that meet have to agree on how far along the fade they are. The oil
 has to be shared between the colours, with none for bare timber.
 
+Two colours in the grain are tested on an invented door. The lines have to
+be bold on oak, faint on birch ply and missing on MDF. A view has to draw
+stripes along the grain and the average colour on the end grain. The oil
+has to count both colours over the whole face.
+
 ### The server
 
 The server tests in `packages/server/test` drive the whole app through its

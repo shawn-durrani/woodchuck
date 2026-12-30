@@ -69,7 +69,7 @@ describe("asking for a fade", () => {
     expect(put(fade({ soft_pct: "wide" }))).toThrow(/soft_pct must be/);
     expect(put(fade({ across: "room" }))).toThrow(/each "part" or the whole "piece"/);
     expect(put("moskva")).toThrow(/must be an object/);
-    expect(() => table({ op: "set_finish", targets: ["leg"], finish: "raw", fade: fade() })).toThrow(/not both/);
+    expect(() => table({ op: "set_finish", targets: ["leg"], finish: "raw", fade: fade() })).toThrow(/not several/);
     expect(() => table({ op: "set_finish", targets: ["leg"] })).toThrow(/Give finish/);
   });
 

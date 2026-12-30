@@ -172,6 +172,9 @@ describe("where each tool shows", () => {
     const fade = describePlace({ ...finish, finish: { finish: "fade:part:bottom:50:100:satin_wood_oil/moskva>raw", targets: ["seat"] } }, look);
     expect(fade.words).toContain("a fade from 47 Moskva to bare timber, going down");
     expect(fade.marks).toContain("fade");
+    const grain = describePlace({ ...finish, finish: { finish: "grain:satin_wood_oil/delft>satin_wood_oil/moskva", targets: ["seat"] } }, look);
+    expect(grain.words).toContain("32 Delft in the grain and 47 Moskva between");
+    expect(grain.marks).toContain("grain");
     // Before the design shows it, the caption still says where Claude is.
     expect(describePlace(finish, look).caption).toBe("Claude chose a finish in Finish");
   });
