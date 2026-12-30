@@ -8,7 +8,7 @@
 // shape once every nominal box is known (see profile.ts). Joints are placed
 // on the wood its cuts leave, and its profile follows its housings.
 
-import { placeFasteners, type FastenerJoint } from "./fasteners.js";
+import { checkPocketScrews, placeFasteners, type FastenerJoint } from "./fasteners.js";
 import { evaluate, evaluateNumber, ExprError, fmt, refsOf, type GapResolver, type Traced } from "./expr.js";
 import { canStop, DOMINO_WALL_MM, dominoGuestDepth, dominoSize, housingWord, JOINT_LIBRARY, slotShape, type JointCheck, type JointContext, type JointParam, type SlotWall } from "./joints.js";
 import { contactWood, cutsInBox, fastenerStretches, slotWallsOnShape, spreadOver, type CutInBox } from "./jointShape.js";
@@ -1682,6 +1682,7 @@ export function derive(design: Design): DeriveResult {
   dominoCollisions(parts, issues);
   // Screws and dowels go in last, clear of every joint's machining.
   placeFasteners(fasteners, parts, joints, issues);
+  checkPocketScrews(parts, joints, issues);
 
   for (const p of parts) {
     p.cut = dimsOf(p.box, p.grain_axis, p.width_axis, p.thickness_axis);

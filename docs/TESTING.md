@@ -352,6 +352,10 @@ A joint into an edge keeps its line, and a screw slides along it past a
 groove or another joint's screw. Tight cases pin the words for screws that
 meet, a head with no room and a hole too near an edge.
 
+Pocket screws are held to an invented divider with a rail on its other
+side. One that runs into a Domino mortise or a dowel gets a warning, and so
+does one 1 mm away. With 3 mm or more to spare, nothing is said.
+
 ### Dominos
 
 The core tests join an invented bedside carcass in 18 mm ply with Dominos,

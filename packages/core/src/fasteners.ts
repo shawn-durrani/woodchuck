@@ -5,7 +5,8 @@
 // placed clear of a groove whichever joint was added first. Two broad faces
 // get rows near their long edges. A joint into an edge or an end keeps its
 // line, and a fastener there only slides along it. Anything that still sits
-// badly is named, never hidden.
+// badly is named, never hidden. A pocket screw stays on its even line, and
+// is named when it meets another joint's cut, screw or dowel.
 
 import type { Box, DeriveIssue, DerivedJoint, DerivedPart, JointFeature, Machining, Vec3 } from "./derive.js";
 import { fmt } from "./expr.js";
@@ -664,6 +665,83 @@ function checkRods(all: FastenerJoint[], issues: DeriveIssue[]) {
           ? `Joint ${a.joint}: its ${a.noun}s run into each other, with ${mm(gap)} mm between their middles and ${mm(2 * a.r)} mm holes. Use fewer`
           : `Joint ${a.joint}: a ${a.noun} runs into a ${b.noun} from joint ${b.joint} in ${shared}, with ${mm(gap)} mm between their middles. They need ${mm(a.r + b.r)} mm or more, so change how many one of the joints has, or move a part`;
       issues.push({ severity: "error", code: "fastener_place", message, parts: [...new Set([...a.parts, ...b.parts])] });
+    }
+  }
+}
+
+/** How far a straight line between two points passes from a box, and 0 when it goes in. The distance is convex along the line, so narrowing in on it finds the least. */
+function lineToBox(a: Vec3, b: Vec3, box: Box): number {
+  const at = (t: number) => Math.hypot(...[0, 1, 2].map((k) => {
+    const v = a[k]! + (b[k]! - a[k]!) * t;
+    return Math.max(box.min[k]! - v, v - box.max[k]!, 0);
+  }));
+  let [lo, hi] = [0, 1];
+  for (let i = 0; i < 60; i++) {
+    const [m, n] = [lo + (hi - lo) / 3, hi - (hi - lo) / 3];
+    if (at(m) <= at(n)) hi = n;
+    else lo = m;
+  }
+  return Math.min(at(0), at(1), at((lo + hi) / 2));
+}
+
+/**
+ * Names each pocket screw that runs into another joint's cut, screw or
+ * dowel, or passes too near one. It runs once screws and dowels are placed.
+ * These are warnings, since the jig sets the real angle and the path here
+ * is an estimate. Pocket screws aren't held against each other for the same
+ * reason.
+ */
+export function checkPocketScrews(parts: readonly DerivedPart[], joints: readonly DerivedJoint[], issues: DeriveIssue[]) {
+  const byId = new Map(parts.map((p) => [p.id, p]));
+  const byJoint = new Map(joints.map((j) => [j.id, j]));
+  for (const dj of joints) {
+    if (dj.type !== "pocket_screws") continue;
+    const screws = dj.features.filter((x) => x.kind === "fastener" && x.from && x.to);
+    if (!screws.length) continue;
+    const mine = [byId.get(dj.host), byId.get(dj.guest)].filter((p): p is DerivedPart => !!p);
+    const pair = new Set([dj.host, dj.guest]);
+    // Every box to miss, by what to call it, so a joint with several cuts is named once.
+    const cuts = new Map<string, Box[]>();
+    const rods = new Set<string>();
+    const add = (what: string, box: Box) => cuts.set(what, [...(cuts.get(what) ?? []), box]);
+    for (const part of mine) {
+      for (const m of part.machining) {
+        if (m.joint === dj.id || HOLE_LABELS.has(m.label) || STANDING.has(m.label)) continue;
+        // A housing between these same two parts is full of the part being fixed, so a screw through it is right.
+        const j = byJoint.get(m.joint);
+        if (j && m.label !== DOMINO && pair.has(j.host) && pair.has(j.guest)) continue;
+        add(`the ${m.label === DOMINO ? "Domino mortise" : m.label} for ${m.with} in ${part.id}, from joint ${m.joint}`, m.region);
+      }
+    }
+    for (const j of joints) {
+      if ((j.type !== "screws" && j.type !== "dowels") || (!pair.has(j.host) && !pair.has(j.guest))) continue;
+      for (const x of j.features) {
+        if (x.kind !== "fastener" || !x.from || !x.to) continue;
+        const [a, b] = [x.from, x.to];
+        // As thick as it is all round, and no longer than it is.
+        const r = (x.diameter_mm ?? 4) / 2;
+        const round = (k: number) => (Math.abs(a[k]! - b[k]!) < EPS ? r : 0);
+        const box: Box = { min: a.map((v, k) => Math.min(v, b[k]!) - round(k)) as Vec3, max: a.map((v, k) => Math.max(v, b[k]!) + round(k)) as Vec3 };
+        const what = `a ${j.type === "screws" ? "screw" : "dowel"} from joint ${j.id}`;
+        rods.add(what);
+        add(what, box);
+      }
+    }
+    const n = screws.length;
+    for (const [what, boxes] of cuts) {
+      const gaps = screws.map((x) => Math.min(...boxes.map((c) => lineToBox(x.from!, x.to!, c))) - (x.diameter_mm ?? 4) / 2);
+      const hit = gaps.filter((g) => g < -EPS).length;
+      const near = gaps.filter((g) => g < SCREW_STOP_MM - EPS).length;
+      if (!near) continue;
+      const k = hit || near;
+      const who = n === 1 ? "its pocket screw" : k === n ? `${n === 2 ? "both" : `all ${n}`} pocket screws` : `${k} of its ${n} pocket screws`;
+      const does = hit ? (k === 1 ? "runs into" : "run into") : `${k === 1 ? "passes" : "pass"} ${mm(Math.max(0, Math.min(...gaps)))} mm from`;
+      issues.push({
+        severity: "warning",
+        code: "fastener_place",
+        message: `Joint ${dj.id}: ${who} ${does} ${what}. Leave at least ${SCREW_STOP_MM} mm: ${rods.has(what) ? "use shorter ones, or change how many either joint has" : "make that cut shallower, use shorter screws, or change how many there are"}`,
+        parts: [dj.host, dj.guest],
+      });
     }
   }
 }

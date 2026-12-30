@@ -376,3 +376,60 @@ describe("dowels", () => {
     expect(problems(flat(400, 120, { length: "26" }, "dowels"))).toEqual(["warning: Joint fix: the 14 mm deep dowel holes leave 1 mm of inner at its back face, and the drill can break through. Use dowels of 24 mm or less"]);
   });
 });
+
+// Issue #150: a pocket screw was never checked against the cuts round it. An
+// invented divider, 30 mm thick, has a rail on Dominos on one side and a back
+// panel on pocket screws on the other, at the same heights.
+describe("a pocket screw", () => {
+  const divider = (depth: string, more: Op[] = []) =>
+    derive(
+      applyOps(emptyDesign("Fairhaven divider"), [
+        ...stock,
+        mat(30),
+        board("divider", 30, "x", "y", { x: [0, 30], y: [0, 400], z: [0, 300] }),
+        board("rail", 18, "z", "x", { x: [-300, 0], y: [0, 400], z: [0, 18] }),
+        board("back", 18, "z", "y", { x: [30, 330], y: [0, 400], z: [0, 18] }),
+        joint("rail_in", "domino", "divider", "rail", { thickness: "6", length: "40", depth, count: 2 }),
+        joint("back_fix", "pocket_screws", "divider", "back", { count: 2, length: "30" }),
+        ...more,
+      ]),
+    );
+  const said = (d: ReturnType<typeof derive>) => d.issues.filter((i) => i.message.startsWith("Joint back_fix"));
+
+  it("that runs into a Domino mortise from the other side is named", () => {
+    expect(said(divider("20"))).toEqual([
+      expect.objectContaining({ severity: "warning", code: "fastener_place", parts: ["divider", "back"], message: expect.stringContaining("both pocket screws run into the Domino mortise for rail in divider, from joint rail_in") }),
+    ]);
+  });
+
+  it("that passes too near one is named, with the distance", () => {
+    expect(said(divider("15")).map((i) => i.message)).toEqual([expect.stringContaining("both pocket screws pass 1 mm from the Domino mortise")]);
+  });
+
+  it("with 3 mm or more to spare says nothing", () => {
+    expect(said(divider("12"))).toEqual([]);
+  });
+
+  it("that crosses a dowel is named, and only once for the joint", () => {
+    const on = (length: string) =>
+      derive(
+        applyOps(emptyDesign("Fairhaven divider"), [
+          ...stock,
+          mat(30),
+          board("divider", 30, "x", "y", { x: [0, 30], y: [0, 400], z: [0, 300] }),
+          board("rail", 18, "z", "x", { x: [-300, 0], y: [0, 400], z: [0, 18] }),
+          board("back", 18, "z", "y", { x: [30, 330], y: [0, 400], z: [0, 18] }),
+          joint("rail_pins", "dowels", "divider", "rail", { count: 2, diameter: "8", length }),
+          joint("back_fix", "pocket_screws", "divider", "back", { count: 2, length: "30" }),
+        ]),
+      );
+    expect(said(on("20"))).toEqual([]);
+    expect(said(on("50")).map((i) => i.message)).toEqual([expect.stringContaining("both pocket screws run into a dowel from joint rail_pins. Leave at least 3 mm: use shorter ones")]);
+  });
+
+  it("through a housing its own two parts share is right", () => {
+    const d = divider("12", [joint("back_in", "dado", "divider", "back", { depth: "6" })]);
+    expect(d.parts.find((p) => p.id === "divider")!.machining.some((m) => m.joint === "back_in")).toBe(true);
+    expect(said(d).filter((i) => i.message.includes("back_in"))).toEqual([]);
+  });
+});
