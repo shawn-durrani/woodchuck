@@ -402,8 +402,10 @@ A hole that comes out through the far face is an error, and so is one that
 runs into a cut or another joint's screw. The warnings cover less than 3 mm
 left at the far face, less than 6 mm of wood beside a cut, too little wood
 at an edge and no room for a head. Lengths left to the library stop 3 mm
-short of the far face. Pocket screws follow their jig, so they're left out
-of the placing and of these checks.
+short of the far face. Pocket screws follow their jig, so they're never
+moved. One that runs into another joint's cut, screw or dowel, or passes
+less than 3 mm from it, gets a warning. It's never an error, since the jig
+sets the real angle and the path here is an estimate.
 
 ## Claude cuts a part with its own tools
 
