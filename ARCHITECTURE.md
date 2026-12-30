@@ -144,7 +144,8 @@ shape the blank on its broad face. An edge cut takes wood off one edge
 along a straight line, which makes a slope, a taper or a corner cut off. A
 cutout takes a rectangle, a rounded rectangle or a circle right through the
 part. Inside the outline it's a hole, and where it reaches the outline it's
-a notch, such as a toe kick.
+a notch, such as a toe kick. A cutout with a depth is a
+[recess](#a-recess-stops-part-way-through), such as a hinge cup.
 
 Positions, stock checks and the cutting layout all keep using the box. A
 face such as `side.top` is the blank's face, which on a sloped top is its
@@ -158,8 +159,8 @@ Joints, the checks and a design's rules read it. A part with no cuts gets
 no shape worked out, and a test holds every example to the same output
 byte for byte.
 
-Edge cuts go first, then cutouts, then [bevels](#a-bevel-slopes-through-the-thickness). An array copy shares its original's
-shape. A housing joint goes into its host only along the stretches of the
+Edge cuts go first, then cutouts, then [bevels](#a-bevel-slopes-through-the-thickness),
+then recesses. An array copy shares its original's shape. A housing joint goes into its host only along the stretches of the
 end that no cut has touched. A cut that misses the wood is a warning, and
 one that splits a part in two is an error.
 
@@ -233,6 +234,48 @@ in the end view. Under the views it draws the edge again, full size where
 there's room, with both sizes, the angle and the square edge that's left. A
 bevelled edge gives up being the face edge when the one opposite is whole.
 Bevelled and plain parts keep rows of their own on the cut list.
+
+## A recess stops part way through
+
+A recess is a cutout with a depth and a side. The side is the broad face
+it's cut from, and the depth is how far in from there its flat floor is.
+It can be a circle or a rectangle, with round corners if you want them. Two
+35 mm cups, 13 mm deep in the back of an 18 mm door, leave 5 mm of wood
+behind each hinge and a whole front. Leave the depth and the side out and
+the cutout goes right through.
+
+The far face stays whole, so the outline can't show a recess, as it can't
+show a bevel. The blank, the outline, the cut size and the cutting
+layout stay as they were, and the recess sits beside the outline as its own
+data. The 3D view and the pictures show it only from the face it's cut
+from. Its floor counts as that face, and its walls count as the faces they
+look towards.
+
+A recess sits wholly inside its face. Woodchuck refuses the ones it can't
+work out and says why:
+
+- one as deep as the part, which should be a cutout right through
+- one that runs out through an edge
+- one that runs into a cut that goes right through, or into a bevel or
+  another recess on its own face
+- one that breaks into a bevel or a recess cut from the face behind it.
+
+Under 3 mm of wood at its floor or beside its wall is a warning, and so is
+one that misses the wood. Joints are placed as if the recess weren't there,
+and one that takes wood a joint needs is reported the way a bevel is.
+
+Hardware can sit in a recess. A library's cup is a square box, so in a
+round recess it fits when the square around the circle holds it. Hardware
+that goes past the floor or over the side is still an overlap. A part let
+into a recess is still an overlap too, since a fit between two parts is a
+joint's work.
+
+A part's sheet looks down on the face with the most machining, recesses
+included. It draws a recess grey on that face and dashed in the other
+views. The sheet always carries its notes, which give the size, the depth,
+the face and the centre. The centre runs along from an end and across from
+the face edge, like a hole's. Parts share a row on the cut list only when
+their recesses match in face, depth and place.
 
 ## A part's sheet names its sides as they sit in the piece
 
@@ -365,7 +408,7 @@ of the placing and of these checks.
 ## Claude cuts a part with its own tools
 
 Claude slopes, tapers or chamfers an edge with `set_edge_cut`. It cuts a
-hole, a slot or a notch with `set_cutout`, and a bevel along an edge with
+hole, a slot, a notch or a recess with `set_cutout`, and a bevel along an edge with
 `set_edge_bevel`. It takes any of them off with `delete_cut`. Each one checks its input through the same operations as
 any other edit, so a list of edits or a suggested change can carry cuts
 too. Claude's instructions say that a face still means the blank, that
@@ -374,8 +417,8 @@ stand-ins never make one.
 
 An edit's result gives each shaped part's cuts in workshop words, such as
 a slope's two ends and its angle. A pin the woodworker puts on a cut edge
-or a hole's wall, or on a bevel's slope, names that cut. An arched edge or a pocket cut into a
-face, such as a recessed pull, still needs a tool Claude asks for.
+or a hole's wall, on a bevel's slope or in a recess names that cut. An
+arched edge still needs a tool Claude asks for.
 
 ## The checks see the wood a cut leaves
 

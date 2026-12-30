@@ -278,3 +278,45 @@ describe("a bevelled front's mesh", () => {
     expect(signedVolume(g)).toBeCloseTo((600 * 200 - hole - 100 * 50) * 18 - taken, 0);
   });
 });
+
+describe("a recessed door's mesh", () => {
+  const door = derive(
+    applyOps(emptyDesign("Hinge cup"), [
+      { op: "define_material", id: "ply18", name: "18 mm birch ply", kind: "sheet", thickness_mm: 18, grained: true },
+      { op: "add_panel", id: "door", name: "Door", material: "ply18", thickness_axis: "z", grain_axis: "y", x: { start: { at: "0" }, size: "400" }, y: { start: { at: "0" }, size: "700" }, z: { start: { at: "0" } } },
+      { op: "set_cutout", id: "door", cut: "cup", shape: "circle", centre: { x: { at: "22.5" }, y: { at: "600" } }, diameter: "35", depth: "13", side: "back" },
+      { op: "set_cutout", id: "door", cut: "pocket", shape: "rect", x: { start: { at: "200" }, size: "60" }, y: { start: { at: "300" }, size: "120" }, depth: "8", side: "front" },
+      { op: "set_cutout", id: "door", cut: "hole", shape: "circle", centre: { x: { at: "300" }, y: { at: "100" } }, diameter: "30" },
+    ]),
+  ).byId.get("door")!;
+  const g = shapeGeometry(door)!;
+
+  it("is closed, faces outwards and holds the volume the recesses leave", () => {
+    const pr = door.profile!;
+    const area = (pts: [number, number][]) => Math.abs(signedArea(pts));
+    expect(windsWithNormals(g)).toBe(true);
+    expect(signedVolume(g)).toBeCloseTo((400 * 700 - area(pr.holes[0]!.points_mm)) * 18 - area(pr.recesses![0]!.points_mm) * 13 - 60 * 120 * 8, 2);
+    // A closed surface's triangles, each as its area along its normal, add up to nothing.
+    const sum = [0, 0, 0];
+    for (let i = 0; i < g.getAttribute("position").count; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => vertex(g, "position", i + k)) as [V, V, V];
+      cross(sub(b, a), sub(c, a)).forEach((n, k) => (sum[k]! += n));
+    }
+    for (const n of sum) expect(n).toBeCloseTo(0, 3);
+  });
+
+  it("has a floor part way in, on its own face alone, that counts as that face", () => {
+    const m = meshOf(door, g);
+    const [back] = hit(m, [22.5, 600, -100], [0, 0, 1]);
+    expect(back!.point.z).toBeCloseTo(13, 6);
+    expect(faceOfHit(g, back!)).toBe("back");
+    expect(hit(m, [22.5, 600, 100], [0, 0, -1])[0]!.point.z).toBeCloseTo(18, 6);
+    const [front] = hit(m, [230, 360, 100], [0, 0, -1]);
+    expect(front!.point.z).toBeCloseTo(10, 6);
+    expect(faceOfHit(g, front!)).toBe("front");
+    // The wall on the left looks right.
+    const [wall] = hit(m, [230, 360, 14], [-1, 0, 0]);
+    expect(wall!.point.x).toBeCloseTo(200, 6);
+    expect(faceOfHit(g, wall!)).toBe("right");
+  });
+});

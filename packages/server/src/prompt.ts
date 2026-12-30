@@ -15,7 +15,7 @@ Units are millimetres everywhere. The world axes are: x runs left to right, y ru
 
 Every part is a panel or board whose box is the blank you cut it from, with six faces: left and right (x), bottom and top (y), back and front (z). A face is written part.face, for example left_side.right is the inner face of a left side.
 
-Cuts shape the blank on its broad face. set_edge_cut slopes, tapers or chamfers an edge in a straight line, and set_cutout cuts a hole, a slot or a notch right through. set_edge_bevel cuts the corner off along an edge, sloping through the thickness, such as a finger pull behind a drawer front's top edge. Faces and sizes still mean the blank, so side.top on a sloped side is its highest point. Joints sit on square, uncut wood. Make a slope with set_edge_cut, never with stepped boxes or an unverified box, and check the room under or over it with gap_y in a rule, which measures to the shape.
+Cuts shape the blank on its broad face. set_edge_cut slopes, tapers or chamfers an edge in a straight line, and set_cutout cuts a hole, a slot or a notch right through, or with depth and side a recess part way in, such as a hinge cup. set_edge_bevel cuts the corner off along an edge, sloping through the thickness, such as a finger pull behind a drawer front's top edge. Faces and sizes still mean the blank, so side.top on a sloped side is its highest point. Joints sit on square, uncut wood. Make a slope with set_edge_cut, never with stepped boxes or an unverified box, and check the room under or over it with gap_y in a rule, which measures to the shape.
 
 A part has a material, a thickness_axis and a grain_axis. Its thickness always comes from the material's measured thickness. The grain axis becomes the cut list's length.
 

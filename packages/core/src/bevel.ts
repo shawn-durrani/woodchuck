@@ -323,19 +323,29 @@ function reachesHole(p: Bevelled, b: SolvedBevel, from: number[], to: number[], 
   });
 }
 
+/** One cut that joints are placed without, and what it takes from its part. */
+export interface Taker {
+  id: string;
+  /** Whether it takes any wood from a box, or from a flat patch where another part meets this one. */
+  reaches(box: Box): boolean;
+  /** Whether it takes all of it. */
+  takesAll(box: Box): boolean;
+  reachesHole(from: number[], to: number[], diameter_mm: number): boolean;
+}
+
 /**
- * Joints are placed on the blank, as if no bevel were cut. This says where
- * that isn't so: a bevel that takes wood from where two parts meet, from a
- * joint's own cuts, or from round a screw or a dowel. One that takes all
- * the wood where they meet is an error.
+ * Joints are placed on the blank, as if no bevel or recess were cut. This
+ * says where that isn't so: a cut that takes wood from where two parts
+ * meet, from a joint's own cuts, or from round a screw or a dowel. One that
+ * takes all the wood where they meet is an error.
  */
-export function bevelJointIssues(joints: DerivedJoint[], byId: Map<string, DerivedPart>, issues: DeriveIssue[]): void {
+export function takenJointIssues(joints: DerivedJoint[], byId: Map<string, DerivedPart>, issues: DeriveIssue[], word: "bevel" | "recess", takersOf: (p: DerivedPart) => Taker[]): void {
   for (const dj of joints) {
     const host = byId.get(dj.host);
     const guest = byId.get(dj.guest);
     if (!host || !guest) continue;
     for (const p of [host, guest]) {
-      for (const b of p.profile?.bevels ?? []) {
+      for (const b of takersOf(p)) {
         const other = p === host ? guest : host;
         const lost: string[] = [];
         let all = false;
@@ -346,30 +356,41 @@ export function bevelJointIssues(joints: DerivedJoint[], byId: Map<string, Deriv
             max: host.nominal.max.map((v, k) => Math.min(v, guest.nominal.max[k]!)) as Box["max"],
           };
           patch.min[i] = patch.max[i] = dj.side === "end" ? host.nominal.min[i] : host.nominal.max[i];
-          all = bevelledAway(p, patch);
-          if (reaches(p, b, patch)) lost.push(`where ${other.id} meets it`);
+          all = b.takesAll(patch);
+          if (b.reaches(patch)) lost.push(`where ${other.id} meets it`);
         }
         // A row of holes is judged hole by hole, below, since its region covers the wood between them too.
-        const cuts = p.machining.filter((m) => m.joint === dj.id && !m.label.endsWith(" holes") && reaches(p, b, m.region));
-        const own = dj.allowed && !dj.side && reaches(p, b, clip(dj.allowed, p.nominal));
+        const cuts = p.machining.filter((m) => m.joint === dj.id && !m.label.endsWith(" holes") && b.reaches(m.region));
+        const own = dj.allowed && !dj.side && b.reaches(clip(dj.allowed, p.nominal));
         if (cuts.length) lost.push(`the ${[...new Set(cuts.map((m) => m.label))].join(" and ")}`);
         else if (own) lost.push(`where ${other.id} goes through it`);
         const holes = dj.features.filter((f) => f.kind === "fastener" && f.from && f.to);
-        const hit = holes.filter((f) => reachesHole(p, b, f.from!, f.to!, f.diameter_mm ?? 0)).length;
+        const hit = holes.filter((f) => b.reachesHole(f.from!, f.to!, f.diameter_mm ?? 0)).length;
         if (hit) lost.push(`${hit} of its ${holes.length} fasteners`);
         if (!lost.length) continue;
         const words = lost.length > 1 ? `${lost.slice(0, -1).join(", ")} and ${lost[lost.length - 1]!}` : lost[0]!;
         issues.push({
           severity: all ? "error" : "warning",
-          code: "bevel_joint",
+          code: `${word}_joint`,
           message: all
-            ? `Cut ${b.id} on ${p.id}: the bevel takes all the wood where ${other.id} meets it, so joint ${dj.id} has nothing to hold there. Move the joint clear of it, or make the bevel smaller`
-            : `Cut ${b.id} on ${p.id}: the bevel takes wood from joint ${dj.id}: ${words}. The joint is worked out and drawn as if the bevel weren't there, so move it clear or make the bevel smaller if it needs that wood`,
+            ? `Cut ${b.id} on ${p.id}: the ${word} takes all the wood where ${other.id} meets it, so joint ${dj.id} has nothing to hold there. Move the joint clear of it, or make the ${word} smaller`
+            : `Cut ${b.id} on ${p.id}: the ${word} takes wood from joint ${dj.id}: ${words}. The joint is worked out and drawn as if the ${word} weren't there, so move it clear or make the ${word} smaller if it needs that wood`,
           parts: [p.id, other.id],
         });
       }
     }
   }
+}
+
+export function bevelJointIssues(joints: DerivedJoint[], byId: Map<string, DerivedPart>, issues: DeriveIssue[]): void {
+  takenJointIssues(joints, byId, issues, "bevel", (p) =>
+    (p.profile?.bevels ?? []).map((b) => ({
+      id: b.id,
+      reaches: (box) => reaches(p, b, box),
+      takesAll: (box) => bevelledAway(p, box),
+      reachesHole: (from, to, diameter_mm) => reachesHole(p, b, from, to, diameter_mm),
+    })),
+  );
 }
 
 const clip = (a: Box, b: Box): Box => ({

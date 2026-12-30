@@ -129,11 +129,13 @@ const EDGE_CUT_HELP =
   `A cut on an array's original repeats on every copy. The cut list, the drawings and every picture show the shape.`;
 
 const CUTOUT_HELP =
-  `Cut a hole, a slot or a notch right through a panel. A circle takes centre and diameter. ` +
+  `Cut a hole, a slot or a notch right through a panel, or a recess part way into one broad face. A circle takes centre and diameter. ` +
   `A rect takes a span on each of the panel's two face axes, like a part's own axis, and an optional corner radius; a slot is a rect whose radius is half its shorter side. ` +
   `A rect that reaches the panel's outline makes a notch, such as a toe kick out of a side's bottom front corner. Positions can use the part's own faces. ` +
   `Example, a 35 mm cable hole in a back whose thickness runs along z: {"id": "back", "cut": "cable", "shape": "circle", "centre": {"x": {"at": "300"}, "y": {"face": "back.top", "offset": "-80"}}, "diameter": "35"}. ` +
   `Example, a toe kick in a side whose thickness runs along x: {"id": "side_l", "cut": "kick", "shape": "rect", "y": {"start": {"face": "side_l.bottom"}, "size": "kick_height"}, "z": {"end": {"face": "side_l.front"}, "size": "kick_depth"}}. ` +
+  `For a recess, such as a hinge cup or a pocket for a latch, give depth and side too: how far in it goes and the broad face it's cut from. ` +
+  `Example, a 35 mm hinge cup 13 deep in a door's back: {"id": "door", "cut": "cup_top", "shape": "circle", "centre": {"x": {"face": "door.left", "offset": "22"}, "y": {"face": "door.top", "offset": "-100"}}, "diameter": "35", "depth": "13", "side": "back"}. A recess stays inside its face, clear of its other cuts, and hardware may sit in it. ` +
   `The box stays the blank you cut from, and joints need uncut wood where their parts meet. A cut on an array's original repeats on every copy.`;
 
 const BEVEL_HELP =
@@ -318,6 +320,8 @@ export const TOOLS: Tool[] = [
           additionalProperties: false,
         },
         diameter: expr("A circle's diameter in mm"),
+        depth: expr("For a recess, how far in from side it goes, in mm, less than the thickness. Leave depth and side both out to cut right through"),
+        side: { type: "string", enum: [...FACES], description: "For a recess, the broad face it's cut from, on the panel's thickness axis. The other face stays whole" },
         note: { type: "string", description: "What it's for, in a few words" },
       },
       ["id", "cut", "shape"],

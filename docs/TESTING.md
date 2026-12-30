@@ -80,6 +80,17 @@ the bevel, and a plain front keeps off its row. The mesh is held to a
 closed solid with the volume the bevels leave, through a mitred corner, a
 hole and a notch.
 
+### Recesses
+
+An invented 400 × 700 × 18 door has two 35 mm hinge cups, 13 mm deep, in
+its back. It's held to a clean check, an unchanged blank and cutting layout,
+a whole front, and the same words on the cut list and its sheet. A recess is
+tried from both faces with the part lying each of three ways. Each refusal
+and warning has its words pinned, with the sizes that only just pass beside
+them. The hinge's box fits the cup, and one a millimetre too deep doesn't.
+A mirror image, a plain door and a door cut from its front each keep a row
+of their own. The mesh is held to the volume the recesses leave.
+
 ### Details and centres on a part's sheet
 
 An invented record rack's rail, 1500 long and 45 wide with three pairs of
@@ -210,7 +221,7 @@ the words of each refusal and to undoing with the turn. A list of edits
 builds a sloped side and a holed back, and a refused cut stops it with the
 edits before it kept. A suggested slope waits for Apply, and an edit's
 result names a part whose shape alone changed. A pin on the slope, on a
-hole's wall or on a bevel names its cut, and another chat reads each part's shape. A
+hole's wall, on a bevel or in a recess names its cut, and another chat reads each part's shape. A
 scripted Claude slopes the sides and measures the room under a rail with
 `gap_y`, and the checks find nothing wrong.
 

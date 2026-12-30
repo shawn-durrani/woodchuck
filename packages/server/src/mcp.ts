@@ -604,7 +604,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
     {
       title: "Read the Woodchuck design",
       description:
-        "Read the open Woodchuck design at once, in short lines: its parameters with their values and formulas, its materials, its parts with their sizes in mm and any slopes, holes, notches or bevels, its overall size, its problems, and whether Woodchuck's Claude is busy or waiting for an answer. Call it before woodchuck_set_param to find the parameter that holds a size, and when the woodworker asks about sizes. For joints, cuts and the drawings, use woodchuck_read. It never changes anything.",
+        "Read the open Woodchuck design at once, in short lines: its parameters with their values and formulas, its materials, its parts with their sizes in mm and any slopes, holes, notches, bevels or recesses, its overall size, its problems, and whether Woodchuck's Claude is busy or waiting for an answer. Call it before woodchuck_set_param to find the parameter that holds a size, and when the woodworker asks about sizes. For joints, cuts and the drawings, use woodchuck_read. It never changes anything.",
       inputSchema: {},
     },
     async () => {

@@ -14,6 +14,7 @@ import { canStop, DOMINO_WALL_MM, dominoGuestDepth, dominoSize, housingWord, JOI
 import { contactWood, cutsInBox, fastenerStretches, slotWallsOnShape, spreadOver, type CutInBox } from "./jointShape.js";
 import { placeBox } from "./library.js";
 import { bevelJointIssues, unhoused } from "./bevel.js";
+import { recessJointIssues } from "./recess.js";
 import { partPrism, profileFor, solveFace, type CutValues, type PartProfile, type SolvedFace } from "./profile.js";
 import { prismGap, prismsOverlap, type Loop } from "./shape.js";
 import {
@@ -1417,7 +1418,7 @@ export function derive(design: Design): DeriveResult {
   const shapeOf = (host: DerivedPart, guest: DerivedPart): JointShape | null => {
     const whole = (p: DerivedPart) => {
       const f = faceFor(p);
-      // A bevel takes nothing a joint is placed by, so a part with only bevels joins as its blank.
+      // A bevel or a recess takes nothing a joint is placed by, so a part with only those joins as its blank.
       return f && !f.severed && f.regions.length ? f : null;
     };
     const h = whole(host);
@@ -1693,6 +1694,7 @@ export function derive(design: Design): DeriveResult {
     if (face) p.profile = profileFor(face, p.extensions);
   }
   bevelJointIssues(joints, byId, issues);
+  recessJointIssues(joints, byId, issues);
 
   const hardware: DerivedHardware[] = [];
   for (const h of design.hardware as Hardware[]) {

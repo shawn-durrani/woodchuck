@@ -14,9 +14,10 @@
 import { AXIS_INDEX, type Box, type DeriveResult, type DerivedPart, type Vec3 } from "./derive.js";
 import { fmt } from "./expr.js";
 import { finishedFaceColour } from "./finishes.js";
-import { solidOf, type Solid, type SolidCap, type SolidWall } from "./outline.js";
-import { sliceIntervals, type Pt } from "./shape.js";
-import type { Design, Face } from "./types.js";
+import { solidOf, type Solid, type SolidCap, type SolidRecess, type SolidWall } from "./outline.js";
+import { clipHalfPlane, signedArea, sliceIntervals, type Pt } from "./shape.js";
+import { recessHolding } from "./recess.js";
+import { FACE_AXIS, FACE_IS_MAX, type Design, type Face } from "./types.js";
 
 export type ViewName = "front" | "back" | "top" | "left" | "right" | "iso";
 export const VIEW_NAMES: readonly ViewName[] = ["front", "back", "top", "left", "right", "iso"];
@@ -296,6 +297,7 @@ function lightOf(n: Vec3): number {
  * holes that face the camera, farthest first, then the broad face towards
  * the camera with its holes open. Nothing on the far side of the broad face
  * can hide it, so it always goes last, after any bevels on the same side.
+ * A recess shows through its opening in that face, and never from the other.
  */
 export function partFaces(view: ViewName, p: Pick<DerivedPart, "nominal" | "profile">): ViewFace[] {
   const solid = solidOf(p);
@@ -318,7 +320,41 @@ export function partFaces(view: ViewName, p: Pick<DerivedPart, "nominal" | "prof
   // A bevel on the far side shows only past the walls, and one on the near side sits in front of them.
   const near = new Set(caps.map((c) => c.face));
   const facets = solid.facets.filter((f) => facing(f.normal));
-  return [...facets.filter((f) => !near.has(f.bevel.side)).map(open), ...walls, ...facets.filter((f) => near.has(f.bevel.side)).map(open), ...caps.map(open)];
+  const hollows = solid.recesses.filter((r) => facing(r.floor.normal)).flatMap((r) => hollow(r, facing, flat));
+  return [...facets.filter((f) => !near.has(f.bevel.side)).map(open), ...walls, ...facets.filter((f) => near.has(f.bevel.side)).map(open), ...hollows, ...caps.map(open)];
+}
+
+/** How much darker a recess's floor is than its face, so it shows from straight on. */
+const FLOOR_SHADE = 0.88;
+
+/**
+ * What you see of a recess through its opening: the walls that face the
+ * camera, then the floor. The opening is convex, so nothing in there hides
+ * anything else, and cutting each piece to the opening is exact. A curved
+ * wall is one piece with no lines between its flat sides.
+ */
+function hollow(r: SolidRecess, facing: (n: Vec3) => boolean, flat: (q: Vec3) => P2): ViewFace[] {
+  const opening = r.opening.map(flat);
+  const seen = (pts: P2[]): P2[] => {
+    const turn = Math.sign(signedArea(opening)) || 1;
+    let out: Pt[] = pts;
+    opening.forEach((a, i) => {
+      const b = opening[(i + 1) % opening.length]!;
+      const n: Pt = [turn * (b[1] - a[1]), turn * (a[0] - b[0])];
+      if (out.length >= 3) out = clipHalfPlane(out, n, n[0] * a[0] + n[1] * a[1]);
+    });
+    return out.length < 3 ? [] : out;
+  };
+  const walls = r.walls.filter((w) => facing(w.normal));
+  const out: ViewFace[] = [];
+  if (walls.length) {
+    // All the wall there is to see, under the straight sides drawn one by one.
+    const middle = walls[Math.floor(walls.length / 2)]!;
+    out.push({ pts: opening, light: walls.reduce((s, w) => s + lightOf(w.normal), 0) / walls.length, face: middle.face });
+    if (!r.round) for (const w of walls) if (w.normal.some((c) => Math.abs(c) === 1)) out.push({ pts: seen(w.corners.map(flat)), light: lightOf(w.normal), face: w.face });
+  }
+  out.push({ pts: seen(r.floor.loops[0]!.map(flat)), light: lightOf(r.floor.normal) * FLOOR_SHADE, face: r.floor.face });
+  return out.filter((f) => f.pts.length >= 3);
 }
 
 /**
@@ -369,6 +405,20 @@ export function paintOrder(view: ViewName, parts: DerivedPart[]): DerivedPart[] 
     if (votes.size === 1) return [...votes][0]!;
     return null;
   };
+  // A hinge cup in a door's recess is in front of the door from the side the recess opens on, and behind it from the other.
+  const inRecess = (a: DerivedPart, b: DerivedPart): boolean | null => {
+    const holds = (p: DerivedPart, q: DerivedPart): boolean | null => {
+      if (!p.profile?.recesses) return null;
+      const shared: Box = { min: p.nominal.min.map((c, i) => Math.max(c, q.nominal.min[i]!)) as Vec3, max: p.nominal.max.map((c, i) => Math.min(c, q.nominal.max[i]!)) as Vec3 };
+      const side = recessHolding(p, shared)?.side;
+      const towards = side ? v[AXIS_INDEX[FACE_AXIS[side]]]! * (FACE_IS_MAX[side] ? 1 : -1) : 0;
+      return towards === 0 ? null : towards > 0;
+    };
+    const first = holds(a, b);
+    if (first !== null) return first;
+    const second = holds(b, a);
+    return second === null ? null : !second;
+  };
   const after: number[][] = parts.map(() => []);
   const indeg = new Array<number>(n).fill(0);
   const rects = parts.map((p) => {
@@ -385,7 +435,7 @@ export function paintOrder(view: ViewName, parts: DerivedPart[]): DerivedPart[] 
       if (!screenOverlap(i, j)) continue;
       let r = behind(parts[i]!.nominal, parts[j]!.nominal);
       if (r === "skip") continue;
-      if (r === null) r = centreDepth(parts[i]!) <= centreDepth(parts[j]!);
+      r ??= inRecess(parts[i]!, parts[j]!) ?? centreDepth(parts[i]!) <= centreDepth(parts[j]!);
       if (r) {
         after[i]!.push(j);
         indeg[j]!++;

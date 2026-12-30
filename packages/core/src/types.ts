@@ -110,7 +110,8 @@ export interface EdgeCut {
 /**
  * A shape cut right through the part's thickness: a rectangle, a rounded
  * rectangle or a circle. Inside the outline it's a hole, and reaching the
- * outline it's a notch, such as a toe kick.
+ * outline it's a notch, such as a toe kick. With a depth it's a recess in
+ * one broad face, such as a hinge cup, and the other face stays whole.
  */
 export interface Cutout {
   id: string;
@@ -125,8 +126,15 @@ export interface Cutout {
   /** A circle's centre, on the part's two face axes. */
   centre?: Partial<Record<Axis, Bound>>;
   diameter?: string;
+  /** How far in it goes, in mm, for a recess. Left out, it goes right through. */
+  depth?: string;
+  /** The broad face a recess is cut from, on the thickness axis. It comes with a depth, and never without one. */
+  side?: Face;
   note?: string;
 }
+
+/** A cutout that stops part way through its part, such as a hinge cup. */
+export const isRecess = (c: PanelCut): c is Cutout & { depth: string; side: Face } => c.kind === "cutout" && c.depth !== undefined;
 
 /**
  * A bevel along an edge of the blank, such as the slope behind a drawer
@@ -164,7 +172,7 @@ export interface Panel {
   /** Props for presentation. Never on the cut list or plans. */
   decor?: boolean;
   note?: string;
-  /** Edge cuts first, in order, then cutouts, then bevels along what's left. With none, the part is its blank. */
+  /** Edge cuts first, in order, then cutouts, then bevels along what's left, then recesses. With none, the part is its blank. */
   cuts?: PanelCut[];
 }
 

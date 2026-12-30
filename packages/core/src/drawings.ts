@@ -15,7 +15,9 @@
 // hidden edges don't show there yet. A part its cuts shape is drawn as its
 // true outline, with its holes left open, and its sheet sizes the slopes,
 // the ends and the cutouts. A bevel is drawn again at full size, looking
-// along its edge, with the sizes to set out and the saw's tilt.
+// along its edge, with the sizes to set out and the saw's tilt. A recess is
+// drawn grey on the face it's cut from and dashed in the other views, and its
+// sheet always carries its notes, which give its size, depth and face.
 
 import { runChecks } from "./checks.js";
 import { AXIS_INDEX, DOMINO_MORTISE, type Box, type DeriveResult, type DerivedJoint, type DerivedPart, type Machining, type Vec3 } from "./derive.js";
@@ -24,7 +26,8 @@ import { cutList, dominoWidth, machiningText, machiningWith, roundCut, sideName,
 import { fmt } from "./expr.js";
 import { cutLayout, ripped, rowBoards, type CutLayout, type StockPiece } from "./layout.js";
 import { bevelAngle, bevelledBody, bevelReach, type SolvedBevel } from "./bevel.js";
-import { cutOutline, onlyBevelled } from "./profile.js";
+import { cutOutline, keepsOutline } from "./profile.js";
+import type { SolvedRecess } from "./recess.js";
 import { segmentDistance, signedArea, sliceIntervals, type Loop, type Pt } from "./shape.js";
 import { AXES, AXIS_FACES, FACE_AXIS, FACE_IS_MAX, type Axis, type Design, type Face } from "./types.js";
 import { HARDWARE_MATERIAL, hardwareParts, paintOrder, partFaces, projectPoint, type ViewName } from "./views.js";
@@ -824,6 +827,10 @@ function frameOf(part: DerivedPart, d: DeriveResult): Frame {
     if (FACE_IS_MAX[m.face]) above++;
     else below++;
   }
+  for (const r of part.profile?.recesses ?? []) {
+    if (FACE_IS_MAX[r.side]) above++;
+    else below++;
+  }
   return {
     part,
     L: part.grain_axis,
@@ -1172,7 +1179,7 @@ function shapeInFrame(f: Frame): FrameShape | null {
   const p = f.part;
   const pr = p.profile;
   const cut = cutOutline(p);
-  if (!pr || !cut || onlyBevelled(p)) return null;
+  if (!pr || !cut || keepsOutline(p)) return null;
   const flat = (q: Pt) => onFace(f, q);
   let outline = cut.outline.map(flat);
   let holes: FrameHole[] = pr.holes.map((h) => ({
@@ -1204,6 +1211,47 @@ function shapeInFrame(f: Frame): FrameShape | null {
     slopes.push({ a: left, b: right, side: sideName(p, face), angle_deg: (Math.atan(rise / run) * 180) / Math.PI, run_mm: run, rise_mm: rise, out });
   });
   return { outline, holes, loops: [outline, ...holes.map((h) => h.pts)], corners: cornersOf(outline), slopes };
+}
+
+/** A recess on its part's sheet: its opening on the face view, and where it runs through the thickness. */
+interface FrameRecess extends FrameHole {
+  recess: SolvedRecess;
+  z: [number, number];
+  /** Whether it's cut into the face you look down on. */
+  shows: boolean;
+}
+
+function recessesInFrame(f: Frame): FrameRecess[] {
+  return (f.part.profile?.recesses ?? []).map((recess) => {
+    const shows = frameFace(f, 2, true) === recess.side;
+    return {
+      recess,
+      pts: recess.points_mm.map((q) => onFace(f, q)),
+      ...(recess.circle ? { circle: { centre: onFace(f, recess.circle.centre_mm), diameter_mm: recess.circle.diameter_mm } } : {}),
+      joined: false,
+      z: shows ? [f.size.T - recess.depth_mm, f.size.T] : [0, recess.depth_mm],
+      shows,
+    };
+  });
+}
+
+/** What to cut for each recess, in the drawing's words, with where its balloon points. */
+function recessNotes(f: Frame, recesses: FrameRecess[]): { text: string; at: P }[] {
+  return recesses.map((h) => {
+    const into = `${num(h.recess.depth_mm)} deep in the ${sideName(f.part, h.recess.side)}`;
+    if (h.circle) {
+      const [x, y] = h.circle.centre;
+      return { text: `Ø${num(h.circle.diameter_mm)} recess, ${into}, centre ${num(x)} along, ${num(fromEdge(f, y))} from the face edge.`, at: [x, y] };
+    }
+    const [x0, x1] = extent(h.pts, 0);
+    const [y0, y1] = extent(h.pts, 1);
+    const r = cornerRadius(h);
+    const corners = r > 0.05 ? `, corners rounded to ${num(r)}` : "";
+    return {
+      text: `${num(x1 - x0)} × ${num(y1 - y0)} recess, ${into}${corners}, at ${span2(x0, x1)} along, ${span2(fromEdge(f, y0), fromEdge(f, y1))} from the face edge, centre ${num((x0 + x1) / 2)} along, ${num(fromEdge(f, (y0 + y1) / 2))} from it.`,
+      at: [(x0 + x1) / 2, (y0 + y1) / 2],
+    };
+  });
 }
 
 /** A rectangular hole's corner radius, from the straight run along its longer side. */
@@ -1311,7 +1359,7 @@ export interface PartSheetText {
   material: string;
   /** The side of the piece each view shows, such as "bottom face", "front edge" and "right end". */
   views: { face: string; edge: string; end: string };
-  /** One line per piece of machining, then one for each slope, hole and bevel, numbered as on the sheet. */
+  /** One line per piece of machining, then one for each slope, hole, recess and bevel, numbered as on the sheet. */
   notes: string[];
   /** The face side and face edge to mark on the part. */
   reference: string;
@@ -1335,7 +1383,7 @@ function sheetWords(row: CutRow, d: DeriveResult, sheet: number): PartSheetText 
     cut: `Cut to ${fmt(row.length_mm)} long × ${fmt(row.width_mm)} wide × ${fmt(row.thickness_mm)} thick`,
     material: `${row.material_name}${row.grain ? ", grain along the length" : ""}`,
     views: { face: sideName(part, looks.face), edge: sideName(part, looks.edge), end: sideName(part, looks.end) },
-    notes: [...part.machining.map((m) => noteText(f, m, d)), ...(shape ? shapeNotes(f, shape).map((x) => x.text) : []), ...(bevels ? bevelNotes(f, bevels.all).map((x) => x.text) : [])],
+    notes: [...part.machining.map((m) => noteText(f, m, d)), ...(shape ? shapeNotes(f, shape).map((x) => x.text) : []), ...recessNotes(f, recessesInFrame(f)).map((x) => x.text), ...(bevels ? bevelNotes(f, bevels.all).map((x) => x.text) : [])],
     reference: referenceText(f),
     positions: positionsText(f),
   };
@@ -1377,10 +1425,13 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   const top = hy + 4;
 
   // The notes: one numbered line per piece of machining, then one for each
-  // slope, hole and bevel the part's cuts make, under the views.
+  // slope, hole, recess and bevel the part's cuts make, under the views.
   const shape = shapeInFrame(f);
+  const recesses = recessesInFrame(f);
+  // No view shows how deep a recess goes in figures, so its sheet always has its notes.
+  if (recesses.length && !withNotes) return partSheet(row, d, paper, true);
   const bevels = bevelsInFrame(f);
-  const shaped = [...(shape ? shapeNotes(f, shape) : []), ...(bevels ? bevelNotes(f, bevels.all) : [])];
+  const shaped = [...(shape ? shapeNotes(f, shape) : []), ...recessNotes(f, recesses), ...(bevels ? bevelNotes(f, bevels.all) : [])];
   // They're left off unless asked, which leaves their room to the details. A part with nothing to cut still says so.
   const notes = withNotes ? words.notes : [];
   const plain = !words.notes.length;
@@ -1400,13 +1451,13 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   // above, and each place up goes beside the nearer end, so the right end's
   // height has a chain of its own.
   const shapeAt = (k: 0 | 1, keep: (q: P) => boolean = () => true): number[] => {
-    if (!shape) return [];
-    const holeAt = shape.holes.flatMap((h) => {
+    if (!shape && !recesses.length) return [];
+    const holeAt = [...(shape?.holes ?? []), ...recesses].flatMap((h) => {
       const centre: P = h.circle?.centre ?? [(extent(h.pts, 0)[0] + extent(h.pts, 0)[1]) / 2, (extent(h.pts, 1)[0] + extent(h.pts, 1)[1]) / 2];
       if (!keep(centre)) return [];
       return h.circle ? [centre[k]] : extent(h.pts, k);
     });
-    return [...shape.corners.filter(keep).map((q) => q[k]), ...holeAt];
+    return [...(shape?.corners ?? []).filter(keep).map((q) => q[k]), ...holeAt];
   };
   const chainOf = (k: 0 | 1, full: number, more: number[] = [], of: "all" | "cuts" | "holes" = "all") => {
     const pts = [0, full, ...more];
@@ -1437,7 +1488,7 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     const reads = (gap: number) => textWidth_mm(num(roundCut(gap)), TEXT) <= gap / s - 1;
     return reads(middle - before) && reads(after - middle) ? uniqueSorted([...pts, middle]) : at;
   };
-  const chainY = chainOf(1, W, shapeAt(1, (q) => q[0] <= L / 2));
+  const chainY = chainOf(1, W, shapeAt(1, (q) => !shape || q[0] <= L / 2));
   const rightEnd = shape ? uniqueSorted([0, W, ...shapeAt(1, (q) => q[0] > L / 2)].filter((v) => v >= -EPS && v <= W + EPS).map(roundCut)) : [];
   const chainRight = rightEnd.length > 2 ? rightEnd : null;
 
@@ -1469,13 +1520,13 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   // Holes near a groove can crowd its sizes, so with no room for a detail they take a row of their own.
   const ownRow = (s: number) => {
     const reads = (at: number[] | null) => !at || !numberPlaces(at.map((v) => v / s), gapsBetween(at)).some((p) => p.crowded);
-    if (shape || reads(chainY)) return null;
+    if (shape || recesses.length || reads(chainY)) return null;
     const cuts = chainOf(1, W, [], "cuts");
     const drilled = chainOf(1, W, [], "holes");
     return cuts && drilled && reads(cuts) && reads(drilled) ? { cuts, drilled } : null;
   };
   const layoutAt = (s: number, details: boolean, mid: boolean, split = false) => {
-    const plan = details && !shape ? planDetails(L, W, s, items, chainX, chainY) : null;
+    const plan = details && !shape && !recesses.length ? planDetails(L, W, s, items, chainX, chainY) : null;
     const cX = mid ? throughMiddle(plan ? plan.mainX : chainX, s) : plan ? plan.mainX : chainX;
     const own = split ? ownRow(s) : null;
     const cY = own ? own.cuts : plan ? plan.mainY : chainY;
@@ -1486,7 +1537,10 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   // Each bevel is drawn larger under the views, full size where there's room, since a sheet's own scale hides it.
   // It shares its row with any details of spots too small to read.
   const sections = bevels ? bevelSections(f, bevels.all) : [];
-  const profiles = sections.length ? (DRAWING_SCALES.map((x) => bevelRow(f, sections, x)).find((r) => r.w <= area.w && r.h <= (bottom - top) * 0.45) ?? null) : null;
+  // A sheet with a recess always carries its notes, so there the bevel's drawing goes when it would shrink the views by more than one scale. The notes have its sizes.
+  const scaleOver = (h: number) => DRAWING_SCALES.findIndex((x) => ((z) => z.w <= area.w && z.h <= bottom - top - h)(layoutAt(x, false, false)));
+  const keepsViews = (r: { h: number }) => !recesses.length || (scaleOver(GAP + r.h) >= 0 && scaleOver(GAP + r.h) <= scaleOver(0) + 1);
+  const profiles = sections.length ? (DRAWING_SCALES.map((x) => bevelRow(f, sections, x)).find((r) => r.w <= area.w && r.h <= (bottom - top) * 0.45 && keepsViews(r)) ?? null) : null;
   const under = profiles ? GAP + profiles.h : 0;
   const fits = (z: { w: number; h: number }) => z.w <= area.w && z.h <= bottom - top - under;
   // The largest scale that fits, with a row of details under the views
@@ -1608,6 +1662,20 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
       }
     }
   }
+  // Recesses go the same way. The edge and end views look at the part's sides, which a recess never reaches.
+  for (const h of [...recesses].sort((a, b) => Number(a.shows) - Number(b.shows))) {
+    const o = h.shows ? { stroke_mm: THIN, fill: CUT_AWAY } : { stroke_mm: FINE, dashed: true };
+    if (h.circle) {
+      const [x, y] = face(...h.circle.centre);
+      const r = h.circle.diameter_mm / 2 / s;
+      pen.circle(x, y, r, o);
+      pen.line(x - r - 0.6, y, x + r + 0.6, y, FINE);
+      pen.line(x, y - r - 0.6, x, y + r + 0.6, FINE);
+    } else pen.shape(h.pts.map(([x, y]) => face(x, y)), o);
+    const [[x0, x1], [y0, y1]] = [extent(h.pts, 0), extent(h.pts, 1)];
+    pen.rect(...rectOf(edge(x0, h.z[0]), edge(x1, h.z[1])), { stroke_mm: FINE, dashed: true });
+    pen.rect(...rectOf(end(h.z[0], y0), end(h.z[1], y1)), { stroke_mm: FINE, dashed: true });
+  }
   const looks = viewSides(f);
   for (const h of holes) {
     const r = Math.max(0.6, h.m.diameter_mm ?? 4) / 2 / s;
@@ -1629,7 +1697,7 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     sheet.dims.push({ view: "face", along: sl.side, kind: "angle", values_mm: [roundCut(sl.run_mm), roundCut(sl.rise_mm)], angle_deg: Math.round(sl.angle_deg * 10) / 10 });
   }
 
-  // Balloons tie each piece of machining, and each slope and hole, on the face view to its note.
+  // Balloons tie each piece of machining, and each slope, hole and recess, on the face view to its note.
   const anchors = [
     ...part.machining.map((m): [number, number] => {
       if (FASTENER_LABELS.has(m.label)) {
@@ -1933,6 +2001,7 @@ function cutListSheets(list: CutList, d: DeriveResult, paper: Paper, sheetOf: Ma
     const part = d.byId.get(r.parts[0]!);
     for (const m of part?.machining ?? []) counts.set(m.label, (counts.get(m.label) ?? 0) + 1);
     for (const _ of part?.profile?.bevels ?? []) counts.set("bevel", (counts.get("bevel") ?? 0) + 1);
+    for (const _ of part?.profile?.recesses ?? []) counts.set("recess", (counts.get("recess") ?? 0) + 1);
     return [...counts].map(([label, n]) => (n > 1 ? `${label} ×${n}` : label)).join(", ");
   };
   const parts = list.rows.reduce((s, r) => s + r.qty, 0);

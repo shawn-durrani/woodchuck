@@ -7,8 +7,8 @@
 
 import { AXIS_INDEX, type DerivedPart, type Vec3 } from "./derive.js";
 import { bevelledBody, type SolvedBevel } from "./bevel.js";
-import { cutOutline, onlyBevelled } from "./profile.js";
-import type { Loop, Pt } from "./shape.js";
+import { cutOutline, keepsOutline } from "./profile.js";
+import { pointInRegion, type Loop, type Pt } from "./shape.js";
 import { AXES, AXIS_FACES, type Axis, type Face } from "./types.js";
 
 /** One flat side of the solid around the outline or a hole, carried through the thickness. */
@@ -36,6 +36,17 @@ export interface SolidFacet extends SolidCap {
   bevel: SolvedBevel;
 }
 
+/** The hollow a recess leaves: its opening in a broad face, the wall round it and its floor. The walls count as the faces they look towards, and the floor as the face it's cut from. */
+export interface SolidRecess {
+  id: string;
+  /** A curved wall is many flat sides, and shows no lines between them. */
+  round: boolean;
+  /** Its edge on the broad face, in world mm. */
+  opening: Vec3[];
+  floor: SolidCap;
+  walls: SolidWall[];
+}
+
 export interface Solid {
   /** The face axes, with u × v along t, the thickness axis. */
   u: Axis;
@@ -52,6 +63,8 @@ export interface Solid {
   /** The bevels' sloped faces, none on most parts. */
   facets: SolidFacet[];
   walls: SolidWall[];
+  /** The hollows cut part way in, none on most parts. The caps are open where they are. */
+  recesses: SolidRecess[];
 }
 
 type Shaped = Pick<DerivedPart, "nominal" | "profile">;
@@ -88,8 +101,10 @@ export function solidOf(p: Shaped): Solid | null {
   const size: Pt = [p.nominal.max[iu] - p.nominal.min[iu], p.nominal.max[iv] - p.nominal.min[iv]];
   const thick = t_mm[1] - t_mm[0];
   const body = bevelledBody(loops, pr.bevels ?? [], u, size, thick);
+  // Each recess opens the piece of its broad face it sits in. It runs clockwise there, as a hole does.
+  const openings = (pr.recesses ?? []).map((r) => ({ r, k: r.side === AXIS_FACES[t][1] ? 1 : 0, loop: [...r.points_mm].reverse() }));
   const caps = ([0, 1] as const).flatMap((k) =>
-    body.caps[k].map((ls): SolidCap => ({ face: AXIS_FACES[t][k], normal: unit(t, k ? 1 : -1), loops: ls.map((l) => l.map((q) => at(q, t_mm[k]))) })),
+    body.caps[k].map((piece) => [...piece, ...openings.filter((o) => o.k === k && pointInRegion(o.loop[0]!, piece)).map((o) => o.loop)]).map((ls): SolidCap => ({ face: AXIS_FACES[t][k], normal: unit(t, k ? 1 : -1), loops: ls.map((l) => l.map((q) => at(q, t_mm[k]))) })),
   );
   const facets = body.facets.map((f): SolidFacet => {
     const normal: Vec3 = [0, 0, 0];
@@ -98,31 +113,52 @@ export function solidOf(p: Shaped): Solid | null {
     return { face: f.bevel.edge, normal, loops: f.loops.map((l) => l.map((q) => at(q, height(q)))), bevel: f.bevel };
   });
   const walls: SolidWall[] = [];
+  const outOf = (a: Pt, b: Pt): Vec3 | null => {
+    const d: Pt = [b[0] - a[0], b[1] - a[1]];
+    const l = Math.hypot(d[0], d[1]);
+    if (l <= 1e-9) return null;
+    const normal: Vec3 = [0, 0, 0];
+    normal[iu] = d[1] / l;
+    normal[iv] = -d[0] / l;
+    return normal;
+  };
   loops.forEach((loop, li) => {
     loop.forEach((a, i) => {
       const b = loop[(i + 1) % loop.length]!;
       const d: Pt = [b[0] - a[0], b[1] - a[1]];
-      const l = Math.hypot(d[0], d[1]);
-      if (l <= 1e-9) return;
-      const normal: Vec3 = [0, 0, 0];
-      normal[iu] = d[1] / l;
-      normal[iv] = -d[0] / l;
+      const normal = outOf(a, b);
+      if (!normal) return;
       walls.push({ face: faces[li]![i]!, normal, corners: body.wall(a, b).map(([s, h]) => at(s === 0 ? a : s === 1 ? b : [a[0] + d[0] * s, a[1] + d[1] * s], h === 0 ? t_mm[0] : h === thick ? t_mm[1] : t_mm[0] + h)), edge_mm: [a, b] });
     });
   });
-  return { u, v, t, loops, faces, t_mm, caps, facets, walls };
+  const recesses = openings.map(({ r, k, loop }): SolidRecess => {
+    const floor = k ? t_mm[1] - r.depth_mm : t_mm[0] + r.depth_mm;
+    const [low, high] = k ? [floor, t_mm[1]] : [t_mm[0], floor];
+    return {
+      id: r.id,
+      round: !!r.circle,
+      opening: loop.map((q) => at(q, t_mm[k as 0 | 1])),
+      floor: { face: r.side, normal: unit(t, k ? 1 : -1), loops: [r.points_mm.map((q) => at(q, floor))] },
+      walls: loop.flatMap((a, i): SolidWall[] => {
+        const b = loop[(i + 1) % loop.length]!;
+        const normal = outOf(a, b);
+        return normal ? [{ face: wallFace(a, b, u, v), normal, corners: [at(a, low), at(b, low), at(b, high), at(a, high)], edge_mm: [a, b] }] : [];
+      }),
+    };
+  });
+  return { u, v, t, loops, faces, t_mm, caps, facets, walls, recesses };
 }
 
 /**
  * The shape you cut, on the blank: the outline with its tongues, and its
  * holes, in mm along the part's length and across its width from the
  * corner of its cut box. The cutting layout draws it inside the blank. A
- * part with only bevels is its whole blank there, so it has none.
+ * part with only bevels and recesses is its whole blank there, so it has none.
  */
 export function outlineOnBlank(p: Pick<DerivedPart, "profile" | "nominal" | "box" | "grain_axis" | "thickness_axis">): { outline: Loop; holes: Loop[] } | null {
   const pr = p.profile;
   const cut = cutOutline(p);
-  if (!pr || !cut || onlyBevelled(p)) return null;
+  if (!pr || !cut || keepsOutline(p)) return null;
   const off: Pt = [p.nominal.min[AXIS_INDEX[pr.u]] - p.box.min[AXIS_INDEX[pr.u]], p.nominal.min[AXIS_INDEX[pr.v]] - p.box.min[AXIS_INDEX[pr.v]]];
   const swap = pr.u !== p.grain_axis;
   const map = (l: Loop): Loop =>
@@ -139,5 +175,6 @@ export function shapeSig(p: Pick<DerivedPart, "profile">): string {
   const pr = p.profile;
   if (!pr) return "";
   const bevels = pr.bevels?.map((b) => [b.edge, b.side, b.across_mm, b.down_mm]);
-  return JSON.stringify([pr.u, pr.v, pr.outline_mm, pr.holes.map((h) => h.points_mm), ...(bevels ? [bevels] : [])]);
+  const recesses = pr.recesses?.map((r) => [r.side, r.depth_mm, r.points_mm]);
+  return JSON.stringify([pr.u, pr.v, pr.outline_mm, pr.holes.map((h) => h.points_mm), ...(bevels ? [bevels] : []), ...(recesses ? [{ recesses }] : [])]);
 }

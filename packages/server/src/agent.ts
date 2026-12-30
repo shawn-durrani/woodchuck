@@ -26,7 +26,7 @@
 // sends a copy of the next one, so the two always match.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { AXIS_INDEX, derive, FACE_AXIS, FACE_IS_MAX, segmentDistance, type Axis, type AxisSpec, type Bound, type DeriveResult, type Design, type Face, type PanelCut, type ProfileCut, type Pt, type ViewName } from "@woodchuck/core";
+import { AXIS_INDEX, derive, FACE_AXIS, FACE_IS_MAX, insideConvex, isRecess, segmentDistance, type Axis, type AxisSpec, type Bound, type DeriveResult, type Design, type Face, type PanelCut, type ProfileCut, type Pt, type ViewName } from "@woodchuck/core";
 import { cacheControl, cacheTtl, systemPrompt, type CacheTtl } from "./prompt.js";
 import { mendInterrupted } from "./interrupted.js";
 import type { RenderOptions } from "./render.js";
@@ -359,25 +359,32 @@ const fmtMm = (v: number) => String(Math.round(v * 10) / 10);
 /** How near a cut's edge, in mm, a pin counts as on it. A pin sits on what was clicked, so this only absorbs rounding. */
 const PIN_ON_MM = 0.5;
 
-const CUT_EDGE_WORDS: Record<ProfileCut["kind"], string> = { slope: "sloped edge", chamfer: "cut-off corner", notch: "edge of the notch", hole: "wall of the hole", bevel: "bevel" };
+const CUT_EDGE_WORDS: Record<ProfileCut["kind"], string> = { slope: "sloped edge", chamfer: "cut-off corner", notch: "edge of the notch", hole: "wall of the hole", bevel: "bevel", recess: "recess" };
 
 /**
  * The cut a pin sits on, in a few words, or "" when it's on wood no cut
  * touched. A pin on a hole's wall names the hole's cut. A pin on the
  * outline names each cut whose edge it's on, worked out from the cut's own
  * numbers: an edge cut's line, a rect's sides or a circle's rim. A pin on a
- * bevel's slope names the bevel, which no outline shows.
+ * bevel's slope or in a recess names that, which no outline shows.
  */
 export function pinnedCut(design: Design, d: DeriveResult, pin: Pin): string {
   const part = d.byId.get(pin.part);
   const pr = part?.profile;
   const face = pin.face as Face;
-  if (!part || !pr || !(face in FACE_AXIS) || FACE_AXIS[face] === part.thickness_axis) return "";
+  if (!part || !pr || !(face in FACE_AXIS)) return "";
   const iu = AXIS_INDEX[pr.u];
   const iv = AXIS_INDEX[pr.v];
   const q: Pt = [pin.point_mm[iu] - part.nominal.min[iu], pin.point_mm[iv] - part.nominal.min[iv]];
   const onLoop = (loop: Pt[]) => loop.some((a, i) => segmentDistance(q, q, a, loop[(i + 1) % loop.length]!) <= PIN_ON_MM);
   const it = AXIS_INDEX[part.thickness_axis];
+  const broad = FACE_AXIS[face] === part.thickness_axis;
+  for (const r of pr.recesses ?? []) {
+    const deep = FACE_IS_MAX[r.side] ? part.nominal.max[it] - pin.point_mm[it] : pin.point_mm[it] - part.nominal.min[it];
+    if (broad && face === r.side && Math.abs(deep - r.depth_mm) <= PIN_ON_MM && insideConvex(q, r.points_mm) >= -PIN_ON_MM) return `on the floor of the recess from cut ${r.id}`;
+    if (!broad && deep <= r.depth_mm + PIN_ON_MM && onLoop(r.points_mm)) return `on the wall of the recess from cut ${r.id}`;
+  }
+  if (broad) return "";
   const slope = pr.bevels?.find((b) => {
     if (b.edge !== face) return false;
     const inFrom = (f: Face, i: 0 | 1 | 2) => (FACE_IS_MAX[f] ? part.nominal.max[i] - pin.point_mm[i] : pin.point_mm[i] - part.nominal.min[i]);
@@ -419,7 +426,7 @@ export function pinnedCut(design: Design, d: DeriveResult, pin: Pin): string {
       const l = Math.hypot(dx, dy);
       return l > 0 && Math.abs(dx * (q[1] - p0[1]) - dy * (q[0] - p0[0])) / l <= PIN_ON_MM;
     }
-    if (c.kind === "bevel") return false;
+    if (c.kind === "bevel" || isRecess(c)) return false;
     if (c.shape === "circle") {
       const cu = c.centre?.[pr.u];
       const cv = c.centre?.[pr.v];
