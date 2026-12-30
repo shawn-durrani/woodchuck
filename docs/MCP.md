@@ -96,6 +96,14 @@ change the same way, so a second click can't take another step.
 `turn_degrees`, `zoom` and `render` are exceptions too. They turn, zoom or
 save a picture each time they're sent.
 
+## Finishing every exposed surface
+
+`woodchuck_finish` takes the target `piece:exposed`, for every surface you
+can see from outside with the doors and drawers shut. `except` lists what to
+leave out, as `facing:back` for everything facing that way, a part or one
+face. Give the whole list each time. A surface on the list loses the
+finish, and every other exposed surface takes it.
+
 ## Changing a size straight away
 
 `woodchuck_set_param` sets parameters the design already has, such as

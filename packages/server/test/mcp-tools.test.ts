@@ -218,6 +218,25 @@ describe("woodchuck_finish with a fade", () => {
     expect((await tool("woodchuck_finish", { targets: ["material:ply15"], grain })).text).toMatch(/Birch plywood has a mild grain, so expect the lines to be faint\./);
   });
 
+  it("covers every exposed surface but those left out, and sent twice makes one change", async () => {
+    const fade = { colours: ["moskva", "raw"], towards: "left" };
+    const span = (size: string) => ({ start: { at: "0" }, size });
+    const board = { op: "add_panel", id: "shelf", name: "Shelf", material: "oak40", thickness_axis: "y", grain_axis: "x", x: span("600"), y: { start: { at: "0" } }, z: span("300") };
+    const oak = { op: "define_material", id: "oak40", name: "40 mm oak", kind: "solid", thickness_mm: 40, grained: true, species: "white_oak" };
+    await fetch(`${url()}/api/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: [oak, board] }) });
+    const done = await tool("woodchuck_finish", { targets: ["piece:exposed"], except: ["facing:back"], fade });
+    expect(done.text).toMatch(/^Done: every exposed surface now finished with a fade from 47 Moskva to bare timber, going left over the whole piece\./);
+    const after = await state();
+    const keys = Object.entries(after.design.finishes!).filter(([, f]) => f.startsWith("fade:piece:left:")).map(([k]) => k);
+    // The one shelf, less its back and the underside it stands on.
+    expect(keys.sort()).toEqual(["shelf.front", "shelf.left", "shelf.right", "shelf.top"]);
+    expect((await tool("woodchuck_finish", { targets: ["piece:exposed"], except: ["facing:back"], fade })).text).toMatch(/^That's already so: .* Nothing changed\.$/);
+    expect(await state()).toEqual(after);
+    expect((await tool("woodchuck_finish", { targets: ["piece:exposed"], except: ["nowhere"], fade })).text).toMatch(/^Woodchuck refused that: There's no part "nowhere" to leave out/);
+    expect(await state()).toEqual(after);
+    await fetch(`${url()}/api/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: [{ op: "delete_part", id: "shelf" }] }) });
+  });
+
   it("changes nothing for a colour it doesn't know, or with both or neither given", async () => {
     const before = await state();
     expect((await tool("woodchuck_finish", { targets: ["material:oak40"], fade: { colours: ["moskva", "mauve"] } })).text).toMatch(/^Nothing changed\. "mauve" isn't a colour/);

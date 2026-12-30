@@ -345,14 +345,15 @@ export interface FinishAsk {
 /**
  * The finish id for what someone asked for, or null to clear it. Exactly one
  * of the three has to be there. A material is usually the whole piece, so a
- * fade on one runs over the piece as one unless it says.
+ * fade on one, or on every exposed surface, runs over the piece as one
+ * unless it says.
  */
 export function askedFinish(ask: FinishAsk, targets: unknown[]): string | null {
   const given = (["finish", "fade", "grain"] as const).filter((k) => ask[k] !== undefined && !(k !== "finish" && ask[k] === null));
   // null beside a fade or a grain finish says nothing more.
   const what = given.length > 1 && ask.finish === null ? given.filter((k) => k !== "finish") : given;
   if (what.length !== 1) throw new FinishError(what.length ? "Give one of finish, fade or grain, not several" : "Give finish for one colour, fade for one that runs into another, or grain for one in the grain lines and one between");
-  if (what[0] === "fade") return fadeFinish(ask.fade, targets.some((t) => String(t).startsWith("material:")) ? "piece" : "part");
+  if (what[0] === "fade") return fadeFinish(ask.fade, targets.some((t) => /^(material|piece):/.test(String(t))) ? "piece" : "part");
   if (what[0] === "grain") return grainFinish(ask.grain);
   if (ask.finish === null || String(ask.finish).trim() === "") return null;
   const id = normaliseFinish(String(ask.finish));

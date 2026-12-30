@@ -2,10 +2,12 @@
 // selected, all of one timber, or everything in a material), then click a
 // colour. Each click
 // is one undoable change, and Claude hears about it. A fade takes two or
-// three colours, and the grain two, then goes on with its own button. Also sets each
+// three colours, and the grain two, then goes on with its own button. Every
+// exposed surface can take one finish at once, and then a click on the model
+// takes a surface off it or puts it back. Also sets each
 // material's timber and says how much oil the design needs.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   PALETTES,
   RAW,
@@ -15,6 +17,10 @@ import {
   FADE_DEFAULTS,
   MAX_FADE_COLOURS,
   MIN_SOFT_THROUGH_PCT,
+  EXPOSED,
+  coverOf,
+  type Cover,
+  exposedFaces,
   fadeColour,
   fadeFinish,
   finishOn,
@@ -38,7 +44,7 @@ import {
 import { post, type ServerState } from "../api";
 import { facesOf, finishTargets } from "../select";
 
-type Target = { kind: "faces" } | { kind: "parts" } | { kind: "materials"; key: string; ids: string[]; label: string };
+type Target = { kind: "faces" } | { kind: "parts" } | { kind: "exposed" } | { kind: "materials"; key: string; ids: string[]; label: string };
 
 // The short Osmo card first, then Linolie's long one.
 const SHOWN = [...PALETTES].sort((a, b) => a.colours.length - b.colours.length);
@@ -52,9 +58,13 @@ const TOWARDS: [Face, string][] = [
   ["top", "Up"],
   ["left", "Left"],
   ["right", "Right"],
-  ["front", "To the front"],
-  ["back", "To the back"],
+  ["front", "Forward"],
+  ["back", "Back"],
 ];
+
+/** What the surfaces facing each way are called, to take a whole side off at once. */
+const SIDE_LABEL: Record<Face, string> = { top: "Tops", bottom: "Undersides", front: "Fronts", back: "Backs", left: "Left sides", right: "Right sides" };
+const facing = (key: string) => key.slice(key.lastIndexOf(".") + 1) as Face;
 
 /** A strip of a fade as it looks on a timber, for a CSS background. */
 function fadeStrip(speciesId: string, f: Fade): string {
@@ -81,6 +91,7 @@ export function FinishPanel({
   lastFace,
   look,
   onShowFinished,
+  onTapSurface,
 }: {
   state: ServerState;
   selection: string[];
@@ -95,13 +106,17 @@ export function FinishPanel({
   lastFace: string | null;
   look: "plain" | "finished";
   onShowFinished: () => void;
+  /** Hands over what a click on a surface does, or null for the usual picking. */
+  onTapSurface: (tap: ((face: string) => void) | null) => void;
 }) {
   const { design } = state;
   const parts = state.derived.parts;
   const [chosen, setChosen] = useState<string | null>(null);
   // A new selection is what you mean to finish next.
   const picked = `${faces.join(",")}|${selection.join(",")}`;
-  useEffect(() => setChosen(null), [picked]);
+  useEffect(() => {
+    if (picked !== "|") setChosen(null);
+  }, [picked]);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -111,6 +126,8 @@ export function FinishPanel({
   const options: Target[] = [];
   if (faces.length) options.push({ kind: "faces" });
   if (selection.length) options.push({ kind: "parts" });
+  const exposed = useMemo(() => exposedFaces(parts), [parts]);
+  if (exposed.length) options.push({ kind: "exposed" });
   const bySpecies = new Map<string, string[]>();
   for (const m of design.materials) bySpecies.set(speciesOf(m).id, [...(bySpecies.get(speciesOf(m).id) ?? []), m.id]);
   for (const [sp, ids] of bySpecies) {
@@ -120,7 +137,22 @@ export function FinishPanel({
     options.push({ kind: "materials", key: `material:${m.id}`, ids: [m.id], label: `${m.name} · ${plural(pieceCount([m.id]), "piece")}` });
   }
   const keyOf = (t: Target) => (t.kind === "materials" ? t.key : t.kind);
-  const target: Target | null = options.find((o) => keyOf(o) === chosen) ?? options[0] ?? null;
+  const target: Target | null = options.find((o) => keyOf(o) === chosen) ?? options.find((o) => o.kind !== "exposed") ?? null;
+  const covering = target?.kind === "exposed";
+  // What you've asked for shows at once, and each tap builds on the last, whether or not the design has caught up.
+  const [held, setHeld] = useState<Cover | null>(null);
+  const [sending, setSending] = useState(0);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const known = useRef<string | undefined>(undefined);
+  const saved = covering ? coverOf(design, parts, exposed, known.current) : null;
+  useEffect(() => {
+    if (sending || !held) return;
+    // The design can arrive a moment after the reply, so what you asked for stays until it matches.
+    const same = saved && saved.finish === held.finish && saved.off.join() === held.off.join();
+    const t = setTimeout(() => setHeld(null), same ? 0 : 1000);
+    return () => clearTimeout(t);
+  }, [sending, design, held]);
+  const cover = covering ? (held ?? saved) : null;
 
   // The faces a colour lands on, as "part.face", and the keys to send.
   const allFaces = faceFilter.length === FACES.length;
@@ -132,6 +164,8 @@ export function FinishPanel({
         ? allFaces
           ? pieceTargets
           : pieceTargets.flatMap((t) => faceFilter.map((f) => `${t}.${f}`))
+        : target?.kind === "exposed"
+          ? [EXPOSED, ...finishTargets(cover?.extra ?? [], parts)]
         : target
           ? target.ids.map((id) => `material:${id}`)
           : [];
@@ -145,7 +179,7 @@ export function FinishPanel({
         : [];
 
   // The timber the swatches show: the target material's, or the first selected part's.
-  const firstPart = parts.find((p) => p.id === (target?.kind === "faces" ? faces[0]?.split(".")[0] : selection[0]));
+  const firstPart = parts.find((p) => p.id === (target?.kind === "faces" ? faces[0] : covering ? exposed[0] : selection[0])?.split(".")[0]);
   const material: Material | undefined =
     target?.kind === "materials" ? design.materials.find((m) => m.id === target.ids[0]) : design.materials.find((m) => m.id === firstPart?.material);
   const species = speciesOf(material);
@@ -153,10 +187,13 @@ export function FinishPanel({
   // What's on the target now, if it's all the same.
   const current = (() => {
     if (!target) return null;
+    if (cover) return cover.finish;
     const found = new Set<string>();
     const pick =
       target.kind === "faces"
         ? faces
+        : target.kind === "exposed"
+          ? exposed
         : target.kind === "parts"
           ? selection.flatMap((id) => faceFilter.map((f) => `${id}.${f}`))
           : facesOf(parts.filter((p) => target.ids.includes(p.material) && !p.decor && !p.unverified).map((p) => p.id));
@@ -189,11 +226,18 @@ export function FinishPanel({
   };
   const start = current && current !== "mixed" && !has && !hasGrain ? current : RAW;
   const fade: Fade =
-    draft ?? has ?? { ...FADE_DEFAULTS, colours: [start, start === RAW ? "satin_wood_oil/natur" : RAW], across: target?.kind === "materials" ? "piece" : "part" };
+    draft ?? has ?? { ...FADE_DEFAULTS, colours: [start, start === RAW ? "satin_wood_oil/natur" : RAW], across: target?.kind === "materials" || covering ? "piece" : "part" };
   const softest = (colours: string[]) => (colours.length > 2 ? MIN_SOFT_THROUGH_PCT : 0);
   const editFade = (f: Partial<Fade>) => {
     const next = { ...fade, ...f };
-    setDraft({ ...next, soft_pct: Math.max(next.soft_pct, softest(next.colours)) });
+    const ready = { ...next, soft_pct: Math.max(next.soft_pct, softest(next.colours)) };
+    setDraft(ready);
+    return ready;
+  };
+  /** Turns the fade. One that's already over the exposed surfaces turns at once. */
+  const turn = (towards: Face) => {
+    const next = editFade({ towards });
+    if (has && cover && !next.colours.every((c) => c === next.colours[0])) void apply(fadeFinish(next));
   };
   const grain: GrainFinish = grainDraft ?? hasGrain ?? { lines: start === RAW ? "satin_wood_oil/natur" : RAW, between: start };
   const holds = grainNote(species);
@@ -206,8 +250,48 @@ export function FinishPanel({
   };
   const lit = shown === "fade" ? fade.colours[slot] : shown === "grain" ? (slot === 0 ? grain.lines : grain.between) : current;
 
+  /** Puts a finish on every exposed surface but those left out, by "part.face", as one change. */
+  const putCover = async (finish: string, extra: string[], off: string[], label: string) => {
+    setError(null);
+    if (look === "plain") onShowFinished();
+    // A hidden surface that had it and is taken off has to be named too.
+    const dropped = (cover?.extra ?? []).filter((k) => !extra.includes(k));
+    const op = { op: "set_finish", targets: [EXPOSED, ...finishTargets(extra, parts)], finish, except: finishTargets([...off, ...dropped], parts) };
+    const out = new Set(off);
+    known.current = finish;
+    setHeld({ finish, on: exposed.filter((k) => !out.has(k)), off, extra });
+    setSending((n) => n + 1);
+    // One at a time, in the order you asked.
+    const sent = queue.current.then(() => post("/api/ops", { ops: [op], label }));
+    queue.current = sent.catch(() => {});
+    try {
+      const r = await sent;
+      if (!r.ok) setError(r.error ?? "That didn't work");
+    } finally {
+      setSending((n) => n - 1);
+    }
+  };
+  /** Takes surfaces off the finish over the exposed ones, or puts them on it. */
+  const setSurfaces = (keys: string[], on: boolean) => {
+    if (!cover) return;
+    const open = new Set(exposed);
+    const off = on ? cover.off.filter((k) => !keys.includes(k)) : [...new Set([...cover.off, ...keys.filter((k) => open.has(k))])];
+    const extra = on ? [...new Set([...cover.extra, ...keys.filter((k) => !open.has(k))])] : cover.extra.filter((k) => !keys.includes(k));
+    const what = keys.length === 1 ? keys[0]! : plural(keys.length, "surface");
+    void putCover(cover.finish, extra, off, on ? `Put ${what} back in ${finishLabel(cover.finish)}` : `Take ${what} out of ${finishLabel(cover.finish)}`);
+  };
+  // While a finish covers the exposed surfaces, a click on the model takes one off or puts it back.
+  useEffect(() => {
+    onTapSurface(cover ? (key) => setSurfaces([key], !cover.on.includes(key) && !cover.extra.includes(key)) : null);
+  });
+  useEffect(() => () => onTapSurface(null), []);
+
   const apply = async (finish: string | null) => {
     if (!targets.length) return;
+    if (covering && finish) {
+      const off = cover?.off ?? [];
+      return putCover(finish, cover?.extra ?? [], off, `Finish every exposed surface${off.length ? ` but ${off.length}` : ""} with ${finishLabel(finish)}`);
+    }
     setError(null);
     if (finish && look === "plain") onShowFinished();
     const what =
@@ -263,7 +347,9 @@ export function FinishPanel({
               ? `Selected faces · ${faces.length}`
               : o.kind === "parts"
                 ? `Selected: ${selection.slice(0, 3).join(", ")}${selection.length > 3 ? ` and ${selection.length - 3} more` : ""}`
-                : o.label;
+                : o.kind === "exposed"
+                  ? `Every exposed surface · ${exposed.length}`
+                  : o.label;
           return (
             <button
               key={k}
@@ -315,9 +401,45 @@ export function FinishPanel({
           )}
         </p>
       )}
+      {covering && !cover && (
+        <p className="muted small">What you can see from outside with the doors and drawers shut. Put a finish on, then take off any surfaces you don't want.</p>
+      )}
+      {cover && (
+        <div className="cover-sides" data-place="cover">
+          <p className="muted small">Click a surface on the model to take it off, or to put it back. Or take off a whole side:</p>
+          <div className="face-filter">
+            {FACE_ORDER.map((f) => {
+              const all = exposed.filter((k) => facing(k) === f);
+              if (!all.length) return null;
+              const on = cover.on.some((k) => facing(k) === f);
+              return (
+                <button
+                  key={f}
+                  className={`face-chip ${on ? "on" : ""}`}
+                  aria-pressed={on}
+                  title={on ? `Take off the ${SIDE_LABEL[f].toLowerCase()}` : `Put the ${SIDE_LABEL[f].toLowerCase()} back`}
+                  onClick={() => setSurfaces(all, !on)}
+                >
+                  {SIDE_LABEL[f]}
+                </button>
+              );
+            })}
+          </div>
+          {(cover.off.length > 0 || cover.extra.length > 0) && (
+            <p className="small">
+              {cover.off.length > 0 && `${plural(cover.off.length, "surface")} off`}
+              {cover.off.length > 0 && cover.extra.length > 0 && ", "}
+              {cover.extra.length > 0 && `${plural(cover.extra.length, "hidden surface")} added`}{" "}
+              <button className="link" onClick={() => void putCover(cover.finish, [], [], `Put every exposed surface back in ${finishLabel(cover.finish)}`)}>
+                start again with every exposed surface
+              </button>
+            </p>
+          )}
+        </div>
+      )}
       <p className="small">
         Now: {current === "mixed" ? "a mix of finishes" : finishLabel(current ?? undefined)}
-        {target?.kind !== "materials" && current && (
+        {target?.kind !== "materials" && !covering && current && (
           <>
             {" "}
             <button className="link" onClick={() => void apply(null)} title="Clear these, so they take their piece's or material's finish">
@@ -331,7 +453,7 @@ export function FinishPanel({
           {plural(new Set(hidden.map((k) => k.split(/[.#]/)[0])).size, "piece")} in it {hidden.length === 1 ? "has" : "have"} a colour of {hidden.length === 1 ? "its" : "their"} own. A colour here replaces {hidden.length === 1 ? "it" : "them"} too, so everything matches.
         </p>
       )}
-      <div className="row">
+      {!cover && <div className="row">
         <span className="muted small">Clicking the model picks</span>
         <div className="seg" role="group" aria-label="What a click on the model picks">
           <button className={faceMode ? "" : "on"} onClick={() => onFaceMode(false)} title="A click picks the whole piece">
@@ -341,8 +463,8 @@ export function FinishPanel({
             Single faces
           </button>
         </div>
-      </div>
-      {faceMode && <p className="muted small">Click faces to pick them; shift-click adds or removes one. In Box mode, dragging takes every face inside, hidden ones too.</p>}
+      </div>}
+      {faceMode && !cover && <p className="muted small">Click faces to pick them; shift-click adds or removes one. In Box mode, dragging takes every face inside, hidden ones too.</p>}
       {error && <p className="form-error">{error}</p>}
       <div className="row">
         <span className="muted small">Finish with</span>
@@ -401,23 +523,20 @@ export function FinishPanel({
               {fade.colours.length === MAX_FADE_COLOURS ? "Take out the middle colour" : "Add a middle colour"}
             </button>
           </p>
-          <label className="row small">
-            <span>Runs</span>
-            <select value={fade.towards} onChange={(e) => editFade({ towards: e.target.value as Face })}>
-              {TOWARDS.map(([f, name]) => (
-                <option key={f} value={f}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="row small">
+          <div className="fade-way" role="radiogroup" aria-label="Which way the fade runs">
+            {TOWARDS.map(([f, name]) => (
+              <button key={f} role="radio" aria-checked={fade.towards === f} className={`face-chip ${fade.towards === f ? "on" : ""}`} data-place={`towards:${f}`} onClick={() => turn(f)}>
+                {name}
+              </button>
+            ))}
+          </div>
+          {!covering && <label className="row small">
             <span>Over</span>
             <select value={fade.across} onChange={(e) => editFade({ across: e.target.value as Fade["across"] })}>
               <option value="part">Each part</option>
               <option value="piece">The whole piece</option>
             </select>
-          </label>
+          </label>}
           <label className="fade-slider small">
             <span>Where it changes</span>
             <input type="range" min={0} max={100} step={1} value={fade.at_pct} onChange={(e) => editFade({ at_pct: Number(e.target.value) })} />
