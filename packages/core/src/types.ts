@@ -405,6 +405,12 @@ export interface StockSettings {
   materials?: Record<string, MaterialStock>;
 }
 
+/** One set of colours for the piece. The one the design is on has no finishes here, since they're the design's own. */
+export interface ColourVariation {
+  name: string;
+  finishes?: Record<string, string>;
+}
+
 export interface Design {
   schema: 1;
   name: string;
@@ -423,6 +429,10 @@ export interface Design {
    * "satin_wood_oil/amsterdam", or "raw". See finishes.ts.
    */
   finishes?: Record<string, string>;
+  /** Other sets of finishes for the same piece, two or more in order, with the one it's on among them. See variations.ts. */
+  variations?: ColourVariation[];
+  /** The name of the variation it's on. */
+  variation?: string;
   /** Sheet sizes, stock lengths, kerf and trim for the cutting layouts. */
   stock?: StockSettings;
 }

@@ -70,7 +70,7 @@ export function previewChange(now: Pick<ServerState, "design" | "derived" | "rep
       removed: [...before.keys()].filter((id) => !later.has(id)),
       newProblems: report.issues.filter((i) => !oldKeys.has(i.key)).map((i) => i.message),
       fixes: now.report.issues.filter((i) => !newKeys.has(i.key)).map((i) => i.message),
-      aboutFinish: ops.some((o) => o.op === "set_finish" || (o.op === "define_material" && "species" in o && o.species !== undefined)),
+      aboutFinish: ops.some((o) => o.op === "set_finish" || o.op === "set_variation" || (o.op === "define_material" && "species" in o && o.species !== undefined)),
     };
   } catch (e) {
     return { error: (e as Error).message };

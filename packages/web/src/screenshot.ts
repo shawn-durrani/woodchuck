@@ -24,6 +24,8 @@ export interface WindowView {
   explode: number | null;
   /** The drawers and doors that are open, by name, and how far, or null with Open off. */
   open: { names: string[]; amount: number } | null;
+  /** The names in the Compare row, left to right, with the one it's on, or null with it off. */
+  row: { names: string[]; on: string } | null;
   /** A joint pulled apart on its own, by id. */
   joint: string | null;
   /** A joint's section and sizes, open beside the model. */
@@ -45,6 +47,7 @@ export function describeWindow(w: WindowView): string {
     const said = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
     bits.push(!said || amount <= 0 ? "every drawer and door closed, with Open on" : `${said} ${amount >= 1 ? "open" : "partly open"}`);
   }
+  if (w.row) bits.push(`${w.row.names.length} colour variations side by side, from the front's left to right ${w.row.names.map((n) => (n === w.row!.on ? `"${n}", the one being coloured` : `"${n}"`)).join(", ")}`);
   if (w.seeThrough) bits.push("see-through on");
   if (w.picked.length) bits.push(`${w.picked.length > 3 ? `${w.picked.slice(0, 3).join(", ")} and ${w.picked.length - 3} more` : w.picked.join(", ")} picked`);
   if (w.inPhoto) bits.push(w.withPhoto ? "placed in the room photo" : "placed in the room photo, which is left out of the picture");

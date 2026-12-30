@@ -144,6 +144,18 @@ export async function post(path: string, body: unknown = {}): Promise<{ ok: bool
   return res.ok ? { ok: true } : { ok: false, error: data.error ?? `Request failed (${res.status})` };
 }
 
+let lastSave: Promise<unknown> = Promise.resolve();
+/**
+ * Saves edits after any already on their way, in the order you made them.
+ * A colour has to land before a move to another variation, or it would go
+ * on the wrong one.
+ */
+export function saveInOrder(ops: unknown[], label: string): Promise<{ ok: boolean; error?: string }> {
+  const reply = lastSave.then(() => post("/api/ops", { ops, label })).catch(() => ({ ok: false, error: "Couldn't reach Woodchuck, so that wasn't saved. Try again" }));
+  lastSave = reply;
+  return reply;
+}
+
 export const applyOps = (ops: Op[], label?: string) => post("/api/ops", { ops, label });
 
 /**

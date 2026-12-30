@@ -181,6 +181,13 @@ a change there. Drag a slider and watch the model follow it, then look for
 one new entry in History. Drag it back to where it began, and nothing should
 be saved.
 
+Colour variations are tested on the same cabinet. Colouring one has to
+leave the others alone, a change of size has to reach them all, and undoing
+has to bring back one you deleted. The row's layout is tested on plain
+boxes: moving along it mustn't shift any piece. The row is drawn in the 3D
+view, so check it by hand after a change there. Stand three side by side,
+click each in turn, and nothing should jump.
+
 ### The server
 
 The server tests in `packages/server/test` drive the whole app through its

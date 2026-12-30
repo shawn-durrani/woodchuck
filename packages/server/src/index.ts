@@ -12,6 +12,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
+  VARIATION_ACTIONS,
+  variationNamed,
+  variationsHold,
+  variationsOf,
   applyOp,
   cutLayout,
   cutList,
@@ -454,6 +458,7 @@ export function createApp(opts: {
           if (view.focusJoint && !d.joints.some((j) => j.id === view.focusJoint)) {
             return fail(400, `There's no joint ${view.focusJoint}. The design's joints: ${d.joints.map((j) => j.id).join(", ") || "none yet"}`);
           }
+          if (view.compare && variationsOf(store.project.design).length < 2) return fail(400, "This design has no colour variations to compare yet. Add one with woodchuck_variation");
           const items = view.open === undefined ? [] : whatOpens(d);
           if (view.open !== undefined) {
             if (!items.length && (view.open > 0 || view.openParts)) return fail(400, whyNothingOpens(d));
@@ -512,6 +517,38 @@ export function createApp(opts: {
           const windows = showInWindows(readViewCommand({ from: caller.name, fit: true, note: `${what}.` }));
           return json(200, { text: paramChangeText(plan.planned, editSummary(before, project.design), plan.unchanged, windows) });
         }
+        case "POST /api/mcp/variation": {
+          const b = await body();
+          const caller = callerOf(b);
+          const names = (now: Design) => variationsOf(now).map((v) => `"${v.name}"${v.on ? ", the one it's on" : ""}`).join("; ");
+          const list = () => (project.design.variations ? `Colour variations: ${names(project.design)}.` : "This design has just the one set of colours.");
+          if (b.action === "list") return json(200, { text: list() });
+          const action = VARIATION_ACTIONS.find((a) => a === b.action);
+          if (!action) return fail(400, `action must be list, ${VARIATION_ACTIONS.join(", ")}`);
+          const text = (k: "variation" | "name") => (typeof b[k] === "string" && b[k].trim() ? b[k].replace(/\s+/g, " ").trim() : undefined);
+          const [variation, name] = [text("variation"), text("name")];
+          // Sent twice, the second finds it done: the copy is there, the name has moved or the variation has gone.
+          if ((action === "add" || action === "rename") && !name) return json(200, { text: "Nothing changed. Give the new name in name." });
+          if (action !== "add" && !variation) return json(200, { text: `Nothing changed. Say which variation. ${list()}` });
+          const there = (n: string) => variationNamed(project.design, n);
+          if (action === "add" && there(name!) && !there(name!)!.on) {
+            return json(200, { text: `Nothing changed. There's already a "${name}", but the design is on another. Use pick to move to it. ${list()}` });
+          }
+          if ((action === "add" && there(name!)) || (action === "rename" && !there(variation!) && there(name!)) || (action === "delete" && !there(variation!))) {
+            return json(200, { text: `That's already so, and nothing changed. ${list()}` });
+          }
+          const op: Op = { op: "set_variation", action, ...(variation ? { variation } : {}), ...(name ? { name } : {}) };
+          try {
+            if (applyOp(project.design, op) === project.design) return json(200, { text: `That's already so, and nothing changed. ${list()}` });
+            const what = action === "add" ? `add the colours "${name}"` : action === "pick" ? `switch to the colours "${variation}"` : action === "rename" ? `rename the colours "${variation}" to "${name}"` : `delete the colours "${variation}"`;
+            project.change("you", `${caller.atStart}: ${what}`, [op]);
+          } catch (e) {
+            if (e instanceof OpError) return json(200, { text: `Woodchuck refused that: ${e.message}` });
+            throw e;
+          }
+          broadcastState();
+          return json(200, { text: `Done, as one change the woodworker can undo. ${list()}${action === "add" ? " Colours from woodchuck_finish now go on the new one." : ""} woodchuck_view with compare true stands them side by side.` });
+        }
         case "POST /api/mcp/finish": {
           const b = await body();
           const caller = callerOf(b);
@@ -530,12 +567,14 @@ export function createApp(opts: {
           const what = called.length > 3 ? `${called.slice(0, 2).join(", ")} and ${called.length - 2} more` : called.join(", ");
           if (b.except !== undefined && !Array.isArray(b.except)) return fail(400, "except must be a list");
           const except = (b.except ?? []).map(String);
-          const op: Op = { op: "set_finish", targets, finish: id, ...(except.length ? { except } : {}) };
+          const variation = typeof b.variation === "string" && b.variation.trim() ? b.variation.replace(/\s+/g, " ").trim() : undefined;
+          const on = variation ? ` on the colours "${variation}"` : "";
+          const op: Op = { op: "set_finish", targets, finish: id, ...(except.length ? { except } : {}), ...(variation ? { variation } : {}) };
           try {
             if (!diffDesigns(project.design, applyOp(project.design, op)).length) {
-              return json(200, { text: `That's already so: ${what} ${targets.length > 1 ? "have" : "has"} ${finishLabel(id)}. Nothing changed.` });
+              return json(200, { text: `That's already so: ${what} ${targets.length > 1 ? "have" : "has"} ${finishLabel(id)}${on}. Nothing changed.` });
             }
-            project.change("you", `${caller.atStart}: finish ${what} with ${finishLabel(id)}`, [op]);
+            project.change("you", `${caller.atStart}: finish ${what} with ${finishLabel(id)}${on}`, [op]);
           } catch (e) {
             if (e instanceof OpError) return json(200, { text: `Woodchuck refused that: ${e.message}` });
             throw e;
@@ -554,7 +593,7 @@ export function createApp(opts: {
           const faint = [...new Set(timbers.flatMap((m) => grainNote(speciesOf(m)) ?? []))];
           return json(200, {
             text:
-              `Done: ${what} now ${id === "raw" ? "bare timber" : `finished with ${finishLabel(id)}`}. It's one change the woodworker can undo, and Woodchuck's Claude will be told.${faint.map((n) => ` ${n}.`).join("")}` +
+              `Done: ${what} now ${id === "raw" ? "bare timber" : `finished with ${finishLabel(id)}`}${on}. It's one change the woodworker can undo, and Woodchuck's Claude will be told.${faint.map((n) => ` ${n}.`).join("")}` +
               (windows ? " The Woodchuck window shows it now." : " No Woodchuck window is open to show it; woodchuck_picture can draw it."),
           });
         }
@@ -617,6 +656,7 @@ export function createApp(opts: {
         case "GET /api/picture": {
           const take = opts.takePicture ?? defaultPicture();
           if (!take) return fail(501, "There's no Chrome on this computer to draw pictures with. Set WOODCHUCK_CHROME to one.");
+          if (url.searchParams.get("compare") === "1" && !url.searchParams.get("preview") && variationsOf(store.project.design).length < 2) return fail(400, "This design has no colour variations to compare yet. Add one with woodchuck_variation");
           const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
             const v = url.searchParams.get(key) as T | null;
             return v && allowed.includes(v) ? v : fallback;
@@ -630,6 +670,7 @@ export function createApp(opts: {
               width: size("w", 1280),
               height: size("h", 800),
               ...(url.searchParams.get("preview") ? { preview: String(url.searchParams.get("preview")) } : {}),
+              ...(url.searchParams.get("compare") === "1" ? { compare: true as const } : {}),
             });
             const name = store.project.saveRender(png);
             return json(200, { ok: true, name, url: `/api/renders/${name}` });
@@ -1269,7 +1310,7 @@ function isDesign(d: unknown): d is Design {
   if (typeof d !== "object" || d === null) return false;
   const o = d as Record<string, unknown>;
   const lists = ["params", "materials", "parts", "unverified", "joints", "arrays", "hardware", "rules"];
-  if (o.schema !== 1 || typeof o.name !== "string" || !lists.every((k) => Array.isArray(o[k]))) return false;
+  if (o.schema !== 1 || typeof o.name !== "string" || !lists.every((k) => Array.isArray(o[k])) || !variationsHold(o)) return false;
   try {
     derive(d as Design);
     return true;

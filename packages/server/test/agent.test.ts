@@ -531,6 +531,7 @@ describe("the tool list", () => {
         "set_param",
         "set_rule",
         "set_stock",
+        "set_variation",
         "show_joint",
         "submit_plan",
         "update_panel",

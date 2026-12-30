@@ -9,7 +9,7 @@
 
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Edges, Grid, Html, Line, OrbitControls } from "@react-three/drei";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
@@ -32,6 +32,7 @@ import {
   type Vec3,
   pieceBox,
 } from "@woodchuck/core";
+import type { Row, RowPiece } from "../row";
 import { facesOf, NO_TOUCH_BOX, partsInRect, touchBox, type FingerEvent, type TouchBox } from "../select";
 import { autoFit, frameStands, framing, type FitMemory, type FitReason } from "../autofit";
 import { orbitStep, turnAround } from "../orbit";
@@ -419,6 +420,7 @@ const GLIDE_MS = 280;
  * around the model's middle, as orbit.ts works out, and pauses for a glide.
  */
 function CameraRig({
+  slide = null,
   parts,
   extra,
   view,
@@ -432,6 +434,8 @@ function CameraRig({
   orbit = null,
   spin,
 }: {
+  /** Where the piece stands in the Compare row. Moving to another in the same row slides the camera too, so the row holds still. */
+  slide?: Pick<Row, "along" | "id"> | null;
   parts: DerivedPart[];
   /** More boxes the model's frame takes in, such as a suggested change's ghost. */
   extra?: Box[];
@@ -563,6 +567,26 @@ function CameraRig({
       camera.updateProjectionMatrix();
     }
   });
+
+  // Before anything decides whether the model still sits in the frame.
+  const slid = useRef(slide);
+  useLayoutEffect(() => {
+    const was = slid.current;
+    slid.current = slide;
+    if (!was || !slide || was.id !== slide.id || was.along === slide.along) return;
+    const by = was.along - slide.along;
+    camera.position.x += by;
+    if (controls) {
+      controls.target.x += by;
+      controls.update();
+    }
+    for (const g of glide.current ? [glide.current.from, glide.current.to] : []) {
+      g.position.x += by;
+      g.target.x += by;
+    }
+    invalidate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slide?.id, slide?.along]);
 
   // A camera view, Fit, or a new fitKey frames the model from that view.
   // Without auto, a new design comes in by its fitKey, and the first parts
@@ -964,6 +988,84 @@ function Part({
   );
 }
 
+/** A name under the front of a piece in the Compare row, clear of its colours from every side view. */
+function RowName({ name, box, on, onPick }: { name: string; box: Box; on: boolean; onPick?: (() => void) | undefined }) {
+  // Put on the page once the view is drawing. A name mounted along with the view itself can come up empty.
+  const [drawing, setDrawing] = useState(false);
+  useFrame(() => {
+    if (!drawing) setDrawing(true);
+  });
+  // Listens on the button itself, before the view behind it takes the click for one on empty space and clears what's picked.
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  const own = useCallback((el: HTMLButtonElement | null) => {
+    if (!el) return;
+    for (const kind of ["pointerdown", "pointerup", "click"] as const) {
+      el.addEventListener(kind, (e) => {
+        e.stopPropagation();
+        if (kind === "click") pick.current?.();
+      });
+    }
+  }, []);
+  if (!drawing) return null;
+  return (
+    <Html position={[(box.min[0] + box.max[0]) / 2, box.min[1] - (box.max[1] - box.min[1]) * 0.12, box.max[2]]} center zIndexRange={[4, 0]}>
+      <button ref={own} type="button" className={`row-name${on ? " on" : ""}`} aria-pressed={on}>
+        {name}
+      </button>
+    </Html>
+  );
+}
+
+function RowPart({ p, wood }: { p: DerivedPart; wood: WoodLook | null }) {
+  const shape = useShape(p, shapeGeometry);
+  const material = useMemo(() => (wood ? makeWoodMaterial(!!shape) : null), [wood !== null, !!shape]);
+  useEffect(() => () => material?.dispose(), [material]);
+  const size = boxSize(p.nominal);
+  const sig = wood ? `${lookKey(wood)}|${size.join(",")}|${p.grain_axis}${p.thickness_axis}` : "";
+  useLayoutEffect(() => {
+    if (material && wood) setWood(material, p, wood);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [material, sig, p.id]);
+  return (
+    <mesh castShadow={!!wood} receiveShadow={!!wood} position={boxCentre(p.nominal)} geometry={shape ?? undefined}>
+      {!shape && <boxGeometry args={size} />}
+      {material ? <primitive object={material} attach="material" /> : <meshStandardMaterial color={colourFor(p)} roughness={0.75} transparent={p.unverified || p.decor} opacity={p.decor ? 0.6 : p.unverified ? 0.75 : 1} />}
+    </mesh>
+  );
+}
+
+/** A piece in the Compare row beside the one you're on, together and shut. A click anywhere on it picks it. */
+const RowModel = memo(function RowModel({ piece, finished, scene, onPick }: { piece: RowPiece; finished: boolean; scene: SceneColours; onPick: (key: string, named: boolean) => void }) {
+  const live = useMemo(() => piece.parts.filter((p) => !p.broken), [piece]);
+  const whole = useMemo(() => pieceBox(piece.parts), [piece]);
+  return (
+    <>
+      <group
+        position={piece.at}
+        onClick={(e: ThreeEvent<MouseEvent>) => {
+          e.stopPropagation();
+          // A drag that turned the view isn't a pick.
+          if (e.delta <= 4) onPick(piece.key, false);
+        }}
+      >
+        {live.map((p) => (
+          <RowPart key={p.id} p={p} wood={finished && !p.unverified && !p.decor ? woodLookOf(piece.design, p, whole) : null} />
+        ))}
+        {piece.hardware.flatMap((h) =>
+          h.boxes.map((b, i) => (
+            <mesh key={`${h.id}:${i}`} position={boxCentre(b)}>
+              <boxGeometry args={boxSize(b)} />
+              <meshStandardMaterial color={scene.hardware} metalness={0.6} roughness={0.35} />
+            </mesh>
+          )),
+        )}
+      </group>
+      <RowName name={piece.name} box={piece.box} on={false} onPick={() => onPick(piece.key, true)} />
+    </>
+  );
+});
+
 export function Viewport({
   parts,
   joints,
@@ -1000,6 +1102,8 @@ export function Viewport({
   explode = null,
   open = null,
   onApart,
+  row = null,
+  onPickRow,
 }: {
   parts: DerivedPart[];
   joints: DerivedJoint[];
@@ -1060,8 +1164,22 @@ export function Viewport({
   open?: OpenView | null;
   /** Told when some part first moves from its place, and when every part is back. */
   onApart?: (apart: boolean) => void;
+  /** The Compare row: others stood beside the piece, to look at together. */
+  row?: Row | null;
+  /** One of the others was clicked, by key. */
+  onPickRow?: (key: string) => void;
 }) {
   const scene = useScene();
+  const pickRow = useRef(onPickRow);
+  pickRow.current = onPickRow;
+  const modeNow = useRef(mode);
+  modeNow.current = mode;
+  // Held steady, so the row's models draw again only when they change.
+  const onRow = useCallback((key: string, named: boolean) => {
+    // A name always answers. The model does only with Select, as the other tools have their own use for a click.
+    if (named || modeNow.current === "pick") pickRow.current?.(key);
+  }, []);
+  const rowBoxes = useMemo(() => row?.others.map((o) => o.box), [row]);
   const [hover, setHover] = useState<string | null>(null);
   const [jointHover, setJointHover] = useState<string | null>(null);
   const [rect, setRect] = useState<{ x0: number; y0: number; x1: number; y1: number; add: boolean } | null>(null);
@@ -1106,7 +1224,7 @@ export function Viewport({
   // The sun covers everything all the way open, so shadows hold still as the slider moves.
   const anyOpen = !!openGoal?.size;
   const reach = useMemo(() => (openItems && anyOpen ? awayBoxes(live, openPoses(openItems, new Map(openItems.map((i) => [i.id, 1]))).parts) : undefined), [openItems, anyOpen, live]);
-  const frameExtra = ghostBoxes || apartBoxes || openBoxes ? [...(ghostBoxes ?? []), ...(apartBoxes ?? []), ...(openBoxes ?? [])] : undefined;
+  const frameExtra = ghostBoxes || apartBoxes || openBoxes || rowBoxes ? [...(ghostBoxes ?? []), ...(apartBoxes ?? []), ...(openBoxes ?? []), ...(rowBoxes ?? [])] : undefined;
   // Out of sight or lined up with a photo, the camera stops dead.
   const inPhoto = !!photo;
   useEffect(() => {
@@ -1200,7 +1318,7 @@ export function Viewport({
       />
       <ToneMap look={finished ? "finished" : "plain"} />
       {finished ? (
-        <FinishedLights lighting={lighting} parts={live} {...(reach ? { open: reach } : {})} {...(photo ? { photo: { shadow: photo.shadow } } : {})} />
+        <FinishedLights lighting={lighting} parts={live} {...(reach || rowBoxes ? { open: [...(reach ?? []), ...(rowBoxes ?? [])] } : {})} {...(photo ? { photo: { shadow: photo.shadow } } : {})} />
       ) : (
         <>
           <color attach="background" args={[scene.bg]} />
@@ -1280,6 +1398,8 @@ export function Viewport({
           <div className="joint-tag">{jointHover}</div>
         </Html>
       )}
+      {row?.others.map((o) => <RowModel key={o.key} piece={o} finished={finished} scene={scene} onPick={onRow} />)}
+      {row && piece && <RowName name={row.name} box={piece} on />}
       {ghost && <GhostLayer ghost={ghost} scene={scene} />}
       <FaceMarks parts={live} faces={marks.length ? [...faces, ...marks] : faces} scene={scene} spread={spread} />
       {pins.map((p) => (
@@ -1299,6 +1419,7 @@ export function Viewport({
         touches={mode === "pan" ? { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE } : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
       />
       <CameraRig
+        slide={row}
         parts={live}
         {...(frameExtra ? { extra: frameExtra } : {})}
         view={view}

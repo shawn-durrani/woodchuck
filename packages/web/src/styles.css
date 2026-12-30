@@ -2465,6 +2465,32 @@ a.primary-link:hover {
   flex: 1 1 auto;
   min-width: 0;
 }
+/* A name over each piece in the Compare row. */
+.row-name {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.row-name.on {
+  background: var(--on);
+  border-color: var(--on-line);
+}
+.variations {
+  margin-bottom: 14px;
+}
+.variation-links {
+  display: flex;
+  gap: 14px;
+}
+.variation-name {
+  display: flex;
+  gap: 6px;
+}
+.variation-name input {
+  flex: 1;
+  min-width: 0;
+}
 /* Open keeps Explode's bar, with every drawer and door to click. A long list scrolls. */
 .open-items {
   display: flex;
@@ -3641,6 +3667,12 @@ a.primary-link:hover {
   .app.phone .open-items button {
     flex: 0 0 auto;
     min-height: 44px;
+  }
+  /* The names stay small, so they don't cover the pieces. The piece itself takes the tap. */
+  .app.phone .row-name {
+    min-height: 0;
+    padding: 2px 8px;
+    font-size: 12px;
   }
   /* The list shares its row with the close button, so the bar stays short. */
   .app.phone .open-bar .open-title {
