@@ -117,6 +117,9 @@ its sides and front grows by the groove's depth into all three. Its back
 can stop on top of it instead. The bottom then slides in from behind,
 along grooves that run out of the sides' back ends.
 
+A housing takes the guest's edge or end. A joint that would sink its broad
+face into the host is an error, since a sheet can't get thicker.
+
 A groove is as wide as its panel plus any fit, or as wide as the cutter
 you name. A panel thicker than the cutter's groove is an error, since it
 won't go in, and one more than 1 mm thinner is a warning, since it
