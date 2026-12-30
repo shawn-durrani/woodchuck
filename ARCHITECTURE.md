@@ -641,6 +641,14 @@ limit or a refusal ends the turn straight away.
 A turn that an error or Stop ends says so to other apps watching it. The
 next turn is told how far the last one got, so it can finish what was left.
 
+If Woodchuck itself stops partway through a step, the saved chat holds a
+tool call with no result, and the API refuses a chat like that. The next
+message adds an error result for each call left open. It tells Claude that
+the step may or may not have taken effect, and to read the design before
+doing it again. Woodchuck never runs the step again itself. Everything up
+to Claude's last reply stays as it was saved, which keeps Claude's earlier
+reasoning valid. A chat waiting on your answer isn't treated as cut short.
+
 ## A long chat is summarised, and the whole of it stays searchable
 
 Rereading a long chat on every step slows Claude down. Once a chat passes

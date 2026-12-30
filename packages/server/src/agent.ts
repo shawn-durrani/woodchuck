@@ -28,6 +28,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { AXIS_INDEX, derive, FACE_AXIS, FACE_IS_MAX, segmentDistance, type Axis, type AxisSpec, type Bound, type DeriveResult, type Design, type Face, type PanelCut, type ProfileCut, type Pt, type ViewName } from "@woodchuck/core";
 import { cacheControl, cacheTtl, systemPrompt, type CacheTtl } from "./prompt.js";
+import { mendInterrupted } from "./interrupted.js";
 import type { RenderOptions } from "./render.js";
 import type { ChatItem, Compaction, Job, Pending, Pin, Project, Refused, RoundTiming, Store } from "./store.js";
 import { atLeast, effortRouting, isEffort, needsJudgement, routeTurn, type Effort, type Route } from "./route.js";
@@ -879,6 +880,9 @@ export class Turn {
     }
     const job: Job = { id: queued[0] ?? project.chat.at(-1)!.id, after: project.chat.at(-1)!.id, started_at: now() };
     project.job = job;
+
+    // A step cut short by a stop left a call with no result, which the API refuses.
+    if (mendInterrupted(project)) console.log("Woodchuck stopped partway through Claude's last step, so Claude is told that step was interrupted.");
 
     // How hard Claude thinks this turn, read from the message and what was waiting on it.
     this.routing = effortRouting();
