@@ -137,8 +137,7 @@ async function shoot(baseUrl: string, chrome: string, req: PictureRequest, tidy:
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       `--window-size=${req.width},${req.height}`,
-      // A software GPU, so it draws the same with or without a screen.
-      "--use-angle=swiftshader",
+      // Chrome uses the graphics card if there is one, and draws in software if not.
       "--enable-unsafe-swiftshader",
       "--no-first-run",
       "--no-default-browser-check",
@@ -169,7 +168,7 @@ async function shoot(baseUrl: string, chrome: string, req: PictureRequest, tidy:
           result?: { value?: boolean };
         };
         return r.result?.value === true ? true : null;
-      }, 25_000, "the design to draw");
+      }, 45_000, "the design to draw");
       const shot = (await cdp.send("Page.captureScreenshot", { format: "png" })) as { data: string };
       return Buffer.from(shot.data, "base64");
     } finally {

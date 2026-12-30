@@ -158,6 +158,14 @@ take their original's finish, and a stand-in stays hatched. A shaped panel
 keeps its holes open in its finish, and a slope takes its top's. The plain
 look has to stay the same whatever the finishes.
 
+The rooms of the Finished look are tested on an invented cabinet and a long
+row. Each room has to hold the whole piece and all its lights, and light the
+faces you look at to about full strength at any size. Each piece in a row
+has to get about the same light, and the back as much as the front. The many
+small lights standing in for a window or a lamp have to add up to the whole
+of it, and come out the same every time. How it looks on screen is checked
+by eye.
+
 Fades are tested on an invented table and post. A fade has to start on its
 first colour and end on its last, change only inside its band, and read back
 from its stored text the same. In a view, its gradient has to run from one

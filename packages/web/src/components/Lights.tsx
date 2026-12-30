@@ -1,6 +1,7 @@
-// Lighting for the finished view. Oil colours shift a lot with the light,
-// so there are three rooms to judge them in: daylight, a warm evening lamp
-// and a bright workshop. Each has a floor that takes the piece's shadow.
+// The light on a piece placed in a photo of your room. The photo is already
+// lit, so this is a plain key light, a fill and a glow in the tint of the
+// lighting you've picked, with a floor that takes only the piece's shadow.
+// Without a photo, the piece stands in a room of its own, in RoomLights.tsx.
 // Everything is drawn here; nothing is fetched.
 
 import { Environment, Lightformer } from "@react-three/drei";
@@ -12,8 +13,6 @@ import type { Lighting } from "../lighting";
 export { LIGHTINGS, type Lighting } from "../lighting";
 
 interface Preset {
-  background: string;
-  floor: string;
   sky: string;
   ground: string;
   ambient: number;
@@ -25,8 +24,6 @@ interface Preset {
 
 const PRESETS: Record<Lighting, Preset> = {
   daylight: {
-    background: "#e8eaec",
-    floor: "#d8d3cb",
     sky: "#e4ecf6",
     ground: "#b9a88f",
     ambient: 1.3,
@@ -37,8 +34,6 @@ const PRESETS: Record<Lighting, Preset> = {
   },
   // Eyes adjust to lamplight, so it's drawn warm but not orange.
   evening: {
-    background: "#2e2924",
-    floor: "#6b5d50",
     sky: "#9a8a78",
     ground: "#3a3028",
     ambient: 0.7,
@@ -48,8 +43,6 @@ const PRESETS: Record<Lighting, Preset> = {
     envColour: "#ffe6cc",
   },
   workshop: {
-    background: "#ecebe8",
-    floor: "#cbc6be",
     sky: "#f6f3ee",
     ground: "#a29b90",
     ambient: 1.5,
@@ -59,10 +52,6 @@ const PRESETS: Record<Lighting, Preset> = {
     envColour: "#fff4e8",
   },
 };
-
-export function backgroundOf(lighting: Lighting): string {
-  return PRESETS[lighting].background;
-}
 
 function modelBounds(boxes: Box[]) {
   const box = new THREE.Box3();
@@ -75,11 +64,11 @@ function modelBounds(boxes: Box[]) {
 }
 
 /**
- * In a photo, the photo is the background and the floor: the model's
- * shadow falls on it, so the floor here only catches shadow. open is where
+ * The photo is the background and the floor: the model's shadow falls on
+ * it, so the floor here only catches shadow. open is where
  * the drawers and doors reach to, so an open door casts its whole shadow.
  */
-export function FinishedLights({ lighting, parts, open = [], photo }: { lighting: Lighting; parts: DerivedPart[]; open?: Box[]; photo?: { shadow: number } }) {
+export function PhotoLights({ lighting, parts, open = [], shadow }: { lighting: Lighting; parts: DerivedPart[]; open?: Box[]; shadow: number }) {
   const p = PRESETS[lighting];
   const key = useRef<THREE.DirectionalLight>(null);
   const fill = useRef<THREE.DirectionalLight>(null);
@@ -110,7 +99,6 @@ export function FinishedLights({ lighting, parts, open = [], photo }: { lighting
 
   return (
     <>
-      {!photo && <color attach="background" args={[p.background]} />}
       <hemisphereLight args={[p.sky, p.ground, p.ambient]} />
       <directionalLight
         ref={key}
@@ -125,7 +113,7 @@ export function FinishedLights({ lighting, parts, open = [], photo }: { lighting
       <directionalLight ref={fill} color={p.fill.colour} intensity={p.fill.intensity} />
       <mesh rotation-x={-Math.PI / 2} position={[centre.x, -0.3, centre.z]} receiveShadow>
         <planeGeometry args={[radius * 40, radius * 40]} />
-        {photo ? <shadowMaterial transparent opacity={photo.shadow} /> : <meshStandardMaterial color={p.floor} roughness={0.95} />}
+        <shadowMaterial transparent opacity={shadow} />
       </mesh>
       {/* Soft reflections for the oil's satin sheen, drawn here rather than loaded. */}
       <Environment frames={1} resolution={128} environmentIntensity={p.env}>

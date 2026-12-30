@@ -36,7 +36,12 @@ export function RenderOnly({ params }: { params: URLSearchParams }) {
     let raf = 0;
     const tick = () => {
       if (++frames < 6) raf = requestAnimationFrame(tick);
-      else setTimeout(() => (document.body.dataset.ready = "1"), 600);
+      else
+        setTimeout(() => {
+          // A computer with no graphics card takes longer, so it settles for as long as a chat will wait.
+          api.current?.settle(8000);
+          document.body.dataset.ready = "1";
+        }, 600);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);

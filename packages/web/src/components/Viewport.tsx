@@ -38,7 +38,8 @@ import { autoFit, frameStands, framing, type FitMemory, type FitReason } from ".
 import { orbitStep, turnAround } from "../orbit";
 import { lookKey, makeWoodMaterial, setWood, woodLookOf, type WoodLook } from "../wood";
 import { useScene, type SceneColours } from "../theme";
-import { FinishedLights, type Lighting } from "./Lights";
+import { PhotoLights, type Lighting } from "./Lights";
+import { RoomLights, type RoomLight } from "./RoomLights";
 import type { Ghost, MoveMark, Vec } from "../ghost";
 import { faceOfHit, faceSheetGeometry, shapeGeometry, type Shaped } from "../shapeMesh";
 import { awayBoxes, hardwarePlace, ownPoint, placeOf, together, whereNow, type Spread } from "../spread";
@@ -181,6 +182,8 @@ function Moved({ id, hardware, spread, children }: { id?: string; hardware?: Pic
 
 /** What the rest of the app can ask of the 3D view. */
 export interface ViewportApi {
+  /** Finishes the Finished look's light now, for up to this long, so a picture has its soft shadows. */
+  settle(maxMs: number): void;
   /** A JPEG of exactly what's on screen, no more than 1568 px across. */
   capture(): { media_type: "image/jpeg"; data: string } | null;
   /** Where a point in the model lands on the canvas, in CSS pixels. */
@@ -252,12 +255,14 @@ function PinMarker({ pin, scene }: { pin: Pin; scene: SceneColours }) {
 }
 
 /** Hands the app a way to capture the canvas and project points onto it. */
-function ApiBridge({ apiRef }: { apiRef: React.MutableRefObject<ViewportApi | null> }) {
+function ApiBridge({ apiRef, roomLight }: { apiRef: React.MutableRefObject<ViewportApi | null>; roomLight: React.MutableRefObject<RoomLight | null> }) {
   const { gl, camera, size, scene } = useThree();
   const controls = useThree((s) => s.controls) as OrbitControlsImpl | null;
   useEffect(() => {
     apiRef.current = {
+      settle: (maxMs) => roomLight.current?.settle(maxMs),
       capture() {
+        roomLight.current?.settle(1500);
         const src = gl.domElement;
         const scale = Math.min(1, 1568 / Math.max(src.width, src.height));
         const out = document.createElement("canvas");
@@ -289,6 +294,7 @@ function ApiBridge({ apiRef }: { apiRef: React.MutableRefObject<ViewportApi | nu
         controls?.dispatchEvent({ type: "end" } as never);
       },
       snapshot() {
+        if (roomLight.current) return roomLight.current.picture();
         // Draw once at a higher resolution without selection marks or pins,
         // read it straight off, then put the canvas back.
         const ratio = gl.getPixelRatio();
@@ -313,7 +319,7 @@ function ApiBridge({ apiRef }: { apiRef: React.MutableRefObject<ViewportApi | nu
         }
       },
     };
-  }, [gl, camera, size, scene, controls, apiRef]);
+  }, [gl, camera, size, scene, controls, apiRef, roomLight]);
   return null;
 }
 
@@ -1234,6 +1240,17 @@ export function Viewport({
   // The sun covers everything all the way open, so shadows hold still as the slider moves.
   const anyOpen = !!openGoal?.size;
   const reach = useMemo(() => (openItems && anyOpen ? awayBoxes(live, openPoses(openItems, new Map(openItems.map((i) => [i.id, 1]))).parts) : undefined), [openItems, anyOpen, live]);
+  // A piece pulled apart needs a bigger room, for as long as it's apart, so nothing goes through a wall.
+  const flung = useMemo(() => {
+    if (!explodePlan) return [];
+    const off = explodeOffsets(explodePlan, 1);
+    return live.filter((p) => off.has(p.id)).map((p) => shiftBox(p.nominal, off.get(p.id)!));
+  }, [explodePlan, live]);
+  const roomBoxes = useMemo(
+    () => [...live.map((p) => p.nominal), ...hardware.flatMap((h) => h.boxes), ...(ghostBoxes ?? []), ...(reach ?? []), ...(rowBoxes ?? []), ...flung],
+    [live, hardware, ghostBoxes, reach, rowBoxes, flung],
+  );
+  const roomLight = useRef<RoomLight | null>(null);
   const frameExtra = ghostBoxes || apartBoxes || openBoxes || rowBoxes ? [...(ghostBoxes ?? []), ...(apartBoxes ?? []), ...(openBoxes ?? []), ...(rowBoxes ?? [])] : undefined;
   // Out of sight or lined up with a photo, the camera stops dead.
   const inPhoto = !!photo;
@@ -1328,7 +1345,11 @@ export function Viewport({
       />
       <ToneMap look={finished ? "finished" : "plain"} />
       {finished ? (
-        <FinishedLights lighting={lighting} parts={live} {...(reach || rowBoxes ? { open: [...(reach ?? []), ...(rowBoxes ?? [])] } : {})} {...(photo ? { photo: { shadow: photo.shadow } } : {})} />
+        photo ? (
+          <PhotoLights lighting={lighting} parts={live} shadow={photo.shadow} {...(reach || rowBoxes ? { open: [...(reach ?? []), ...(rowBoxes ?? [])] } : {})} />
+        ) : (
+          <RoomLights lighting={lighting} boxes={roomBoxes} paused={paused} lightRef={roomLight} />
+        )
       ) : (
         <>
           <color attach="background" args={[scene.bg]} />
@@ -1444,7 +1465,7 @@ export function Viewport({
         spin={spin}
       />
       {photo && <PhotoCamera fov={photo.fov} memoryKey={photo.memoryKey} />}
-      <ApiBridge apiRef={apiRef} />
+      <ApiBridge apiRef={apiRef} roomLight={roomLight} />
     </Canvas>
     {mode === "box" && (
       <div
