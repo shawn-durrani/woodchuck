@@ -1596,6 +1596,16 @@ export function derive(design: Design): DeriveResult {
         }
         sh.contact = wood.loops;
       }
+      // A housing takes the guest's edge or end. Its broad face would have to grow, and a sheet is only so thick.
+      if ((family === "housing" || family === "inset") && guest.thickness_axis === touch.axis) {
+        issues.push({
+          severity: "error",
+          code: "joint_on_face",
+          message: `Joint ${dj.id}: ${dj.guest} meets ${dj.host} with its broad face, so a ${name} would need ${dj.guest} thicker than its material. Move ${dj.guest} so its edge or end meets ${dj.host}, or join them with screws, dowels or dominos`,
+          parts: [dj.host, dj.guest],
+        });
+        continue;
+      }
       dj.axis = touch.axis;
       dj.side = touch.side;
       const { tAxis, lAxis } = jointAxes(guest, touch.axis);
