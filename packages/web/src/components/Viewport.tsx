@@ -158,6 +158,7 @@ function PlaceDriver({
   return null;
 }
 const NONE_OPEN: ReadonlyMap<string, number> = new Map();
+const ignore = () => {};
 
 /** A group that rides along with one part, or with a piece of hardware, as the piece comes apart or opens. */
 function Moved({ id, hardware, spread, children }: { id?: string; hardware?: Pick<DerivedHardware, "id" | "connects">; spread: React.MutableRefObject<Spread>; children: React.ReactNode }) {
@@ -1035,12 +1036,14 @@ function RowPart({ p, wood }: { p: DerivedPart; wood: WoodLook | null }) {
   );
 }
 
-/** A piece in the Compare row beside the one you're on, together and shut. A click anywhere on it picks it. */
-const RowModel = memo(function RowModel({ piece, finished, scene, onPick }: { piece: RowPiece; finished: boolean; scene: SceneColours; onPick: (key: string, named: boolean) => void }) {
+/** A piece in the Compare row beside the one you're on, shut unless it's given drawers and doors to open. A click anywhere on it picks it. */
+const RowModel = memo(function RowModel({ piece, open, on, finished, scene, onPick }: { piece: RowPiece; open: OpenView | null; on: boolean; finished: boolean; scene: SceneColours; onPick: (key: string, named: boolean) => void }) {
   const live = useMemo(() => piece.parts.filter((p) => !p.broken), [piece]);
   const whole = useMemo(() => pieceBox(piece.parts), [piece]);
+  const spread = useRef<Spread>(together());
   return (
     <>
+      <PlaceDriver explode={null} open={open} spread={spread} onApart={ignore} />
       <group
         position={piece.at}
         onClick={(e: ThreeEvent<MouseEvent>) => {
@@ -1050,18 +1053,22 @@ const RowModel = memo(function RowModel({ piece, finished, scene, onPick }: { pi
         }}
       >
         {live.map((p) => (
-          <RowPart key={p.id} p={p} wood={finished && !p.unverified && !p.decor ? woodLookOf(piece.design, p, whole) : null} />
+          <Moved key={p.id} id={p.id} spread={spread}>
+            <RowPart p={p} wood={finished && !p.unverified && !p.decor ? woodLookOf(piece.design, p, whole) : null} />
+          </Moved>
         ))}
-        {piece.hardware.flatMap((h) =>
-          h.boxes.map((b, i) => (
-            <mesh key={`${h.id}:${i}`} position={boxCentre(b)}>
-              <boxGeometry args={boxSize(b)} />
-              <meshStandardMaterial color={scene.hardware} metalness={0.6} roughness={0.35} />
-            </mesh>
-          )),
-        )}
+        {piece.hardware.map((h) => (
+          <Moved key={h.id} hardware={h} spread={spread}>
+            {h.boxes.map((b, i) => (
+              <mesh key={i} position={boxCentre(b)}>
+                <boxGeometry args={boxSize(b)} />
+                <meshStandardMaterial color={scene.hardware} metalness={0.6} roughness={0.35} />
+              </mesh>
+            ))}
+          </Moved>
+        ))}
       </group>
-      <RowName name={piece.name} box={piece.box} on={false} onPick={() => onPick(piece.key, true)} />
+      <RowName name={piece.name} box={piece.box} on={on} onPick={() => onPick(piece.key, true)} />
     </>
   );
 });
@@ -1103,6 +1110,7 @@ export function Viewport({
   open = null,
   onApart,
   row = null,
+  rowPick = null,
   onPickRow,
 }: {
   parts: DerivedPart[];
@@ -1166,6 +1174,8 @@ export function Viewport({
   onApart?: (apart: boolean) => void;
   /** The Compare row: others stood beside the piece, to look at together. */
   row?: Row | null;
+  /** One of the others picked to look at, and how its drawers and doors stand open. */
+  rowPick?: { key: string; open: OpenView } | null;
   /** One of the others was clicked, by key. */
   onPickRow?: (key: string) => void;
 }) {
@@ -1398,8 +1408,8 @@ export function Viewport({
           <div className="joint-tag">{jointHover}</div>
         </Html>
       )}
-      {row?.others.map((o) => <RowModel key={o.key} piece={o} finished={finished} scene={scene} onPick={onRow} />)}
-      {row && piece && <RowName name={row.name} box={piece} on />}
+      {row?.others.map((o) => <RowModel key={o.key} piece={o} on={rowPick?.key === o.key} open={rowPick?.key === o.key ? rowPick.open : null} finished={finished} scene={scene} onPick={onRow} />)}
+      {row && piece && <RowName name={row.name} box={piece} on={!rowPick} onPick={rowPick ? () => onPickRow?.("") : undefined} />}
       {ghost && <GhostLayer ghost={ghost} scene={scene} />}
       <FaceMarks parts={live} faces={marks.length ? [...faces, ...marks] : faces} scene={scene} spread={spread} />
       {pins.map((p) => (

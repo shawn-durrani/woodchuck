@@ -27,12 +27,15 @@ export function needsWords(items: readonly Pick<OpenBarItem, "label" | "needs">[
 }
 
 export function OpenBar({
+  of = null,
   items,
   amount,
   onToggle,
   onAmount,
   onClose,
 }: {
+  /** Which piece they belong to, when several stand side by side. */
+  of?: string | null;
   items: OpenBarItem[];
   amount: number;
   onToggle: (id: string) => void;
@@ -51,7 +54,7 @@ export function OpenBar({
     <div className="explode-bar open-bar" role="group" aria-label="Drawers and doors">
       <div className="explode-head">
         <span className="small open-title">
-          <strong>Open</strong> <span className="muted">{items.length > 1 ? "Click one to open or close it." : ""}</span>
+          <strong>Open{of ? `: ${of}` : ""}</strong> <span className="muted">{items.length > 1 ? "Click one to open or close it." : ""}</span>
         </span>
         <button className="link explode-close" title="Close everything (O)" aria-label="Close everything" onClick={onClose}>
           ×

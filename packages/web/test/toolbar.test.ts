@@ -243,7 +243,8 @@ describe("view commands reach the toolbar", () => {
     const tab = readViewCommand({ tab: "make" });
     // Neither can the variations side by side.
     const row = readViewCommand({ compare: true });
-    const versions = readViewCommand({ compareVersions: true });
+    const versions = readViewCommand({ version: "Long top" });
+    expect(versions).toEqual({ compareVersions: true, version: "Long top" });
     // Pulling the piece apart can't go with the photo either.
     const apart = readViewCommand({ explode: 0.5, focusJoint: "rail_in_leg" });
     // Opening it can't go with pulling it apart.
@@ -312,14 +313,18 @@ describe("view commands reach the toolbar", () => {
     expect(after({ seeThrough: true }, all.state).state.open).toEqual(all.state.open);
   });
 
-  it("stands the variations side by side, together and shut, until something else needs the piece alone (#162)", () => {
+  it("stands the variations side by side, together, until something else needs the piece alone (#162)", () => {
     const row = after({ compare: true }, { ...view, explode: 1, xray: true, photo: true });
     expect(row.state).toMatchObject({ compare: "colours", explode: 0, open: null, xray: false, photo: false, look: "finished", mode: "3d" });
     expect(row.controls.get("compare.colours")!.on).toBe(true);
     expect(after({ compare: true }, row.state).state).toEqual(row.state);
-    for (const v of [{ explode: 1 }, { open: 1 }, { seeThrough: true }, { compare: false }]) expect(after(v, row.state).state.compare, JSON.stringify(v)).toBeNull();
+    for (const v of [{ explode: 1 }, { seeThrough: true }, { compare: false }]) expect(after(v, row.state).state.compare, JSON.stringify(v)).toBeNull();
     expect(after({ view: "front" }, row.state).state.compare).toBe("colours");
-    expect(() => readViewCommand({ compare: true, open: 1 })).toThrow(/can't go with/);
+    expect(() => readViewCommand({ compare: true, explode: 1 })).toThrow(/can't go with/);
+    // Opening one leaves the rest beside it, and standing them side by side leaves it open (#168).
+    const opened = { amount: 1, ids: ["door"] };
+    expect(after({ compare: true }, { ...view, open: opened }).state.open).toEqual(opened);
+    expect(after({ open: 0 }, { ...row.state, open: opened }).state).toMatchObject({ compare: "colours", open: null });
     // The named versions stand in the same row, so one takes the other's place (#163).
     const versions = after({ compareVersions: true }, row.state);
     expect(versions.state.compare).toBe("versions");

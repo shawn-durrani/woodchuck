@@ -469,6 +469,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
           .describe('Pull one of the design\'s joints apart on its own, by its id from woodchuck_status, with the rest faded and its section and sizes beside it, for "how does this joint go together" or "what size is that tenon". "" goes back to the whole piece'),
         compare: z.boolean().optional().describe("Stand the design's colour variations side by side, or false for just the one it's on"),
         compare_versions: z.boolean().optional().describe("Stand the design's named versions beside the piece as it is, or false for just the piece"),
+        version: z.string().optional().describe('Pick one of the named versions side by side, by name, or "now" for the piece as it is. open in the same call then works on that one, and the rest stay shut. open without it is for the piece as it is'),
         open: z
           .number()
           .min(0)
@@ -512,6 +513,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         if (a.open !== undefined) view.open = a.open;
         if (a.compare !== undefined) view.compare = a.compare;
         if (a.compare_versions !== undefined) view.compareVersions = a.compare_versions;
+        if (a.version !== undefined) view.version = a.version;
         if (a.open_parts !== undefined) view.openParts = a.open_parts;
         if (a.photo !== undefined) view.photo = a.photo;
         if (a.render) view.render = true;

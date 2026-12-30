@@ -102,7 +102,7 @@ import {
 } from "./fence.js";
 import { OwnerLock, sessionFrom, sidHash } from "./lock.js";
 import { LOGIN_SURFACE, lockRoutes } from "./lockRoutes.js";
-import { changeMilestones, MilestoneError, type MilestoneChange } from "./milestones.js";
+import { changeMilestones, MilestoneError, milestoneNamed, type MilestoneChange } from "./milestones.js";
 import { isToolRequestStatus, NEW_DESIGN, Store, TOOL_REQUEST_STATUSES, type ChatItem, type Pin } from "./store.js";
 import { countryOverride, DEFAULT_WORKSHOP, WorkshopError } from "./workshop.js";
 import type { Design } from "@woodchuck/core";
@@ -463,9 +463,20 @@ export function createApp(opts: {
           }
           if (view.compare && variationsOf(store.project.design).length < 2) return fail(400, "This design has no colour variations to compare yet. Add one with woodchuck_variation");
           if (view.compareVersions && !project.milestones.length) return fail(400, "This design has no named versions to compare yet. Name one with woodchuck_history");
-          const items = view.open === undefined ? [] : whatOpens(d);
+          // With a named version picked, what opens is that one's.
+          let picked: Pick<typeof d, "parts" | "joints" | "hardware"> = d;
+          if (view.version && view.version.toLowerCase() === "now") view.version = "now";
+          else if (view.version) {
+            const m = milestoneNamed(project.milestones, view.version);
+            if (!m) return fail(400, `No version is named "${view.version}". The named versions: ${project.milestones.map((x) => x.name).join(", ")}, or "now" for the piece as it is`);
+            const kept = store.versions.show(project.slug, m.sha);
+            if (!kept) return fail(400, `The version "${m.name}" couldn't be read`);
+            view.version = m.name;
+            picked = derive(kept);
+          }
+          const items = view.open === undefined ? [] : whatOpens(picked);
           if (view.open !== undefined) {
-            if (!items.length && (view.open > 0 || view.openParts)) return fail(400, whyNothingOpens(d));
+            if (!items.length && (view.open > 0 || view.openParts)) return fail(400, whyNothingOpens(picked));
             const missing = (view.openParts ?? []).filter((ref) => !openableNamed(items, ref));
             if (missing.length) return fail(400, `Nothing that opens is called ${missing.join(" or ")}. What opens: ${items.map((i) => `${i.label} (${i.id})`).join(", ")}`);
             if (view.openParts) view.openParts = [...new Set(view.openParts.map((ref) => openableNamed(items, ref)!.id))];
