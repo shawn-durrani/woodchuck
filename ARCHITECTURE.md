@@ -120,6 +120,9 @@ along grooves that run out of the sides' back ends.
 A housing takes the guest's edge or end. A joint that would sink its broad
 face into the host is an error, since a sheet can't get thicker.
 
+An end that meets two hosts goes in as far as its deepest joint, once. Two
+joints that cut the same housing for the same part are an error.
+
 A groove is as wide as its panel plus any fit, or as wide as the cutter
 you name. A panel thicker than the cutter's groove is an error, since it
 won't go in, and one more than 1 mm thinner is a warning, since it

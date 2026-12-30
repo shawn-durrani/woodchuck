@@ -44,8 +44,11 @@ export function explainPart(d: DeriveResult, id: string): string[] {
     const ext = p.extensions.filter((e) => e.axis === a);
     if (!ext.length) continue;
     const nominal = p.axes[a].size.value;
-    const extra = ext.map((e) => `${fmt(e.depth_mm)} into ${e.host} (${e.joint})`).join(" + ");
-    const total = nominal + ext.reduce((s, e) => s + e.depth_mm, 0);
+    // Each end grows by its deepest joint only.
+    const ends = [...new Set(ext.map((e) => e.side))].map((side) => ext.filter((e) => e.side === side));
+    const deepest = ends.map((es) => Math.max(...es.map((e) => e.depth_mm)));
+    const extra = ends.map((es, n) => `${fmt(deepest[n]!)} into ${es.map((e) => `${e.host} (${e.joint}${e.depth_mm < deepest[n]! ? `, ${fmt(e.depth_mm)} deep` : ""})`).join(" and ")}`).join(" + ");
+    const total = nominal + deepest.reduce((s, n) => s + n, 0);
     lines.push(`Cut ${axisName(p, a)} ${fmt(total)} = visible ${fmt(nominal)} + ${extra}`);
   }
   for (const m of p.machining) lines.push(machiningText(m, p, { at: false }));

@@ -607,9 +607,15 @@ export function profileFor(face: SolvedFace, extensions: Extension[]): PartProfi
   };
 }
 
+/** A part's extensions without any that a deeper one on the same end already covers. */
+function outermost(all: ProfileExtension[]): ProfileExtension[] {
+  const covers = (a: ProfileExtension, b: ProfileExtension) => b.along_mm.every(([s0, s1]) => a.along_mm.some(([t0, t1]) => t0 <= s0 + EPS && t1 >= s1 - EPS));
+  return all.filter((e, n) => !all.some((o, m) => m !== n && o.face === e.face && covers(o, e) && (o.depth_mm > e.depth_mm + EPS || (o.depth_mm >= e.depth_mm - EPS && (m < n || !covers(e, o))))));
+}
+
 /** The tongues a profile's extensions add, as rectangles from nominal.min. */
 function extensionRects(p: PartProfile, size: Pt): Loop[] {
-  return p.extensions.flatMap((e) => {
+  return outermost(p.extensions).flatMap((e) => {
     const i: 0 | 1 = FACE_AXIS[e.face] === p.u ? 0 : 1;
     const [a, b] = FACE_IS_MAX[e.face] ? [size[i], size[i] + e.depth_mm] : [-e.depth_mm, 0];
     return e.along_mm.map(([s0, s1]) => (i === 0 ? rectLoop([a, s0], [b, s1]) : rectLoop([s0, a], [s1, b])));
@@ -632,8 +638,9 @@ export function cutOutline(p: Profiled): { outline: Loop; holes: Loop[] } | null
   const tabs = extensionRects(pr, size);
   if (!tabs.length) return { outline: pr.outline_mm, holes: pr.holes.map((h) => h.points_mm) };
   // A corner square where tongues on two adjacent ends both reach it.
-  for (const a of pr.extensions) {
-    for (const b of pr.extensions) {
+  const ends = outermost(pr.extensions);
+  for (const a of ends) {
+    for (const b of ends) {
       if (FACE_AXIS[a.face] !== pr.u || FACE_AXIS[b.face] !== pr.v) continue;
       const cu = FACE_IS_MAX[a.face] ? size[0] : 0;
       const cv = FACE_IS_MAX[b.face] ? size[1] : 0;

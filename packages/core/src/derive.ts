@@ -624,6 +624,25 @@ function resolveStops(j: Joint, dj: DerivedJoint, lAxis: Axis, r: Resolver, issu
   if (Object.keys(out).length) dj.stop_mm = out;
 }
 
+/**
+ * Two joints that cut the same housing for the same part. A tenon inside a
+ * shallower housing is a real joint, so that pair is left alone, and so are
+ * two stopped housings that don't meet.
+ */
+function doubledHousings(joints: DerivedJoint[], issues: DeriveIssue[]) {
+  const cuts = joints.flatMap((j) => (j.family === "housing" || j.family === "inset" ? j.features.flatMap((f) => (f.kind === "removed" && f.box ? [{ j, box: f.box }] : [])) : []));
+  cuts.forEach(({ j, box }, n) => {
+    const first = cuts.slice(0, n).find((o) => o.j.host === j.host && o.j.guest === j.guest && (o.j.type === "mortise_tenon") === (j.type === "mortise_tenon") && boxesOverlap(o.box, box));
+    if (!first) return;
+    issues.push({
+      severity: "error",
+      code: "joint_doubled",
+      message: `Joint ${j.id} cuts the same place in ${j.host} for ${j.guest} as joint ${first.j.id}. Delete one of them`,
+      parts: [j.host, j.guest],
+    });
+  });
+}
+
 /** The least wood worth leaving between a stopped housing's end and the edge, the same 6 mm a cut leaves at least. */
 const MIN_STOP_MM = 6;
 
@@ -946,7 +965,10 @@ function jointDetail(dj: DerivedJoint, host: DerivedPart, guest: DerivedPart, sh
   const guestFace = faceOf(axis, dj.side === "end");
 
   if (dj.family === "housing" || dj.family === "inset") {
-    const prism = intersect(guest.box, host.box);
+    let prism = intersect(guest.box, host.box);
+    // Another joint on this end can go deeper, so this one keeps to its own depth.
+    const own = dj.depth_mm ?? 0;
+    prism = dj.side === "end" ? setRange(prism, axis, prism.min[i]!, Math.min(prism.max[i]!, contact + own)) : setRange(prism, axis, Math.max(prism.min[i]!, contact - own), prism.max[i]!);
     dj.allowed = prism;
     let tongue = prism;
     const ti = AXIS_INDEX[tAxis];
@@ -1629,8 +1651,9 @@ export function derive(design: Design): DeriveResult {
         const depth = dj.params.depth ?? 0;
         dj.depth_mm = depth;
         const i = AXIS_INDEX[touch.axis];
-        if (touch.side === "end") guest.box.max[i] = guest.box.max[i]! + depth;
-        else guest.box.min[i] = guest.box.min[i]! - depth;
+        // One end goes in as far as its deepest joint, however many joints it has.
+        if (touch.side === "end") guest.box.max[i] = Math.max(guest.box.max[i]!, guest.nominal.max[i]! + depth);
+        else guest.box.min[i] = Math.min(guest.box.min[i]!, guest.nominal.min[i]! - depth);
         guest.extensions.push({ joint: dj.id, host: dj.host, axis: touch.axis, side: touch.side, depth_mm: depth });
       }
       placed.push({ dj, host, guest, sh, ctx });
@@ -1654,6 +1677,7 @@ export function derive(design: Design): DeriveResult {
       for (const m of part.machining) if (m.joint === dj.id) Object.assign(m, { with: named(other), on_copy: true });
     }
   }
+  doubledHousings(joints, issues);
   dominoCollisions(parts, issues);
   // Screws and dowels go in last, clear of every joint's machining.
   placeFasteners(fasteners, parts, joints, issues);
