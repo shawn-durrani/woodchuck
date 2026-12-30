@@ -569,6 +569,9 @@ changes. A design is ready to cut only when nothing is in error and no
 stand-in part is left. Claude runs the same checks before it says it's
 done.
 
+The same problem found twice shows once. Two different problems with the
+same parts both show, so a warning never hides an error.
+
 ## A plan's sizes come from the model
 
 For a new piece, Claude builds a draft first and then pins a plan beside
