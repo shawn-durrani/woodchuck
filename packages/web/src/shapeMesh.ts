@@ -8,7 +8,8 @@
 // broad faces for the two caps, and the face each edge counts as for the
 // walls, so a sloped top still takes the top's finish. A hole's walls count
 // as the faces they look towards. A bevel's slope counts as its edge's face,
-// and lights as the slope it is. Kept free of React so the tests can hold
+// and lights as the slope it is. A recess's floor counts as the face it's
+// cut from, and its walls as a hole's do. Kept free of React so the tests can hold
 // its winding, its volume and its faces.
 
 import * as THREE from "three";
@@ -40,12 +41,12 @@ function solidArrays(p: Shaped): Arrays | null {
     out.face.push(FACES.indexOf(f));
   };
 
-  // The flat pieces of the broad faces and the bevels' slopes, cut into
+  // The flat pieces of the broad faces, the bevels' slopes and the recesses' floors, cut into
   // triangles as they lie on u and v. u × v points along the thickness, so a
   // triangle that runs counter-clockwise there faces out of the upper side,
   // and a piece on the lower side takes it the other way round.
   const [iu, iv, it] = [AXIS_INDEX[solid.u], AXIS_INDEX[solid.v], AXIS_INDEX[solid.t]];
-  for (const piece of [...solid.caps, ...solid.facets]) {
+  for (const piece of [...solid.caps, ...solid.facets, ...solid.recesses.map((r) => r.floor)]) {
     const pts = piece.loops.flat();
     const [outline, ...holes] = piece.loops.map((l) => l.map((q) => new THREE.Vector2(q[iu], q[iv])));
     for (const tri of THREE.ShapeUtils.triangulateShape(outline!, holes)) {
@@ -57,7 +58,7 @@ function solidArrays(p: Shaped): Arrays | null {
   }
 
   // The walls, each a convex shape whose corners run counter-clockwise seen from outside. A square edge is a quad.
-  for (const w of solid.walls) {
+  for (const w of [...solid.walls, ...solid.recesses.flatMap((r) => r.walls)]) {
     const [first, ...rest] = w.corners;
     for (let i = 0; i + 1 < rest.length; i++) for (const q of [first!, rest[i]!, rest[i + 1]!]) push(q, w.normal, w.face);
   }

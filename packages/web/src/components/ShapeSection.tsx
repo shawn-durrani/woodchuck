@@ -12,6 +12,7 @@ import { applyOps, type ServerState } from "../api";
 import { previewChange, type PreviewResult } from "../ghost";
 import { PHONE_QUERY } from "../phone";
 import {
+  broadFaces,
   cutTitle,
   draftNote,
   edgeChoices,
@@ -38,7 +39,7 @@ import { Field } from "./Field";
 export type Now = Pick<ServerState, "design" | "derived" | "report">;
 
 /** The line every new surface carries: what this is and why it matters. */
-export const SHAPE_WHY = "Cuts shape the blank: slope an edge, cut a hole or a notch. The sizes above still mean the blank you cut from.";
+export const SHAPE_WHY = "Cuts shape the blank: slope an edge, cut a hole or a notch, or give a hole a depth to stop part way in. The sizes above still mean the blank you cut from.";
 
 const onPhone = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(PHONE_QUERY).matches;
 
@@ -221,6 +222,12 @@ export function CutEditor({
     onResult(await applyOps([opOf(panel.id, cut.id, next)], `Move cut ${cut.id} on ${panel.id} to the ${edge} edge`));
   };
 
+  const recess = (fields.kind === "circle" || fields.kind === "rect") && fields.side ? { ...fields, side: fields.side } : null;
+  const setSide = async (side: Face) => {
+    if (!recess || side === recess.side) return;
+    onResult(await applyOps([opOf(panel.id, cut.id, { ...recess, side })], `Cut ${cut.id} on ${panel.id} from the ${side} face`));
+  };
+
   const groups = fieldGroups(panel, fields);
   const more = groups.filter((g) => g.more);
   const shownPart = fits?.after.parts.find((p) => p.id === part.id) ?? part;
@@ -270,6 +277,18 @@ export function CutEditor({
             <div className="seg" role="radiogroup" aria-label="The edge it takes wood from">
               {edgeChoices(panel).map((f) => (
                 <button key={f} role="radio" aria-checked={f === fields.edge} className={f === fields.edge ? "on" : ""} onClick={() => void setEdge(f)}>
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {recess && (
+          <div className="edge-pick">
+            <div className="axis-head">The face it's cut from</div>
+            <div className="seg" role="radiogroup" aria-label="The face it's cut from">
+              {broadFaces(recess).map((f) => (
+                <button key={f} role="radio" aria-checked={f === recess.side} className={f === recess.side ? "on" : ""} onClick={() => void setSide(f)}>
                   {f}
                 </button>
               ))}

@@ -111,7 +111,7 @@ describe("the cut tools", () => {
     expect(tool("set_edge_cut").description).toMatch(/^Slope, taper or chamfer an edge of a panel/);
     expect(Object.keys(tool("set_edge_cut").input_schema.properties!)).toEqual(["id", "cut", "edge", "start", "end", "start_along", "end_along", "note"]);
     expect(tool("set_edge_cut").input_schema.required).toEqual(["id", "cut", "edge", "start", "end"]);
-    expect(Object.keys(tool("set_cutout").input_schema.properties!)).toEqual(["id", "cut", "shape", "x", "y", "z", "radius", "centre", "diameter", "note"]);
+    expect(Object.keys(tool("set_cutout").input_schema.properties!)).toEqual(["id", "cut", "shape", "x", "y", "z", "radius", "centre", "diameter", "depth", "side", "note"]);
     expect(tool("set_cutout").input_schema.required).toEqual(["id", "cut", "shape"]);
     expect(tool("set_edge_bevel").description).toMatch(/^Bevel an edge of a panel/);
     expect(Object.keys(tool("set_edge_bevel").input_schema.properties!)).toEqual(["id", "cut", "edge", "side", "across", "down", "note"]);
@@ -159,6 +159,29 @@ describe("the cut tools", () => {
     expect(String(resultOf(client, 2, "k1").content)).toContain("the bevel takes wood from joint front_l");
     store.project.undo();
     expect(store.project.design.parts.find((p) => p.id === "front")!.cuts).toBeUndefined();
+  });
+
+  it("cut a recess, refuse one with no side, and undo with the turn", async () => {
+    store.project.change("you", "Drawer box", asOps(box));
+    const cup = { id: "back", cut: "latch", shape: "circle", centre: { x: { at: "170" }, y: { at: "75" } }, diameter: "35", depth: "8", side: "back" };
+    const { side: _side, ...sideless } = cup;
+    const client = scriptedClient([
+      [call("r1", "set_cutout", cup), call("r2", "set_cutout", { ...sideless, cut: "wrong" }), call("r3", "set_cutout", cup)],
+      [call("k1", "check_design", {}), call("g1", "get_part", { id: "back" }), call("l1", "get_cut_list", {})],
+      [{ type: "text", text: "There's a pocket for the latch in the back." }],
+    ]);
+    await turn(client).run({ text: "Let a round latch into the drawer back", selection: [] });
+    const text = "35 mm round recess 8 mm deep in the back face, centre 158 from the left and 75 from the bottom";
+    expect(resultOf(client, 1, "r1").is_error).toBeUndefined();
+    expect(String(resultOf(client, 1, "r1").content)).toContain(text);
+    expect(resultOf(client, 1, "r2").is_error).toBe(true);
+    expect(String(resultOf(client, 1, "r2").content)).toContain("back cut wrong has a depth, so it needs a side: the broad face it's cut from, back or front");
+    const back = () => store.project.design.parts.find((p) => p.id === "back")!;
+    expect(back().cuts).toEqual([expect.objectContaining({ id: "latch", depth: "8", side: "back" })]);
+    for (const id of ["g1", "l1"]) expect(String(resultOf(client, 2, id).content)).toContain(text);
+    expect(String(resultOf(client, 2, "k1").content)).not.toContain("latch");
+    store.project.undo();
+    expect(back().cuts).toBeUndefined();
   });
 
   it("each make a cut, are refused with the reason, and undo with the turn", async () => {
@@ -366,6 +389,16 @@ describe("a pin on a cut", () => {
     expect(pinnedCut(bevelled, b, pin("front", "top", [170, 80, 378]))).toBe("");
   });
 
+  it("names the recess whose floor or wall it sits on, and not the face behind it", () => {
+    // The back runs from z 0 to 12, and the recess goes 8 in from z 0.
+    const latched = drawer([{ op: "set_cutout", id: "back", cut: "latch", shape: "circle", centre: { x: { at: "170" }, y: { at: "75" } }, diameter: "35", depth: "8", side: "back" }]);
+    const l = derive(latched);
+    expect(pinnedCut(latched, l, pin("back", "back", [172, 77, 8]))).toBe("on the floor of the recess from cut latch");
+    expect(pinnedCut(latched, l, pin("back", "left", [187.5, 75, 4]))).toBe("on the wall of the recess from cut latch");
+    expect(pinnedCut(latched, l, pin("back", "back", [60, 75, 0]))).toBe("");
+    expect(pinnedCut(latched, l, pin("back", "front", [172, 77, 12]))).toBe("");
+  });
+
   it("names nothing on wood no cut touched, on a broad face, or on a part with no cuts", () => {
     expect(pinnedCut(design, d, pin("side_l", "bottom", [6, 0, 190]))).toBe("");
     expect(pinnedCut(design, d, pin("side_l", "back", [6, 100, 0]))).toBe("");
@@ -397,6 +430,9 @@ describe("another chat reads the shape", () => {
     expect(lines).toContain("- front (Drawer front): 316 × 80 × 12, ply12");
     const bevelled = drawer([{ op: "set_edge_bevel", id: "front", cut: "pull", edge: "top", side: "back", across: "8", down: "8" }]);
     expect(designText({ ...s, design: bevelled }).split("\n")).toContain("- front (Drawer front): 316 × 80 × 12, ply12, 1 bevel");
+    const cup = { op: "set_cutout", id: "front", shape: "circle", diameter: "20", depth: "6", side: "back" };
+    const latched = drawer([100, 200].map((x) => ({ ...cup, cut: `cup_${x}`, centre: { x: { at: String(x) }, y: { at: "40" } } })));
+    expect(designText({ ...s, design: latched }).split("\n")).toContain("- front (Drawer front): 316 × 80 × 12, ply12, 2 recesses");
   });
 });
 

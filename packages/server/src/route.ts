@@ -138,6 +138,7 @@ const JUDGEMENT = new RegExp(
       "taper\\w*",
       "chamfer\\w*",
       "bevel\\w*",
+      "recess\\w*",
       "angled?",
       "diagonal\\w*",
       "holes?",

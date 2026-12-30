@@ -433,6 +433,7 @@ describe("the editor's boxes", () => {
       ["x.start", "x.end", "x.size"],
       ["y.start", "y.end", "y.size"],
       ["radius"],
+      ["depth"],
       ["note"],
     ]);
     expect(fieldGroups(back, newCutFields("round", back, partOf(d, "back")))[0]!.fields.map((f) => f.key)).toEqual(["centre.x", "centre.y"]);
@@ -525,6 +526,46 @@ describe("a cut's editor", () => {
     expect(out).toContain('value="35"');
     expect(out).toContain('<path class="fd-hole"');
     expect(out).toMatch(/<details class="cut-more"><summary class="small">More<\/summary>/);
+  });
+});
+
+describe("a hole with a depth", () => {
+  const d = applyOps(cabinet(), [{ op: "set_cutout", id: "back", cut: "cup", shape: "circle", centre: { x: { at: "80" }, y: { at: "100" } }, diameter: "35", depth: "8", side: "front" }]);
+  const panel = panelOf(d, "back");
+  const cut = panel.cuts![0]!;
+  const fields = fieldsOf(cut, panel);
+
+  it("comes back as the same operation, and has its own name", () => {
+    expect(opOf("back", "cup", fields)).toMatchObject({ depth: "8", side: "front", diameter: "35" });
+    expect(applyOps(d, [opOf("back", "cup", fields)])).toEqual(d);
+    expect(cutTitle(cut)).toBe("Round recess");
+    expect(fieldValue(fields, "depth")).toBe("8");
+  });
+
+  it("starts from the back when a hole gets its first depth, keeps a side already chosen, and goes right through when it's cleared", () => {
+    const hole = newCutFields("round", panel, partOf(d, "back"));
+    expect(fieldValue(hole, "depth")).toBe("");
+    expect(opOf("back", "h", hole)).not.toHaveProperty("side");
+    expect(opOf("back", "h", withField(hole, "depth", "6"))).toMatchObject({ depth: "6", side: "back" });
+    expect(opOf("back", "cup", withField(fields, "depth", "9"))).toMatchObject({ depth: "9", side: "front" });
+    const cleared = opOf("back", "cup", withField(fields, "depth", " "));
+    expect(cleared).not.toHaveProperty("depth");
+    expect(cleared).not.toHaveProperty("side");
+    const rect = newCutFields("rect", panel, partOf(d, "back"));
+    expect(opOf("back", "r", withField(rect, "depth", "6"))).toMatchObject({ depth: "6", side: "back" });
+  });
+
+  it("shows its depth, a choice of the two broad faces, and its outline on the drawing", () => {
+    const state = stateOf(d);
+    const part = state.derived.parts.find((p) => p.id === "back")!;
+    const out = renderToStaticMarkup(createElement(CutEditor, { now: state, part, panel, cut, onResult: () => true }));
+    expect(out.match(/role="radio"/g)).toHaveLength(2);
+    expect(out).toContain('aria-checked="true" class="on">front</button>');
+    expect(out).toContain('value="8"');
+    expect(out).toContain('<path class="fd-hole"');
+    const row = renderToStaticMarkup(createElement(ShapeSection, { now: state, part, panel, canEdit: true }));
+    expect(row).toContain("<strong>Round recess</strong>");
+    expect(row).toContain("35 mm round recess 8 mm deep in the front face");
   });
 });
 

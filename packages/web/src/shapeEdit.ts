@@ -15,6 +15,7 @@ import {
   FACE_IS_MAX,
   faceAxes,
   fmt,
+  isRecess,
   partRefParts,
   type Axis,
   type Bound,
@@ -54,7 +55,12 @@ export interface EdgeFields {
   end_along: string;
   note: string;
 }
-export interface CircleFields {
+/** How deep a recess goes, and the broad face it's cut from. A cutout that goes right through has neither. */
+export interface RecessFields {
+  depth?: string;
+  side?: Face;
+}
+export interface CircleFields extends RecessFields {
   kind: "circle";
   centre: Partial<Record<Axis, string>>;
   diameter: string;
@@ -65,7 +71,7 @@ export interface SpanFields {
   end: string;
   size: string;
 }
-export interface RectFields {
+export interface RectFields extends RecessFields {
   kind: "rect";
   spans: Partial<Record<Axis, SpanFields>>;
   radius: string;
@@ -211,6 +217,12 @@ export function newCut(kind: NewCut, panel: Panel, part: Pick<DerivedPart, "nomi
   return { cut, op: opOf(panel.id, cut, newCutFields(kind, panel, part)) };
 }
 
+/** The two broad faces a cutout can be cut from, from the axes its own boxes are on. */
+export function broadFaces(f: CircleFields | RectFields): [Face, Face] {
+  const on = Object.keys(f.kind === "circle" ? f.centre : f.spans);
+  return AXIS_FACES[AXES.find((a) => !on.includes(a))!];
+}
+
 /** A cut's fields as their boxes show them, with an empty box for anything it leaves out. */
 export function fieldsOf(cut: PanelCut, panel: Pick<Panel, "thickness_axis">): CutFields {
   const note = cut.note ?? "";
@@ -219,15 +231,16 @@ export function fieldsOf(cut: PanelCut, panel: Pick<Panel, "thickness_axis">): C
   }
   if (cut.kind === "bevel") return { kind: "bevel", edge: cut.edge, side: cut.side, across: cut.across, down: cut.down, note };
   const axes = faceAxesOf(panel);
+  const recess: RecessFields = isRecess(cut) ? { depth: cut.depth, side: cut.side } : {};
   if (cut.shape === "circle") {
-    return { kind: "circle", centre: Object.fromEntries(axes.map((a) => [a, boundText(cut.centre?.[a])])), diameter: cut.diameter ?? "", note };
+    return { kind: "circle", centre: Object.fromEntries(axes.map((a) => [a, boundText(cut.centre?.[a])])), diameter: cut.diameter ?? "", note, ...recess };
   }
   const spans: Partial<Record<Axis, SpanFields>> = {};
   for (const a of axes) {
     const s = cut[a];
     spans[a] = s ? { start: boundText(s.start), end: boundText(s.end), size: s.size ?? "" } : { ...blank };
   }
-  return { kind: "rect", spans, radius: cut.radius ?? "", note };
+  return { kind: "rect", spans, radius: cut.radius ?? "", note, ...recess };
 }
 
 /** The text in one box, by its key: "start", "centre.x", "y.size", "radius", "note" and so on. */
@@ -236,17 +249,22 @@ export function fieldValue(f: CutFields, key: string): string {
   if (key === "note") return f.note;
   if (f.kind === "edge") return key in f ? String(f[key as keyof EdgeFields]) : "";
   if (f.kind === "bevel") return key === "across" || key === "down" ? f[key] : "";
+  if (key === "depth") return f.depth ?? "";
   if (f.kind === "circle") return head === "centre" && tail ? (f.centre[tail as Axis] ?? "") : key === "diameter" ? f.diameter : "";
   if (key === "radius") return f.radius;
   return tail ? (f.spans[head as Axis]?.[tail as keyof SpanFields] ?? "") : "";
 }
 
-/** The fields with one box's text changed. */
+/** The fields with one box's text changed. A first depth starts from the back, the bottom or the left face, and clearing it cuts right through again. */
 export function withField(f: CutFields, key: string, text: string): CutFields {
   const [head, tail] = key.split(".") as [string, string | undefined];
   if (key === "note") return { ...f, note: text };
   if (f.kind === "edge") return key === "edge" ? f : { ...f, [key]: text };
   if (f.kind === "bevel") return key === "across" || key === "down" ? { ...f, [key]: text } : f;
+  if (key === "depth") {
+    const { depth: _depth, side, ...rest } = f;
+    return text.trim() ? { ...rest, depth: text, side: side ?? broadFaces(f)[0] } : rest;
+  }
   if (f.kind === "circle") {
     if (head === "centre" && tail) return { ...f, centre: { ...f.centre, [tail]: text } };
     return key === "diameter" ? { ...f, diameter: text } : f;
@@ -309,6 +327,10 @@ export function opOf(panelId: string, cutId: string, f: CutFields): Op {
     }
     if (f.radius.trim()) op.radius = f.radius.trim();
   }
+  if ("depth" in f && f.depth?.trim()) {
+    op.depth = f.depth.trim();
+    op.side = f.side;
+  }
   if (f.note.trim()) op.note = f.note.trim();
   return op as Op;
 }
@@ -369,10 +391,12 @@ export function fieldGroups(panel: Pick<Panel, "id" | "thickness_axis">, f: CutF
     ];
   }
   const axes = faceAxesOf(panel);
+  const depth: FieldGroup = { title: "Depth", fields: [{ key: "depth", label: "how far in", placeholder: "right through" }] };
   if (f.kind === "circle") {
     return [
       { title: "Centre", fields: axes.map((a) => ({ key: `centre.${a}`, label: AXIS_WORDS[a], placeholder: `@${panel.id}.${AXIS_FACES[a][0]} + 100` })) },
       { title: "Size", fields: [{ key: "diameter", label: "diameter", placeholder: "35" }] },
+      depth,
       note,
     ];
   }
@@ -382,6 +406,7 @@ export function fieldGroups(panel: Pick<Panel, "id" | "thickness_axis">, f: CutF
       fields: (["start", "end", "size"] as const).map((k) => ({ key: `${a}.${k}`, label: k })),
     })),
     { title: "Corners", fields: [{ key: "radius", label: "corner radius", placeholder: "square" }] },
+    depth,
     note,
   ];
 }
@@ -403,6 +428,7 @@ export function cutTitle(cut: PanelCut, part: Pick<DerivedPart, "profile"> | und
   const solved = solvedCut(part, cut.id);
   if (cut.kind === "edge") return solved?.kind === "chamfer" ? "Corner cut" : solved ? "Sloped edge" : "Edge cut";
   if (cut.kind === "bevel") return "Bevelled edge";
+  if (isRecess(cut)) return cut.shape === "circle" ? "Round recess" : "Recess";
   const notch = solved?.kind === "notch";
   if (cut.shape === "circle") return notch ? "Round notch" : "Round hole";
   if (notch) return "Notch";
@@ -414,7 +440,7 @@ export function cutTitle(cut: PanelCut, part: Pick<DerivedPart, "profile"> | und
 }
 
 /** The problem codes that are about a part's shape. */
-const SHAPE_CODES = new Set(["cut_error", "cut_removes_nothing", "cut_severs", "cut_thin", "cut_web", "cut_joint", "joint_on_cut", "rule_reads_cut_face", "bevel_joint", "bevel_meets_cut"]);
+const SHAPE_CODES = new Set(["cut_error", "cut_removes_nothing", "cut_severs", "cut_thin", "cut_web", "cut_joint", "joint_on_cut", "rule_reads_cut_face", "bevel_joint", "bevel_meets_cut", "recess_joint"]);
 
 /** The cuts a problem names, as "cut slope" or "cuts slot and kick". */
 export function cutsNamed(message: string): string[] {
@@ -478,7 +504,7 @@ export interface FaceDrawing {
   /** The wood the cuts leave: the outline, then each hole, for an even-odd fill. */
   wood: string;
   edges: DrawnEdge[];
-  /** The hole being edited, as a path. */
+  /** The hole or recess being edited, as a path. */
   hole: string | null;
   /** A slope's two ends, each with the wood it leaves there. */
   ends: { x: number; y: number; text: string; anchor: "start" | "end" }[];
@@ -521,7 +547,7 @@ export function faceDrawing(part: Pick<DerivedPart, "nominal" | "thickness_axis"
     });
   };
   const wood = pr ? [pr.outline_mm, ...pr.holes.map((x) => x.points_mm)].map((l) => path(fromProfile(l))).join("") : blankPath;
-  const holeLoop = focus.cut ? pr?.holes.find((x) => x.id.split("+").includes(focus.cut!)) : undefined;
+  const holeLoop = focus.cut ? (pr?.holes.find((x) => x.id.split("+").includes(focus.cut!)) ?? pr?.recesses?.find((x) => x.id === focus.cut)) : undefined;
 
   // The four edges, each named on its outer side.
   const [left, right] = AXIS_FACES[across];

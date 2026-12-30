@@ -67,7 +67,7 @@ export type Op =
   | { op: "delete_part"; id: string }
   /** Adds or replaces a straight cut along one edge of a panel. `id` is the panel and `cut` names the cut. */
   | ({ op: "set_edge_cut"; id: string; cut: string } & Omit<EdgeCut, "id" | "kind">)
-  /** Adds or replaces a rectangle or circle cut right through a panel. */
+  /** Adds or replaces a rectangle or circle cut right through a panel, or part way into one of its broad faces. */
   | ({ op: "set_cutout"; id: string; cut: string } & Omit<Cutout, "id" | "kind">)
   /** Adds or replaces a bevel along an edge of a panel, off one of its broad faces. */
   | ({ op: "set_edge_bevel"; id: string; cut: string } & Omit<EdgeBevel, "id" | "kind">)
@@ -321,8 +321,8 @@ function checkBound(d: Design, partId: string, axis: Axis, b: unknown, what: str
 
 const CUT_FIELDS = {
   edge: ["id", "kind", "edge", "start", "end", "start_along", "end_along", "note"],
-  rect: ["id", "kind", "shape", "x", "y", "z", "radius", "note"],
-  circle: ["id", "kind", "shape", "centre", "diameter", "note"],
+  rect: ["id", "kind", "shape", "x", "y", "z", "radius", "depth", "side", "note"],
+  circle: ["id", "kind", "shape", "centre", "diameter", "depth", "side", "note"],
   bevel: ["id", "kind", "edge", "side", "across", "down", "note"],
 };
 
@@ -432,7 +432,11 @@ function checkCut(d: Design, p: Pick<Panel, "id" | "thickness_axis">, raw: unkno
   if (c.kind !== "cutout") throw new OpError(`${what} kind must be "edge", "cutout" or "bevel"`);
   const shape = oneOf(c.shape, ["rect", "circle"] as const, `${what} shape`);
   if (given(c[p.thickness_axis]) || (typeof c.centre === "object" && c.centre !== null && given((c.centre as Record<string, unknown>)[p.thickness_axis]))) {
-    throw new OpError(`${what} goes right through ${p.id}, and ${p.thickness_axis} is its thickness axis. Give it only ${faceAxes.join(" and ")}`);
+    throw new OpError(
+      given(c.depth)
+        ? `${what} is placed on the ${faceAxes.join(" and ")} axes of ${p.id}, and ${p.thickness_axis} is its thickness axis. Its depth and side say how far it goes that way`
+        : `${what} goes right through ${p.id}, and ${p.thickness_axis} is its thickness axis. Give it only ${faceAxes.join(" and ")}`,
+    );
   }
   const cut: Cutout = { id, kind: "cutout", shape };
   if (shape === "rect") {
@@ -456,6 +460,17 @@ function checkCut(d: Design, p: Pick<Panel, "id" | "thickness_axis">, raw: unkno
     if (!given(c.diameter)) throw new OpError(`${what} needs a diameter`);
     cut.diameter = checkCutExpr(d, p.id, c.diameter, `${what} diameter`);
   }
+  if (given(c.depth) || given(c.side)) {
+    const broad = AXIS_FACES[p.thickness_axis];
+    if (!given(c.side)) throw new OpError(`${what} has a depth, so it needs a side: the broad face it's cut from, ${broad.join(" or ")}`);
+    if (!given(c.depth)) throw new OpError(`${what} has a side, so it needs a depth: how far in from that face it goes, in mm. Leave both out to cut right through`);
+    const side = oneOf(c.side, FACES, `${what} side`);
+    if (FACE_AXIS[side] !== p.thickness_axis) {
+      throw new OpError(`${what} can't be cut in from the ${side} side, which is an edge of ${p.id}. Its side is a broad face: ${broad.join(" or ")}`);
+    }
+    cut.depth = checkCutExpr(d, p.id, c.depth, `${what} depth`);
+    cut.side = side;
+  }
   if (given(c.note)) cut.note = String(c.note);
   return cut;
 }
@@ -468,6 +483,7 @@ function cutStranded(c: PanelCut, thickness: Axis): string | null {
     if (c.start_along || c.end_along) return "is placed along its old run";
     return null;
   }
+  if (c.side && FACE_AXIS[c.side] !== thickness) return `is cut into its ${c.side} face`;
   const axes = c.shape === "rect" ? AXES.filter((a) => c[a] !== undefined) : (Object.keys(c.centre ?? {}) as Axis[]);
   return axes.includes(thickness) ? `is drawn on ${axes.join(" and ")}` : null;
 }
@@ -559,7 +575,7 @@ function cutRefs(c: PanelCut): { bounds: Bound[]; exprs: string[] } {
   const spans = AXES.map((a) => c[a]).filter((s): s is AxisSpec => !!s);
   return {
     bounds: [...spans.flatMap((s) => [s.start, s.end]), ...Object.values(c.centre ?? {})].filter((b): b is Bound => !!b),
-    exprs: [...spans.map((s) => s.size), c.radius, c.diameter].filter((e): e is string => !!e),
+    exprs: [...spans.map((s) => s.size), c.radius, c.diameter, c.depth].filter((e): e is string => !!e),
   };
 }
 

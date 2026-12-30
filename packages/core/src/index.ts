@@ -4,6 +4,7 @@ export * from "./derive.js";
 export * from "./shape.js";
 export * from "./profile.js";
 export * from "./bevel.js";
+export * from "./recess.js";
 export * from "./outline.js";
 export * from "./checks.js";
 export * from "./cutlist.js";
