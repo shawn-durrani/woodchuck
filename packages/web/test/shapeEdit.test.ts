@@ -235,7 +235,7 @@ describe("the operation a cut's fields make", () => {
       cut: "slope",
       edge: "top",
       start: { face: "drawer_back.top" },
-      end: { face: "drawer_front.top", offset: "-(gap / 2)" },
+      end: { face: "drawer_front.top", offset: "-gap / 2" },
     });
     const after = applyOps(d, [opOf("drawer_side", "slope", typed)]);
     expect(partOf(after, "drawer_side").profile!.cuts[0]!.text).toBe("top edge sloped from 160 at the back end to 98 at the front end, 8.4°");
@@ -284,6 +284,36 @@ describe("the operation a cut's fields make", () => {
 
   it("keeps a bound's text and its offset the same through a field", () => {
     for (const text of ["450", "@side.top", "@side.top - 240", "@side.bottom + gap * 2", "@drawer_front.top - (gap / 2)"]) expect(boundText(parseBound(text))).toBe(text);
+  });
+
+  // Issue 137: the minus used to take in the whole sum, so "- t - 2" was saved as -(t - 2).
+  it("works out a face minus a sum the way it reads", () => {
+    const d = cabinet();
+    const top = derive(d).evaluate("side.top").value;
+    for (const [sum, off] of [
+      ["- gap - 2", -6],
+      ["- gap + 3", -1],
+      ["- 100 + gap", -96],
+      ["- gap * 2", -8],
+      ["- gap / 2", -2],
+      ["- (gap - 2)", -2],
+      ["- -5", 5],
+      ["+ gap - 3", 1],
+    ] as const) {
+      const b = parseBound(`@side.top ${sum}`) as { face: string; offset: string };
+      expect(b.face).toBe("side.top");
+      expect(derive(d).evaluate(`side.top + (${b.offset})`).value, sum).toBe((top as number) + off);
+    }
+  });
+
+  it("leaves a cut where it is when only its note changes", () => {
+    const start = applyOps(cabinet(), [
+      { op: "set_cutout", id: "side", cut: "slot", shape: "rect", y: { end: { face: "side.top", offset: "-gap - 2" }, size: "40" }, z: { start: { at: "100" }, size: "100" } } as Op,
+    ]);
+    const cut = panelOf(start, "side").cuts!.find((c) => c.id === "slot")!;
+    const noted = applyOps(start, [opOf("side", "slot", withField(fieldsOf(cut, panelOf(start, "side")), "note", "for a cable"))]);
+    expect(panelOf(noted, "side").cuts!.find((c) => c.id === "slot")).toEqual({ ...cut, note: "for a cable" });
+    expect(partOf(noted, "side").profile!.holes).toEqual(partOf(start, "side").profile!.holes);
   });
 });
 
