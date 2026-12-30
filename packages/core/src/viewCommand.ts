@@ -4,7 +4,8 @@
 // camera, see-through, the room photo, filling the window, which parts
 // are picked, what's open in the drawer and which side panel tab is open.
 // It can pull the piece apart, or just one of its joints, and set the room
-// photo's lens and shadow, or blend its light.
+// photo's lens and shadow, or blend its light. It can open the drawers and
+// doors, or just some of them.
 // It can also ask the window to save a picture of what it shows, or to keep
 // turning the model slowly until it's told to stop.
 
@@ -61,6 +62,10 @@ export interface ViewCommand {
   explode?: number;
   /** Pull one of the design's joints apart on the model, by its id, or "" to go back to the whole piece. */
   focusJoint?: string;
+  /** Open the drawers and doors, from 0, closed, to 1, fully open. */
+  open?: number;
+  /** Which ones open changes, by id. The rest stay as they are. Left out, it's all of them. */
+  openParts?: string[];
   /** Place the design in its room photo, or take it out. */
   photo?: boolean;
   /** The room photo's lens, as the camera's field of view up and down, in degrees. */
@@ -145,6 +150,21 @@ export function readViewCommand(input: unknown): ViewCommand {
   // The plan views and a room photo show the piece together.
   if ((c.explode || c.focusJoint) && mode === "plan") throw new Error("explode and focusJoint pull the 3D view apart, so they can't go with the plan views");
   if ((c.explode || c.focusJoint) && o.photo === true) throw new Error("the room photo shows the piece together, so it can't go with explode or focusJoint");
+  if (o.open !== undefined && o.open !== null) {
+    const x = Number(o.open);
+    if (!Number.isFinite(x) || x < 0 || x > 1) throw new Error("open must be between 0, closed, and 1, fully open");
+    c.open = x;
+  }
+  if (o.openParts !== undefined && o.openParts !== null) {
+    if (!Array.isArray(o.openParts) || !o.openParts.length || o.openParts.some((s) => typeof s !== "string" || !s.trim())) {
+      throw new Error("openParts must be a list of the drawers and doors to open or close, by id. Leave it out for all of them");
+    }
+    c.openParts = o.openParts as string[];
+    c.open ??= 1;
+  }
+  if (c.open && (c.explode || c.focusJoint)) throw new Error("the piece is either opened or pulled apart, so open can't go with explode or focusJoint");
+  if (c.open && mode === "plan") throw new Error("open works in the 3D view, so it can't go with the plan views");
+  if (c.open && o.photo === true) throw new Error("the room photo shows the piece closed, so it can't go with open");
   if (typeof o.photo === "boolean") c.photo = o.photo;
   if (o.photoLens !== undefined && o.photoLens !== null) {
     const v = Number(o.photoLens);
@@ -181,13 +201,13 @@ export function readViewCommand(input: unknown): ViewCommand {
   if (typeof o.from === "string" && o.from.trim()) c.from = o.from.trim().slice(0, 40);
   if (typeof o.note === "string" && o.note.trim()) c.note = o.note.trim().slice(0, 160);
   if (Object.keys(c).filter((k) => k !== "from").length === 0) {
-    throw new Error("Say what to change: mode, look, lighting, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, photo, photoLens, photoShadow, blend, fill, select, drawer, tab or render");
+    throw new Error("Say what to change: mode, look, lighting, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, photo, photoLens, photoShadow, blend, fill, select, drawer, tab or render");
   }
   return c;
 }
 
-/** The change in a few words, for the note in the window and the tool's reply. */
-export function describeView(c: ViewCommand): string {
+/** The change in a few words, for the note in the window and the tool's reply. nameOf gives a drawer's or a door's name for its id. */
+export function describeView(c: ViewCommand, nameOf: (id: string) => string = (id) => id): string {
   const parts: string[] = [];
   if (c.mode) parts.push(c.mode === "plan" ? "the plan views" : "the 3D view");
   if (c.look) parts.push(c.look === "finished" ? "the Finished look" : "the Plain look");
@@ -205,6 +225,10 @@ export function describeView(c: ViewCommand): string {
   if (c.focusJoint) parts.push(`joint ${c.focusJoint} ${apart(c.explode ?? 1)}, with its section and sizes`);
   else if (c.focusJoint === "") parts.push(`the whole piece ${apart(c.explode ?? 0)}`);
   else if (c.explode !== undefined) parts.push(`the piece ${apart(c.explode)}`);
+  if (c.open !== undefined) {
+    const names = c.openParts?.map(nameOf) ?? ["every drawer and door"];
+    parts.push(`${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]} ${c.open === 0 ? "closed" : c.open === 1 ? "open" : "partly open"}`);
+  }
   if (c.photo !== undefined) parts.push(c.photo ? "the room photo" : "the photo put away");
   if (c.photoLens !== undefined) parts.push(`a ${c.photoLens}° lens on the photo`);
   if (c.photoShadow !== undefined) parts.push(`the shadow at ${Math.round(c.photoShadow * 100)}%`);

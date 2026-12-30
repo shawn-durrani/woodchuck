@@ -24,3 +24,4 @@ export * from "./viewCommand.js";
 export * from "./drawings.js";
 export * from "./runners.js";
 export * from "./explode.js";
+export * from "./open.js";

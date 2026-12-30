@@ -261,6 +261,10 @@ const tools: ToolbarState = {
   full: false,
   empty: false,
   paper: "A4",
+  exploded: false,
+  opened: false,
+  nothingOpens: null,
+  ghost: false,
 };
 const noop = () => {};
 const actions: ToolbarActions = {
@@ -268,6 +272,8 @@ const actions: ToolbarActions = {
   onCamera: noop,
   onFit: noop,
   onSeeThrough: noop,
+  onExplode: noop,
+  onOpen: noop,
   onLook: noop,
   onLighting: noop,
   onMode: noop,
@@ -296,9 +302,9 @@ describe("the four-button toolbar", () => {
     expect(drawn(compact(tools, "tools"))).toEqual(["tools", "tool.pick", "tool.box", "tool.pin", "tool.pan", "fit", "look", "share"]);
   });
 
-  it("puts the camera views and See-through in the Look menu, under the same names", () => {
+  it("puts the camera views, See-through, Explode and Open in the Look menu, under the same names", () => {
     const look = drawn(compact(tools, "look"));
-    for (const id of ["look.plain", "look.finished", "lighting.daylight", "camera.iso", "camera.front", "camera.back", "see-through", "views.3d", "views.2d"]) expect(look).toContain(id);
+    for (const id of ["look.plain", "look.finished", "lighting.daylight", "camera.iso", "camera.front", "camera.back", "see-through", "explode", "open", "views.3d", "views.2d"]) expect(look).toContain(id);
     expect(drawn(compact(tools, "share"))).toEqual(["tools", "fit", "look", "share", "share.render", "share.photo", "share.full", "share.drawings"]);
   });
 

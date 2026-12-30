@@ -1945,7 +1945,7 @@ input[aria-invalid="true"] {
 .menu-choices button[aria-disabled="true"]:hover {
   border-color: var(--wc-control-line);
 }
-@container (max-width: 560px) {
+@container (max-width: 690px) {
   .toolbar button {
     padding: 0 6px;
   }
@@ -1953,12 +1953,9 @@ input[aria-invalid="true"] {
     gap: 3px;
   }
 }
-/* Narrower still, as with both side panels open on a 1280 px screen, the
-   row tightens again so every control keeps its slot. */
-@container (max-width: 540px) {
-  .toolbar {
-    gap: 6px;
-  }
+/* Narrower still, the row tightens twice more, so every control keeps its
+   slot with both side panels open on a 1280 px screen. */
+@container (max-width: 620px) {
   .toolbar button {
     padding: 0 4px;
   }
@@ -1967,6 +1964,23 @@ input[aria-invalid="true"] {
   }
   .toolbar .tb-camera {
     min-width: 4.6em;
+  }
+}
+@container (max-width: 576px) {
+  .toolbar button {
+    padding: 0 3px;
+    font-size: 12px;
+  }
+  .tb-group {
+    gap: 2px;
+  }
+  .tb-group + .tb-group {
+    margin-left: -3px;
+    padding-left: 4px;
+  }
+  .toolbar .tb-share {
+    margin-left: auto;
+    padding-left: 0;
   }
 }
 
@@ -2402,6 +2416,22 @@ a.primary-link:hover {
 .explode-slider input[type="range"] {
   flex: 1 1 auto;
   min-width: 0;
+}
+/* Open keeps Explode's bar, with every drawer and door to click. A long list scrolls. */
+.open-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 92px;
+  overflow-y: auto;
+}
+.open-items button {
+  padding: 3px 9px;
+  font-size: 13px;
+}
+.open-items button.on {
+  background: var(--on);
+  border-color: var(--on-line);
 }
 .ghost-tag {
   display: flex;
@@ -3553,6 +3583,32 @@ a.primary-link:hover {
     width: auto;
     transform: none;
     padding: 4px 6px 4px 10px;
+  }
+  /* One row to swipe along, so the list doesn't cover the model. */
+  .app.phone .open-items {
+    flex-wrap: nowrap;
+    max-height: none;
+    overflow-x: auto;
+  }
+  .app.phone .open-items button {
+    flex: 0 0 auto;
+    min-height: 44px;
+  }
+  /* The list shares its row with the close button, so the bar stays short. */
+  .app.phone .open-bar .open-title {
+    display: none;
+  }
+  .app.phone .open-bar .explode-head {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 1;
+  }
+  .app.phone .open-bar .open-items {
+    margin-right: 44px;
+  }
+  .app.phone .centre:has(.open-bar) .toast {
+    top: 138px;
   }
   .app.phone .plan-head {
     padding: 6px 8px;

@@ -3,7 +3,9 @@
 // timber with its finish under a choice of lighting. Click a part to select
 // it, or a face in face mode; shift-click adds to the selection. Explode
 // pulls the parts apart the way they go together, as explode.ts plans it,
-// moving each part every frame without drawing the page again.
+// and Open slides out the drawers and swings the doors, as open.ts works
+// out. Both move each part every frame without drawing the page again, and
+// spread.ts says where each part sits now.
 
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Edges, Grid, Html, Line, OrbitControls } from "@react-three/drei";
@@ -14,8 +16,9 @@ import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import {
   explodeOffsets,
   FACES,
-  hardwareOffset,
+  openPoses,
   shapeSig,
+  stepOpen,
   type Box,
   type DerivedHardware,
   type DerivedJoint,
@@ -24,6 +27,7 @@ import {
   type Explosion,
   type Face,
   type JointFeature,
+  type Openable,
   type PartProfile,
   type Vec3,
 } from "@woodchuck/core";
@@ -35,6 +39,7 @@ import { useScene, type SceneColours } from "../theme";
 import { FinishedLights, type Lighting } from "./Lights";
 import type { Ghost, MoveMark, Vec } from "../ghost";
 import { faceOfHit, faceSheetGeometry, shapeGeometry, type Shaped } from "../shapeMesh";
+import { awayBoxes, hardwarePlace, ownPoint, placeOf, together, whereNow, type Spread } from "../spread";
 import { drawAsFloor, FLOOR_GRID, GRID_RENDER_ORDER } from "../floorGrid";
 
 /** Plain colours for editing, or the timber and its finish. */
@@ -65,11 +70,15 @@ export interface ExplodeView {
   joint?: { id: string; host: string; guest: string } | null;
 }
 
-/** Where each part sits now while the piece comes apart, shared with every moving part so a frame needs no render. */
-interface Spread {
-  plan: Explosion | null;
-  shown: number;
-  offsets: Map<string, Vec3>;
+/**
+ * The drawers and doors opened: what opens, how far each one should be, from
+ * 0 to 1, and whether to glide there, as a button does, or jump, as the
+ * slider does.
+ */
+export interface OpenView {
+  items: readonly Openable[];
+  goal: ReadonlyMap<string, number>;
+  glide: boolean;
 }
 
 const ZERO: Vec3 = [0, 0, 0];
@@ -77,17 +86,33 @@ const shiftBox = (b: Box, o: Vec3): Box => ({ min: b.min.map((v, k) => v + o[k]!
 /** The computer asks for less motion, so the parts jump instead of gliding. */
 const lessMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** How long a drawer or a door takes to open, in seconds. */
+const OPEN_SECONDS = 0.6;
+
 /**
  * Moves the shown amount towards the one asked for, once a frame, and works
  * out where each part sits. A glide takes about a third of a second a
  * stage. Switching between the whole piece and a joint starts from
  * together, and a design change keeps how far apart it is. It says when
- * the piece first comes apart and when it's back together.
+ * the piece first comes apart and when it's back together. Drawers and
+ * doors glide the same way. The piece is either opened or pulled apart, so
+ * each waits for the other to be put back.
  */
-function ExplodeDriver({ explode, spread, onApart }: { explode: ExplodeView | null; spread: React.MutableRefObject<Spread>; onApart: (apart: boolean) => void }) {
+function PlaceDriver({
+  explode,
+  open,
+  spread,
+  onApart,
+}: {
+  explode: ExplodeView | null;
+  open: OpenView | null;
+  spread: React.MutableRefObject<Spread>;
+  onApart: (apart: boolean) => void;
+}) {
   const invalidate = useThree((s) => s.invalidate);
   const apart = useRef(false);
   const which = useRef<string | null>(null);
+  const items = useRef<readonly Openable[]>([]);
   useFrame((_, delta) => {
     const s = spread.current;
     const plan = explode?.plan ?? null;
@@ -99,33 +124,54 @@ function ExplodeDriver({ explode, spread, onApart }: { explode: ExplodeView | nu
       s.shown = 0;
       dirty = true;
     }
-    const goal = plan ? (explode?.amount ?? 0) : 0;
+    const goal = plan && !s.open.size ? (explode?.amount ?? 0) : 0;
     let next = goal;
     if (goal !== s.shown && explode?.glide && !lessMotion()) {
       const step = delta / Math.min(2.4, Math.max(0.6, 0.35 * (plan?.stages ?? 1)));
       next = s.shown < goal ? Math.min(goal, s.shown + step) : Math.max(goal, s.shown - step);
     }
-    if (next === s.shown && !dirty) return;
-    s.shown = next;
-    s.offsets = plan && next > 0 ? explodeOffsets(plan, next) : new Map();
-    if (next > 0 !== apart.current) {
-      apart.current = next > 0;
-      onApart(apart.current);
+    if (next !== s.shown || dirty) {
+      s.shown = next;
+      s.offsets = plan && next > 0 ? explodeOffsets(plan, next) : new Map();
+      if (next > 0 !== apart.current) {
+        apart.current = next > 0;
+        onApart(apart.current);
+      }
+      invalidate();
     }
+
+    const now = open?.items ?? [];
+    const wanted = open && s.shown <= 0 ? open.goal : NONE_OPEN;
+    const changed = now !== items.current;
+    items.current = now;
+    const there = wanted.size === s.open.size && [...wanted].every(([id, k]) => s.open.get(id) === k);
+    if (there && !(changed && s.open.size)) return;
+    // Anything the design no longer has drops out here, and the rest stays as it was.
+    s.open = there ? s.open : open?.glide && !lessMotion() ? stepOpen(now, s.open, wanted, delta / OPEN_SECONDS) : new Map(wanted);
+    const poses = openPoses(now, s.open);
+    s.parts = poses.parts;
+    s.hardware = poses.hardware;
     invalidate();
   });
   return null;
 }
+const NONE_OPEN: ReadonlyMap<string, number> = new Map();
 
-/** A group that rides along with one part as the piece comes apart, or sits between several, as hardware does. */
-function Moved({ id, between, spread, children }: { id?: string; between?: readonly string[]; spread: React.MutableRefObject<Spread>; children: React.ReactNode }) {
+/** A group that rides along with one part, or with a piece of hardware, as the piece comes apart or opens. */
+function Moved({ id, hardware, spread, children }: { id?: string; hardware?: Pick<DerivedHardware, "id" | "connects">; spread: React.MutableRefObject<Spread>; children: React.ReactNode }) {
   const ref = useRef<THREE.Group>(null);
+  const turned = useRef<readonly number[] | undefined>(undefined);
   useFrame(() => {
     const g = ref.current;
     if (!g) return;
-    const offsets = spread.current.offsets;
-    const o = between ? (offsets.size ? hardwareOffset(between, offsets) : ZERO) : (offsets.get(id ?? "") ?? ZERO);
+    const place = hardware ? hardwarePlace(spread.current, hardware.id, hardware.connects) : placeOf(spread.current, id ?? "");
+    const o = place?.move_mm ?? ZERO;
     if (g.position.x !== o[0] || g.position.y !== o[1] || g.position.z !== o[2]) g.position.set(o[0], o[1], o[2]);
+    const t = place?.turn;
+    if (t === turned.current) return;
+    turned.current = t;
+    if (t) g.quaternion.setFromRotationMatrix(new THREE.Matrix4().set(t[0]!, t[1]!, t[2]!, 0, t[3]!, t[4]!, t[5]!, 0, t[6]!, t[7]!, t[8]!, 0, 0, 0, 0, 1));
+    else g.quaternion.identity();
   });
   return <group ref={ref}>{children}</group>;
 }
@@ -950,6 +996,7 @@ export function Viewport({
   orbit = null,
   onOrbitEnd,
   explode = null,
+  open = null,
   onApart,
 }: {
   parts: DerivedPart[];
@@ -1005,6 +1052,8 @@ export function Viewport({
   onOrbitEnd?: () => void;
   /** The piece, or one of its joints, pulled apart. */
   explode?: ExplodeView | null;
+  /** Its drawers and doors, opened. */
+  open?: OpenView | null;
   /** Told when some part first moves from its place, and when every part is back. */
   onApart?: (apart: boolean) => void;
 }) {
@@ -1031,14 +1080,13 @@ export function Viewport({
   const finished = (look === "finished" || !!photo) && !xray;
   /** How fast the orbit turns right now, in degrees a second. */
   const spin = useRef(0);
-  /** Where each part sits now as the piece comes apart. */
-  const spread = useRef<Spread>({ plan: null, shown: 0, offsets: new Map() });
+  /** Where each part sits now as the piece comes apart or opens. */
+  const spread = useRef<Spread>(together());
   /** Any part is away from its place, so the joints' tongues and cut-outs show. */
   const [apart, setApart] = useState(false);
   const focusJoint = explode?.joint ?? null;
   /** A joint on its own fades every part but its two. */
   const inFocus = (id: string) => !focusJoint || id === focusJoint.host || id === focusJoint.guest;
-  const offsetOf = (id: string) => spread.current.offsets.get(id) ?? ZERO;
   // Fit frames the piece as far apart as it's asked to be.
   const explodePlan = explode?.plan;
   const explodeAmount = explode?.amount ?? 0;
@@ -1047,7 +1095,13 @@ export function Viewport({
     const off = explodeOffsets(explodePlan, explodeAmount);
     return live.filter((p) => off.has(p.id)).map((p) => shiftBox(p.nominal, off.get(p.id)!));
   }, [explodePlan, explodeAmount, live]);
-  const frameExtra = ghostBoxes || apartBoxes ? [...(ghostBoxes ?? []), ...(apartBoxes ?? [])] : undefined;
+  const openItems = open?.items;
+  const openGoal = open?.goal;
+  const openBoxes = useMemo(() => (openItems && openGoal?.size ? awayBoxes(live, openPoses(openItems, openGoal).parts) : undefined), [openItems, openGoal, live]);
+  // The sun covers everything all the way open, so shadows hold still as the slider moves.
+  const anyOpen = !!openGoal?.size;
+  const reach = useMemo(() => (openItems && anyOpen ? awayBoxes(live, openPoses(openItems, new Map(openItems.map((i) => [i.id, 1]))).parts) : undefined), [openItems, anyOpen, live]);
+  const frameExtra = ghostBoxes || apartBoxes || openBoxes ? [...(ghostBoxes ?? []), ...(apartBoxes ?? []), ...(openBoxes ?? [])] : undefined;
   // Out of sight or lined up with a photo, the camera stops dead.
   const inPhoto = !!photo;
   useEffect(() => {
@@ -1064,9 +1118,9 @@ export function Viewport({
     // A box's face is the way the hit points. A shaped part's triangle names its own, so a slope reads as the face it was cut from.
     const face = hit.face ?? (hit.normal ? faceFromNormal(hit.normal) : null);
     if (mode === "pin") {
-      // A pin goes where the spot is on the piece together, wherever the part sits now.
-      const o = offsetOf(id);
-      onPin({ part: id, face: face ?? "front", point_mm: [half(hit.point.x - o[0]), half(hit.point.y - o[1]), half(hit.point.z - o[2])] });
+      // A pin goes where the spot is on the piece together and closed, wherever the part sits now.
+      const p = ownPoint(spread.current, id, [hit.point.x, hit.point.y, hit.point.z]);
+      onPin({ part: id, face: face ?? "front", point_mm: [half(p[0]), half(p[1]), half(p[2])] });
       return;
     }
     if (face) onClickFace?.(`${id}.${face}`);
@@ -1085,7 +1139,7 @@ export function Viewport({
     const api = apiRef.current;
     if (!api) return;
     const inside = partsInRect(
-      live.map((p) => ({ id: p.id, nominal: shiftBox(p.nominal, offsetOf(p.id)) })),
+      live.map((p) => whereNow(spread.current, p)),
       api.project,
       r,
     );
@@ -1126,8 +1180,9 @@ export function Viewport({
         onFaces([]);
       }}
     >
-      <ExplodeDriver
+      <PlaceDriver
         explode={explode}
+        open={open}
         spread={spread}
         onApart={(a) => {
           setApart(a);
@@ -1136,7 +1191,7 @@ export function Viewport({
       />
       <ToneMap look={finished ? "finished" : "plain"} />
       {finished ? (
-        <FinishedLights lighting={lighting} parts={live} {...(photo ? { photo: { shadow: photo.shadow } } : {})} />
+        <FinishedLights lighting={lighting} parts={live} {...(reach ? { open: reach } : {})} {...(photo ? { photo: { shadow: photo.shadow } } : {})} />
       ) : (
         <>
           <color attach="background" args={[scene.bg]} />
@@ -1166,7 +1221,7 @@ export function Viewport({
         );
       })}
       {hardware.map((h) => (
-        <Moved key={h.id} between={h.connects} spread={spread}>
+        <Moved key={h.id} hardware={h} spread={spread}>
           {h.boxes.map((b, i) => (
             <mesh
               key={i}

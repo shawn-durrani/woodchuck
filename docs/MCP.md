@@ -57,8 +57,8 @@ there. The finer points of a tool go in the descriptions of its inputs.
 | `woodchuck_finish` | Changes colours straight away, through the same operation as the Finish tab, mid-build too. Woodchuck's Claude is told after its current step. |
 | `woodchuck_set_param` | Sets parameters the design already has straight away, mid-build too, as one undo step. A change over 20%, or to zero or less, waits for the woodworker's yes. Woodchuck's Claude is told after its current step. |
 | `woodchuck_colours` | Lists the Linolie and Osmo colours by number and name. |
-| `woodchuck_view` | Changes what the open window shows: the 3D or plan views, look, lighting, camera, an orbit, see-through, the piece or one joint pulled apart, the room photo, highlights, the waiting preview, a worked joint, a side panel tab and a render to the downloads. |
-| `woodchuck_status` | Sums up the design: its problems, timber, finishes, joint ids and latest changes by number. |
+| `woodchuck_view` | Changes what the open window shows: the 3D or plan views, look, lighting, camera, orbit, see-through, exploding, opening drawers and doors, the room photo, highlights, the waiting preview, a worked joint, a side panel tab and a render to the downloads. |
+| `woodchuck_status` | Sums up the design: its problems, timber, finishes, joint ids, what opens and latest changes by number. |
 | `woodchuck_undo` | Undoes the latest change, named by its number. |
 | `woodchuck_redo` | Puts back the change undone last, named by its number. |
 | `woodchuck_designs` | Lists, opens, starts, copies, renames, stars and deletes designs, as the design menu does, and links to the open one's file. |
@@ -186,6 +186,19 @@ model. It takes a joint's id, which `woodchuck_status` lists.
 The plan views and the room photo show the piece together, so the tool
 refuses either with `explode` or `focus_joint`. A joint the design doesn't
 have is refused with a list of the ones it has.
+
+## Opening the drawers and doors
+
+`woodchuck_view` with `open` slides out every drawer and swings open every
+door. A value of 1 is fully open, 0 is closed, and a number between is
+partly open. `open_parts` names the ones to change, by id or by name, and
+the rest stay as they are. On its own it opens them fully. For one drawer
+on its own, send `open` at 0 first, then name the drawer.
+
+`woodchuck_status` lists what opens and each one's id. A drawer behind a
+door opens the door too, and closing the door closes the drawer. A name
+nothing has is refused with a list of what opens. The plan views, the room
+photo, `explode` and `focus_joint` can't go with `open`.
 
 ## Opening a tab
 

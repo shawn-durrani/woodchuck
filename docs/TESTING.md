@@ -444,6 +444,25 @@ A joint's section shares the drawer's joint slot, beside a preview.
 The server tests hold `show_joint` with a joint's id, the card it leaves
 in the chat and the refusal of a joint the design doesn't have.
 
+### Drawers and doors that open
+
+The core tests open an invented cabinet and a box with a lid. Two stacked
+drawers with separate fronts come out by their slide's length, and a
+drawer on wooden runners by three quarters of its depth. Doors over the
+sides and between them are hinged left and right, and flaps at the top and
+the bottom. Each one is stepped through 36 angles and checked against
+every part that stays, with an overlap check of the tests' own. A drawer
+behind a door waits for it both ways. Each kind of hardware that can't be
+read opens nothing and says why.
+
+The web tests hold a pin on an open door to the same spot on the closed
+one, and a box select to where the parts sit. They hold the bar's list,
+the reasons Open greys out, and that Open and Explode put each other away.
+The server tests send each `open` call twice and check that both leave the
+window the same, along with the refusals and the list in
+`woodchuck_status`. No test draws the 3D view, so look at an open door in
+the app after changing how it moves.
+
 ### Your own stock and the cutting plan
 
 The core tests build an invented hall stand of pine stiles and rails with

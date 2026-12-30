@@ -18,6 +18,7 @@ describe("keyboard shortcuts", () => {
     expect(shortcutFor(press("f"), page)).toEqual({ do: "fit" });
     expect(shortcutFor(press("x"), page)).toEqual({ do: "see-through" });
     expect(shortcutFor(press("e"), page)).toEqual({ do: "explode" });
+    expect(shortcutFor(press("o"), page)).toEqual({ do: "open" });
     expect(["1", "2", "3", "4", "5", "6"].map((k) => shortcutFor(press(k), page))).toEqual(
       ["iso", "front", "top", "left", "right", "back"].map((view) => ({ do: "camera", view })),
     );
@@ -40,7 +41,7 @@ describe("keyboard shortcuts", () => {
       press("z", { metaKey: true }),
       press("z", { metaKey: true, shiftKey: true }),
       press("k", { metaKey: true }),
-      ...["f", "x", "e", "1", "2", "3", "4", "5", "6", "v", "b", "p", "h"].map((k) => press(k)),
+      ...["f", "x", "e", "o", "1", "2", "3", "4", "5", "6", "v", "b", "p", "h"].map((k) => press(k)),
     ];
     for (const field of fields) {
       expect(isTyping(field), JSON.stringify(field)).toBe(true);

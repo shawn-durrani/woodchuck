@@ -6,7 +6,7 @@
 // same menus under the same names. Kept free of React so the tests can
 // hold the structure.
 
-import { ORBIT_SPEED, type ViewCommand } from "@woodchuck/core";
+import { openAfter, ORBIT_SPEED, type Openable, type OpenNow, type ViewCommand } from "@woodchuck/core";
 import type { CameraView, Look, PointMode } from "./components/Viewport";
 import { LIGHTINGS, type Lighting } from "./lighting";
 
@@ -19,7 +19,7 @@ export type Paper = "A4" | "A3";
 /** A tooltip with its keyboard shortcut, as every control shows it. */
 export const withKey = (tip: string, key?: string) => (key ? `${tip} (${key})` : tip);
 
-export const KEYS = { undo: "⌘Z", redo: "⇧⌘Z", fit: "F", seeThrough: "X", explode: "E", chat: "⌘K", cameras: "1 to 6" } as const;
+export const KEYS = { undo: "⌘Z", redo: "⇧⌘Z", fit: "F", seeThrough: "X", explode: "E", open: "O", chat: "⌘K", cameras: "1 to 6" } as const;
 
 /** The tooltips of the shortcut controls outside the toolbar. */
 export const TIPS = {
@@ -76,6 +76,10 @@ export interface ToolbarState {
   paper: Paper;
   /** The piece, or one of its joints, is pulled apart. */
   exploded: boolean;
+  /** Its drawers and doors are open. */
+  opened: boolean;
+  /** Why nothing in the design opens, or null when something does. */
+  nothingOpens: string | null;
   /** A suggested change is drawn on the model, which shows the piece together. */
   ghost: boolean;
 }
@@ -139,6 +143,7 @@ export function toolbar(s: ToolbarState): Group[] {
           on: s.xray,
         },
         explodeControl(s),
+        openControl(s),
         { id: "look", label: "Look", tip: "Plain or Finished, the lighting, and the 3D or 2D views", disabled: false },
       ],
     },
@@ -159,10 +164,32 @@ function explodeControl(s: ToolbarState): Control {
   };
 }
 
+/** Open, which slides out the drawers and swings the doors. It waits for the same things Explode does, and for a design with something that opens. */
+function openControl(s: ToolbarState): Control {
+  const why =
+    s.mode === "2d"
+      ? IN_2D
+      : s.inPhoto
+        ? "The room photo shows the piece closed."
+        : s.ghost
+          ? "A suggested change shows on the piece closed. Answer it or hide it first."
+          : s.empty
+            ? `Nothing to open yet. ${NOTHING_YET}`
+            : s.nothingOpens;
+  return {
+    id: "open",
+    label: "Open",
+    key: KEYS.open,
+    tip: why ?? withKey("Open the drawers and doors, and leave the rest of the piece as it is", KEYS.open),
+    disabled: why !== null,
+    on: s.opened && why === null,
+  };
+}
+
 /**
  * The toolbar folded into four buttons, for a phone or a narrow window:
  * Select, Fit, Look and Share. Select opens the four tools and shows the
- * one that's on. The camera views, See-through and Explode move into
+ * one that's on. The camera views, See-through, Explode and Open move into
  * Look's menu.
  */
 export function compactToolbar(s: ToolbarState): Control[] {
@@ -286,6 +313,8 @@ export const ROUTES: Record<Exclude<keyof ViewCommand, "from" | "note">, string>
   seeThrough: "see-through",
   explode: "explode",
   focusJoint: "explode",
+  open: "open",
+  openParts: "open",
   photo: "share.photo",
   photoLens: "share.photo",
   photoShadow: "share.photo",
@@ -312,6 +341,8 @@ export interface ViewState {
   explode: number;
   /** The joint pulled apart on its own, or null for the whole piece. */
   focusJoint: string | null;
+  /** The drawers and doors that are open, and how far, or null with Open off. */
+  open: OpenNow | null;
 }
 
 /** What a command asks of the window beyond its settings. */
@@ -341,9 +372,11 @@ export interface ViewEffects {
  * does when you choose them yourself. A joint to focus on comes fully
  * apart unless the command says how far, and going back to the whole
  * piece puts it together, as an explode of 0 does. Pulling it apart puts
- * the room photo away, and the room photo puts it together.
+ * the room photo away, and the room photo puts it together. Opening its
+ * drawers and doors does the same, and puts it together first, since it's
+ * either opened or pulled apart.
  */
-export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean): { state: ViewState; effects: ViewEffects } {
+export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, openables: readonly Openable[] = []): { state: ViewState; effects: ViewEffects } {
   const keepsMode =
     (v.orbit === "stop" || !!v.tab) && Object.keys(v).every((k) => k === "from" || k === "note" || k === "tab" || (k === "orbit" && v.orbit === "stop"));
   const next: ViewState = { ...s, mode: v.mode === "plan" ? "2d" : keepsMode ? s.mode : "3d" };
@@ -365,11 +398,18 @@ export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean): { st
     next.explode = v.explode;
     if (v.explode === 0) next.focusJoint = null;
   }
+  if (v.open !== undefined) next.open = openAfter(openables, s.open, v.open, v.openParts);
+  if (v.open !== undefined && next.open) {
+    next.explode = 0;
+    next.focusJoint = null;
+    if (v.open > 0) next.photo = false;
+  } else if (next.explode > 0 && (v.explode !== undefined || v.focusJoint)) next.open = null;
   // The blend relights the piece in its photo, so the photo shows.
   if (v.blend && hasPhoto) next.photo = true;
   if (next.photo && hasPhoto && (v.photo || v.blend)) {
     next.explode = 0;
     next.focusJoint = null;
+    next.open = null;
   } else if (next.explode > 0 && (v.explode !== undefined || v.focusJoint)) next.photo = false;
   return {
     state: next,
@@ -389,7 +429,7 @@ export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean): { st
 /** The toolbar's view of a window's settings. */
 export function toolbarState(
   v: ViewState,
-  rest: { pointMode: PointMode; hasPhoto: boolean; empty: boolean; paper: Paper; ghost?: boolean; exploded?: boolean },
+  rest: { pointMode: PointMode; hasPhoto: boolean; empty: boolean; paper: Paper; ghost?: boolean; exploded?: boolean; nothingOpens?: string | null },
 ): ToolbarState {
   return {
     mode: v.mode,
@@ -404,6 +444,8 @@ export function toolbarState(
     empty: rest.empty,
     paper: rest.paper,
     exploded: rest.exploded ?? (v.explode > 0 || v.focusJoint !== null),
+    opened: v.open !== null,
+    nothingOpens: rest.nothingOpens ?? null,
     ghost: !!rest.ghost,
   };
 }

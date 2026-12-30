@@ -24,6 +24,7 @@ import {
   finishLabel,
   normaliseFinish,
   OpError,
+  openableNamed,
   paperFromParams,
   readViewCommand,
   recordConsoleOps,
@@ -32,6 +33,8 @@ import {
   sheetSvg,
   toPlain,
   VIEW_NAMES,
+  whatOpens,
+  whyNothingOpens,
   workshopDrawings,
   cuttingPlan,
   type Op,
@@ -446,11 +449,18 @@ export function createApp(opts: {
           if (view.focusJoint && !d.joints.some((j) => j.id === view.focusJoint)) {
             return fail(400, `There's no joint ${view.focusJoint}. The design's joints: ${d.joints.map((j) => j.id).join(", ") || "none yet"}`);
           }
+          const items = view.open === undefined ? [] : whatOpens(d);
+          if (view.open !== undefined) {
+            if (!items.length && (view.open > 0 || view.openParts)) return fail(400, whyNothingOpens(d));
+            const missing = (view.openParts ?? []).filter((ref) => !openableNamed(items, ref));
+            if (missing.length) return fail(400, `Nothing that opens is called ${missing.join(" or ")}. What opens: ${items.map((i) => `${i.label} (${i.id})`).join(", ")}`);
+            if (view.openParts) view.openParts = [...new Set(view.openParts.map((ref) => openableNamed(items, ref)!.id))];
+          }
           if (view.drawer === "preview") {
             const waiting = [...store.project.chat].reverse().find((c) => c.kind === "preview" && c.status === "proposed");
             if (!waiting) return fail(400, "There's no preview waiting to show");
           }
-          return json(200, { ok: true, windows: showInWindows(view), shown: describeView(view) });
+          return json(200, { ok: true, windows: showInWindows(view), shown: describeView(view, (id) => items.find((i) => i.id === id)?.label ?? id) });
         }
         // Another chat's tools, such as Crossband's, get every answer here.
         // The app works it out from the design it has open, and its MCP
