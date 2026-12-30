@@ -58,7 +58,7 @@ there. The finer points of a tool go in the descriptions of its inputs.
 | `woodchuck_variation` | Lists, adds, picks, renames and deletes the design's colour variations. Each is one undo step. |
 | `woodchuck_set_param` | Sets parameters the design already has straight away, mid-build too, as one undo step. A change over 20%, or to zero or less, waits for the woodworker's yes. Woodchuck's Claude is told after its current step. |
 | `woodchuck_colours` | Lists the Linolie and Osmo colours by number and name. |
-| `woodchuck_view` | Changes what the open window shows: the 3D or plan views, look, lighting, camera, orbit, see-through, exploding, opening doors, variations side by side, the room photo, highlights, the waiting preview, a worked joint, a panel tab and a render to download. |
+| `woodchuck_view` | Changes what the open window shows: the 3D or plan views, look, lighting, camera, orbit, see-through, exploding, opening doors, variations or named versions side by side, the room photo, highlights, the waiting preview, a worked joint, a panel tab and a render to download. |
 | `woodchuck_status` | Sums up the design: its problems, timber, finishes, joint ids, what opens and latest changes by number. |
 | `woodchuck_undo` | Undoes the latest change, named by its number. |
 | `woodchuck_redo` | Puts back the change undone last, named by its number. |
@@ -120,10 +120,9 @@ changes nothing, and the reply says which one the design is on.
 
 `woodchuck_view` with `compare` stands them in a row in the open window,
 and `woodchuck_picture` with `compare` set to `colours` draws the row with
-their names. The
-row shows each piece together and shut, so `compare` can't go with
-`explode`, `focus_joint`, `open`, `see_through`, the photo or the plan
-views.
+their names. The row shows each piece together and shut, so `compare`
+can't go with `explode`, `focus_joint`, `open`, `see_through`, the photo or
+the plan views.
 
 ## Naming a version to come back to
 
@@ -134,7 +133,8 @@ name, or removing a name that's gone, changes nothing.
 
 `woodchuck_view` with `compare_versions` stands the named versions beside
 the piece as it is. `woodchuck_picture` takes `compare` as `colours` or
-`versions` and draws either row.
+`versions` and draws either row. `compare_versions` has the same limits as
+`compare`, and the two can't both be on.
 
 ## Changing a size straight away
 
@@ -245,8 +245,8 @@ photo, `explode` and `focus_joint` can't go with `open`.
 `woodchuck_view` with `tab` opens that tab of the side panel, by its name
 on screen. Make holds the workshop drawings, the cut list and the cutting
 layout. Check holds the problems, Finish the timber and colours, Edit the
-picked part and the sizes, and History every change and version. The
-tool's description tells the calling model to open Make for "show me the
+picked part and the sizes, and History every change and the
+named versions. The tool's description tells the calling model to open Make for "show me the
 cut list", so it needn't ask Woodchuck's Claude.
 
 A tab brings the side panel back, whether it was folded or hidden by

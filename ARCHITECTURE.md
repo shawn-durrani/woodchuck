@@ -68,8 +68,8 @@ search, and `WOODCHUCK_SEARCH_COUNTRY` sets it over the workshop's own.
 ## A design stores intent, and every size is worked out
 
 The design file holds parameters, materials, parts, joints, arrays,
-hardware, rules, finishes and the plan. A part's position is an expression
-or another part's face, such as a shelf that runs from one side's inner
+hardware, rules, finishes, colour variations and the plan. A part's
+position is an expression or another part's face, such as a shelf that runs from one side's inner
 face to the other's. Every number on the cut list comes from working those
 out, so changing one size moves everything that depends on it.
 
@@ -910,8 +910,9 @@ together and shut, and a click anywhere on one moves you to it. The camera
 moves along with you, so the row holds still. Exploding, opening and
 see-through show one piece, so each puts the row away.
 
-Each colour names the variation it's for, whether you, Claude or another
-chat app chose it. A colour still being saved lands where you meant it, even
+Each colour you pick in the window names the variation it's for. Claude
+and other chat apps can name one too. Without a name, a colour goes to the
+variation the design is on. A colour still being saved lands where you meant it, even
 once you've moved to another.
 
 ## Named versions stand beside the piece
@@ -924,10 +925,14 @@ design, so it adds no step to undo, and taking the name off leaves the
 version in the history. A design holds up to twelve.
 
 They stand in the same row as the colour variations, one kind at a time.
-The piece as it is comes last, and it's the only one the cut list, checks
-and tools read. The window fetches a version once and works out its parts
-itself, with the same code the server uses. When the piece is just as a
-named version was, it shows once, under that name.
+The piece as it is comes last, or takes the place of a named version it's
+just the same as, so it never shows twice. It's the only one the cut list,
+checks and tools read. The window fetches a version once and works out its
+parts itself, with the same code the server uses.
+
+The names belong to this design on this computer. Duplicating or
+downloading a design carries its colour variations, but not its named
+versions, since the copy starts a history of its own. Backups keep them.
 
 Clicking a version offers to go back to it. That's one change you can undo,
 and it waits for your yes, where picking a colour variation doesn't. Going

@@ -160,10 +160,11 @@ recovery secret, so keep it to yourself.
 ## Your designs
 
 Each design is a folder under `data/projects`, with its design, chat,
-pictures and settings. Every change set is also a commit in a git
+pictures, settings and the names you've given its versions. Every change set is also a commit in a git
 repository at `data/projects/.git`, which the History tab reads. Woodchuck
 backs all of it up by itself, as [Backups](#backups) explains. To share one
-design, pick Download in the design menu, on the design's name.
+design, pick Download in the design menu, on the design's name. The file
+holds its colour variations, but not its history or named versions.
 
 ## Backups
 

@@ -142,7 +142,8 @@ would be lost.
   copy, and stand them in a row. They share every size, so a change to the
   piece shows on them all.
 - **Compare it with how it was.** Name the piece at any point, keep working,
-  and stand the named versions beside it. Go back to one with a click.
+  and stand the named versions beside it. Click one to go back to it, once
+  you say yes.
 - **Your room, with the piece in it.** Photo places the design in a photo
   of your room at its true size. The optional AI blend relights the piece
   to match, and labels the result as not to scale.
