@@ -58,6 +58,9 @@ export const PLAN_VIEWS: { id: PlanView; label: string }[] = [
 export const isPlanView = (v: string): v is PlanView => PLAN_VIEWS.some((p) => p.id === v);
 
 /** What the toolbar draws from: the window's view settings and the design's state. */
+/** What can stand side by side: the piece in its colour variations, or as it was at its named versions. */
+export type Comparing = "colours" | "versions";
+
 export interface ToolbarState {
   mode: Mode;
   pointMode: PointMode;
@@ -80,10 +83,10 @@ export interface ToolbarState {
   opened: boolean;
   /** Why nothing in the design opens, or null when something does. */
   nothingOpens: string | null;
-  /** The colour variations stand side by side. */
-  comparing: boolean;
-  /** Why there's nothing to compare, or null when there is. */
-  nothingToCompare: string | null;
+  /** What stands side by side, if anything does. */
+  comparing: Comparing | null;
+  /** Why there's nothing of each to compare, or null when there is. */
+  nothingToCompare: Record<Comparing, string | null>;
   /** A suggested change is drawn on the model, which shows the piece together. */
   ghost: boolean;
 }
@@ -190,10 +193,16 @@ function openControl(s: ToolbarState): Control {
   };
 }
 
-/** Side by side, which stands the colour variations in a row. It works from any view, and brings the 3D one. */
-function compareControl(s: ToolbarState): Control {
-  const why = s.ghost ? "A suggested change shows on the piece alone. Answer it or hide it first." : s.nothingToCompare;
-  return { id: "views.compare", label: "Side by side", tip: why ?? "Stand the colour variations in a row to compare them", disabled: why !== null, on: s.comparing && why === null && s.mode === "3d" && !s.inPhoto };
+/** Side by side, which stands the colour variations or the named versions in a row. It works from any view, and brings the 3D one. */
+function compareControl(s: ToolbarState, what: Comparing): Control {
+  const why = s.ghost ? "A suggested change shows on the piece alone. Answer it or hide it first." : s.nothingToCompare[what];
+  return {
+    id: `compare.${what}`,
+    label: what === "colours" ? "Colours" : "Versions",
+    tip: why ?? (what === "colours" ? "Stand the colour variations in a row to compare them" : "Stand the named versions beside the piece as it is"),
+    disabled: why !== null,
+    on: s.comparing === what && why === null && s.mode === "3d" && !s.inPhoto,
+  };
 }
 
 /**
@@ -220,7 +229,7 @@ export function cameraMenu(s: ToolbarState): Control[] {
 }
 
 export interface MenuSection {
-  id: "look" | "lighting" | "views";
+  id: "look" | "lighting" | "views" | "compare";
   label: string;
   items: Control[];
   /** Why a section's choices are off, when they are. */
@@ -260,9 +269,9 @@ export function lookMenu(s: ToolbarState): MenuSection[] {
       items: [
         { id: "views.3d", label: "3D", tip: "The model, to turn and pick parts in", disabled: false, on: !flat },
         { id: "views.2d", label: "2D views", tip: "One large drawing at a time, with its sizes", disabled: false, on: flat },
-        compareControl(s),
       ],
     },
+    { id: "compare", label: "Side by side", items: [compareControl(s, "colours"), compareControl(s, "versions")] },
   ];
 }
 
@@ -326,7 +335,8 @@ export const ROUTES: Record<Exclude<keyof ViewCommand, "from" | "note">, string>
   focusJoint: "explode",
   open: "open",
   openParts: "open",
-  compare: "views.compare",
+  compare: "compare.colours",
+  compareVersions: "compare.versions",
   photo: "share.photo",
   photoLens: "share.photo",
   photoShadow: "share.photo",
@@ -355,8 +365,8 @@ export interface ViewState {
   focusJoint: string | null;
   /** The drawers and doors that are open, and how far, or null with Open off. */
   open: OpenNow | null;
-  /** The colour variations stand side by side. */
-  compare: boolean;
+  /** What stands side by side, if anything does. */
+  compare: Comparing | null;
 }
 
 /** What a command asks of the window beyond its settings. */
@@ -419,15 +429,15 @@ export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, opena
     next.focusJoint = null;
     if (v.open > 0) next.photo = false;
   } else if (next.explode > 0 && (v.explode !== undefined || v.focusJoint)) next.open = null;
-  if (v.compare !== undefined) next.compare = v.compare;
-  if (v.compare) {
+  if (v.compare !== undefined || v.compareVersions !== undefined) next.compare = v.compare ? "colours" : v.compareVersions ? "versions" : null;
+  if (v.compare || v.compareVersions) {
     next.explode = 0;
     next.focusJoint = null;
     next.open = null;
     next.xray = false;
     next.photo = false;
     if (!v.look) next.look = "finished";
-  } else if (v.explode || v.focusJoint || v.open || v.seeThrough) next.compare = false;
+  } else if (v.explode || v.focusJoint || v.open || v.seeThrough) next.compare = null;
   // The blend relights the piece in its photo, so the photo shows.
   if (v.blend && hasPhoto) next.photo = true;
   if (next.photo && hasPhoto && (v.photo || v.blend)) {
@@ -453,7 +463,7 @@ export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, opena
 /** The toolbar's view of a window's settings. */
 export function toolbarState(
   v: ViewState,
-  rest: { pointMode: PointMode; hasPhoto: boolean; empty: boolean; paper: Paper; ghost?: boolean; exploded?: boolean; nothingOpens?: string | null; nothingToCompare?: string | null },
+  rest: { pointMode: PointMode; hasPhoto: boolean; empty: boolean; paper: Paper; ghost?: boolean; exploded?: boolean; nothingOpens?: string | null; nothingToCompare?: Record<Comparing, string | null> },
 ): ToolbarState {
   return {
     mode: v.mode,
@@ -471,7 +481,7 @@ export function toolbarState(
     opened: v.open !== null,
     nothingOpens: rest.nothingOpens ?? null,
     comparing: v.compare,
-    nothingToCompare: rest.nothingToCompare ?? null,
+    nothingToCompare: rest.nothingToCompare ?? { colours: null, versions: null },
     ghost: !!rest.ghost,
   };
 }

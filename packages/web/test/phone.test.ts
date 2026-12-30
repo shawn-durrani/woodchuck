@@ -264,6 +264,8 @@ const tools: ToolbarState = {
   exploded: false,
   opened: false,
   nothingOpens: null,
+  comparing: null,
+  nothingToCompare: { colours: null, versions: null },
   ghost: false,
 };
 const noop = () => {};

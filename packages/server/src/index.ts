@@ -102,6 +102,7 @@ import {
 } from "./fence.js";
 import { OwnerLock, sessionFrom, sidHash } from "./lock.js";
 import { LOGIN_SURFACE, lockRoutes } from "./lockRoutes.js";
+import { changeMilestones, MilestoneError, type MilestoneChange } from "./milestones.js";
 import { isToolRequestStatus, NEW_DESIGN, Store, TOOL_REQUEST_STATUSES, type ChatItem, type Pin } from "./store.js";
 import { countryOverride, DEFAULT_WORKSHOP, WorkshopError } from "./workshop.js";
 import type { Design } from "@woodchuck/core";
@@ -257,6 +258,7 @@ export function createApp(opts: {
       // The repository GitHub acts in, or null while it's off.
       repo,
       versions: store.versions.log(p.slug, 100),
+      milestones: p.milestones,
       library: { ...library.list(), proposals: library.proposals().filter((x) => x.status === "proposed") },
     };
   }
@@ -459,6 +461,7 @@ export function createApp(opts: {
             return fail(400, `There's no joint ${view.focusJoint}. The design's joints: ${d.joints.map((j) => j.id).join(", ") || "none yet"}`);
           }
           if (view.compare && variationsOf(store.project.design).length < 2) return fail(400, "This design has no colour variations to compare yet. Add one with woodchuck_variation");
+          if (view.compareVersions && !project.milestones.length) return fail(400, "This design has no named versions to compare yet. Name one with woodchuck_history");
           const items = view.open === undefined ? [] : whatOpens(d);
           if (view.open !== undefined) {
             if (!items.length && (view.open > 0 || view.openParts)) return fail(400, whyNothingOpens(d));
@@ -657,6 +660,7 @@ export function createApp(opts: {
           const take = opts.takePicture ?? defaultPicture();
           if (!take) return fail(501, "There's no Chrome on this computer to draw pictures with. Set WOODCHUCK_CHROME to one.");
           if (url.searchParams.get("compare") === "1" && !url.searchParams.get("preview") && variationsOf(store.project.design).length < 2) return fail(400, "This design has no colour variations to compare yet. Add one with woodchuck_variation");
+          if (url.searchParams.get("compare") === "versions" && !project.milestones.length) return fail(400, "This design has no named versions to compare yet. Name one with woodchuck_history");
           const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
             const v = url.searchParams.get(key) as T | null;
             return v && allowed.includes(v) ? v : fallback;
@@ -670,7 +674,8 @@ export function createApp(opts: {
               width: size("w", 1280),
               height: size("h", 800),
               ...(url.searchParams.get("preview") ? { preview: String(url.searchParams.get("preview")) } : {}),
-              ...(url.searchParams.get("compare") === "1" ? { compare: true as const } : {}),
+              ...(url.searchParams.get("compare") === "1" ? { compare: "colours" as const } : {}),
+              ...(url.searchParams.get("compare") === "versions" ? { compare: "versions" as const } : {}),
             });
             const name = store.project.saveRender(png);
             return json(200, { ok: true, name, url: `/api/renders/${name}` });
@@ -725,7 +730,7 @@ export function createApp(opts: {
         case "POST /api/versions/restore": {
           if (turn) return fail(409, "Claude is working. Wait or stop it first.");
           const sha = String((await body()).sha ?? "");
-          const v = store.versions.log(project.slug).find((x) => x.sha === sha);
+          const v = store.versions.log(project.slug).find((x) => x.sha === sha) ?? project.milestones.find((m) => m.sha === sha);
           const d = v && store.versions.show(project.slug, sha);
           if (!v || !d) return fail(404, "There's no such version");
           if (JSON.stringify(d) === JSON.stringify(project.design)) return json(200, { ok: true, already: true });
@@ -733,6 +738,38 @@ export function createApp(opts: {
           project.replace(d, "you", `Restore the version from ${when}`);
           broadcastState();
           return json(200, { ok: true });
+        }
+        // A named version's design, to draw beside the piece. The window says which design it's for, in case another has been opened since.
+        case "GET /api/versions/design": {
+          const m = url.searchParams.get("slug") === project.slug && project.milestones.find((x) => x.sha === url.searchParams.get("sha"));
+          const d = m && store.versions.show(project.slug, m.sha);
+          return d ? json(200, d) : fail(404, "There's no such named version");
+        }
+        // Naming a version changes no design. Sent twice, the second finds it done.
+        case "POST /api/milestones": {
+          const b = await body();
+          try {
+            const change = ((): MilestoneChange => {
+              if (b.action === "remove") return { action: "remove", name: String(b.name ?? "") };
+              if (b.action === "rename") return { action: "rename", name: String(b.name ?? ""), to: String(b.to ?? "") };
+              if (b.action !== "name") throw new MilestoneError("action must be name, rename or remove");
+              // With no version given, it's the one saved last, which is the design as it is unless Claude is part way through a change.
+              if (!b.sha && turn) throw new MilestoneError("Claude is working. Wait or stop it first");
+              const v = store.versions.log(project.slug).find((x) => !b.sha || x.sha === b.sha);
+              if (!v) throw new MilestoneError("There's no such version");
+              return { action: "name", name: String(b.name ?? ""), version: v };
+            })();
+            const next = changeMilestones(project.milestones, change);
+            const already = next === project.milestones;
+            if (!already) {
+              project.setMilestones(next);
+              broadcastState();
+            }
+            return json(200, { ok: true, already });
+          } catch (e) {
+            if (e instanceof MilestoneError) return fail(400, e.message);
+            throw e;
+          }
         }
         case "POST /api/projects/delete": {
           if (turn) return fail(409, "Claude is working. Wait or stop it first.");

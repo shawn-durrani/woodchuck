@@ -37,6 +37,8 @@ const base: ToolbarState = {
   exploded: false,
   opened: false,
   nothingOpens: null,
+  comparing: null,
+  nothingToCompare: { colours: null, versions: null },
   ghost: false,
 };
 
@@ -169,12 +171,12 @@ describe("one toolbar row", () => {
     const photo = lookMenu({ ...base, inPhoto: true, hasPhoto: true }).flatMap((s) => s.items);
     expect(photo.find((c) => c.id === "look.plain")!.disabled).toBe(true);
     expect(photo.find((c) => c.id === "lighting.evening")!.disabled).toBe(false);
-    expect(lookMenu(base).map((s) => s.label)).toEqual(["Look", "Lighting", "Views"]);
+    expect(lookMenu(base).map((s) => s.label)).toEqual(["Look", "Lighting", "Views", "Side by side"]);
   });
 
   it("names the menus' items as the phone layout does", () => {
     expect(cameraMenu(base).map((c) => c.label)).toEqual(["Iso", "Front", "Top", "Left", "Right", "Back"]);
-    expect(lookMenu(base).flatMap((s) => s.items.map((c) => c.label))).toEqual(["Plain", "Finished", "Daylight", "Evening", "Workshop", "3D", "2D views", "Side by side"]);
+    expect(lookMenu(base).flatMap((s) => s.items.map((c) => c.label))).toEqual(["Plain", "Finished", "Daylight", "Evening", "Workshop", "3D", "2D views", "Colours", "Versions"]);
     expect(shareMenu(base).map((c) => c.label)).toEqual(["Render", "Photo", "Full screen", "Workshop drawings (PDF)"]);
   });
 
@@ -203,7 +205,7 @@ describe("one toolbar row", () => {
   });
 });
 
-const view: ViewState = { mode: "3d", look: "plain", lighting: "daylight", view: "iso", planView: "front", xray: false, photo: false, full: false, explode: 0, focusJoint: null, open: null, compare: false };
+const view: ViewState = { mode: "3d", look: "plain", lighting: "daylight", view: "iso", planView: "front", xray: false, photo: false, full: false, explode: 0, focusJoint: null, open: null, compare: null };
 const rest = { pointMode: "pick" as PointMode, hasPhoto: true, empty: false, paper: "A4" as const };
 /** What opens in an invented cabinet: a door with a drawer behind it, and a drawer above. */
 const opens: Openable[] = [
@@ -241,13 +243,14 @@ describe("view commands reach the toolbar", () => {
     const tab = readViewCommand({ tab: "make" });
     // Neither can the variations side by side.
     const row = readViewCommand({ compare: true });
+    const versions = readViewCommand({ compareVersions: true });
     // Pulling the piece apart can't go with the photo either.
     const apart = readViewCommand({ explode: 0.5, focusJoint: "rail_in_leg" });
     // Opening it can't go with pulling it apart.
     const open = readViewCommand({ open: 1, openParts: ["door"] });
     // The photo bar's lens, shadow and blend, issue #69.
     const photoBar = readViewCommand({ photoLens: 55, photoShadow: 0.4, blend: true });
-    const routed = [...Object.keys(every), ...Object.keys(orbit), ...Object.keys(tab), ...Object.keys(apart), ...Object.keys(open), ...Object.keys(row), ...Object.keys(photoBar)].filter((k) => k !== "from" && k !== "note");
+    const routed = [...Object.keys(every), ...Object.keys(orbit), ...Object.keys(tab), ...Object.keys(apart), ...Object.keys(open), ...Object.keys(row), ...Object.keys(versions), ...Object.keys(photoBar)].filter((k) => k !== "from" && k !== "note");
     expect(routed.sort()).toEqual(Object.keys(ROUTES).sort());
     const ids = [...allControls(base).keys()];
     for (const [key, home] of Object.entries(ROUTES)) {
@@ -311,12 +314,19 @@ describe("view commands reach the toolbar", () => {
 
   it("stands the variations side by side, together and shut, until something else needs the piece alone (#162)", () => {
     const row = after({ compare: true }, { ...view, explode: 1, xray: true, photo: true });
-    expect(row.state).toMatchObject({ compare: true, explode: 0, open: null, xray: false, photo: false, look: "finished", mode: "3d" });
-    expect(row.controls.get("views.compare")!.on).toBe(true);
+    expect(row.state).toMatchObject({ compare: "colours", explode: 0, open: null, xray: false, photo: false, look: "finished", mode: "3d" });
+    expect(row.controls.get("compare.colours")!.on).toBe(true);
     expect(after({ compare: true }, row.state).state).toEqual(row.state);
-    for (const v of [{ explode: 1 }, { open: 1 }, { seeThrough: true }, { compare: false }]) expect(after(v, row.state).state.compare, JSON.stringify(v)).toBe(false);
-    expect(after({ view: "front" }, row.state).state.compare).toBe(true);
+    for (const v of [{ explode: 1 }, { open: 1 }, { seeThrough: true }, { compare: false }]) expect(after(v, row.state).state.compare, JSON.stringify(v)).toBeNull();
+    expect(after({ view: "front" }, row.state).state.compare).toBe("colours");
     expect(() => readViewCommand({ compare: true, open: 1 })).toThrow(/can't go with/);
+    // The named versions stand in the same row, so one takes the other's place (#163).
+    const versions = after({ compareVersions: true }, row.state);
+    expect(versions.state.compare).toBe("versions");
+    expect(versions.controls.get("compare.versions")!.on).toBe(true);
+    expect(versions.controls.get("compare.colours")!.on).toBe(false);
+    expect(after({ compareVersions: false }, versions.state).state.compare).toBeNull();
+    expect(() => readViewCommand({ compare: true, compareVersions: true })).toThrow(/not both/);
   });
 
   it("puts the design in its room photo for a blend, and pulls nothing apart there (#69)", () => {

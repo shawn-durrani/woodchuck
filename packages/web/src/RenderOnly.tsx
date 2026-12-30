@@ -1,20 +1,22 @@
 // The page the server photographs to make a picture of the open design:
 // just the 3D view, filling the window, in the look, lighting and camera
 // view the address asks for. With preview=<id> it draws the design with
-// that preview's change made, without making it. With compare=1 it stands
-// the colour variations side by side. It marks the page ready
+// that preview's change made, without making it. With compare it stands
+// the colour variations or the named versions side by side. It marks the page ready
 // once the design has arrived and a few frames have drawn, so the shot
 // isn't taken half-built.
 
 import { useEffect, useMemo, useRef } from "react";
 import { applyOps, derive, variationsOf } from "@woodchuck/core";
 import { useServer } from "./api";
+import { NOW, useNamedVersions, versionEntries } from "./namedVersions";
 import { makeRow } from "./row";
 import { LIGHTINGS, type Lighting } from "./components/Lights";
 import { Viewport, type CameraView, type Look, type ViewportApi } from "./components/Viewport";
 
 const VIEWS: CameraView[] = ["iso", "front", "top", "left", "right", "back"];
 const noop = () => {};
+const NONE: never[] = [];
 
 export function RenderOnly({ params }: { params: URLSearchParams }) {
   const { state } = useServer("render");
@@ -23,8 +25,13 @@ export function RenderOnly({ params }: { params: URLSearchParams }) {
   const lighting = (LIGHTINGS.find((l) => l.id === params.get("lighting"))?.id ?? "daylight") as Lighting;
   const view = (VIEWS.find((v) => v === params.get("view")) ?? "iso") as CameraView;
 
+  const compare = params.get("compare");
+  const versions = useNamedVersions(state?.project.slug, state?.milestones ?? NONE, compare === "versions");
+  // The named versions come after the design does.
+  const drawable = state !== null && (compare !== "versions" || versions !== null);
+
   useEffect(() => {
-    if (!state) return;
+    if (!drawable) return;
     let frames = 0;
     let raf = 0;
     const tick = () => {
@@ -33,7 +40,7 @@ export function RenderOnly({ params }: { params: URLSearchParams }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [state !== null]);
+  }, [drawable]);
 
   // A preview's change, worked out on a copy of the design.
   const previewId = params.get("preview");
@@ -49,13 +56,13 @@ export function RenderOnly({ params }: { params: URLSearchParams }) {
     }
   }, [state, previewId]);
 
-  const compare = params.get("compare") === "1";
   const row = useMemo(() => {
     if (!compare || !shown) return null;
+    if (compare === "versions") return versions ? makeRow("render", versionEntries(state!.milestones, versions, shown), NOW) : null;
     const { parts, hardware } = shown.derived;
     const all = variationsOf(shown.design);
     return makeRow("render", all.map((v) => ({ key: v.name, name: v.name, parts, hardware, design: { materials: shown.design.materials, finishes: v.finishes } })), all.find((v) => v.on)?.name ?? "");
-  }, [compare, shown]);
+  }, [compare, shown, versions]);
 
   if (!state || !shown) return null;
   return (

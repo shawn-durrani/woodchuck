@@ -16,6 +16,7 @@ import { applyOps, emptyDesign, type Design, type JointType, type LibraryPart, t
 import type { TurnInput } from "./agent.js";
 import type { Effort, RouteReason } from "./route.js";
 import type { ToolRequest } from "./tools.js";
+import { readMilestones, type Milestone } from "./milestones.js";
 import { DesignHistory } from "./versions.js";
 import { readWorkshop, workshopFromFile, type Workshop } from "./workshop.js";
 
@@ -283,6 +284,8 @@ export class Project {
   backdrop: string | undefined;
   /** Marked to find again: starred designs come first in the list. */
   starred = false;
+  /** Named versions, oldest first. */
+  milestones: readonly Milestone[];
   /** The example this design started from, so the app can say what it is. */
   example: "record_console" | undefined;
   /**
@@ -318,6 +321,7 @@ export class Project {
     this.backdrop = settings.backdrop;
     this.starred = settings.starred === true;
     this.example = settings.example === "record_console" ? "record_console" : undefined;
+    this.milestones = readMilestones(readJson<unknown>(path.join(dir, "milestones.json"), []));
     this.nextId = Math.max(0, ...this.history.map((e) => e.id), ...this.redo.map((e) => e.id)) + 1;
   }
 
@@ -341,6 +345,12 @@ export class Project {
         ...(this.example ? { example: this.example } : {}),
       }),
     );
+  }
+
+  /** Keeps the list of named versions. Only their file is written, since the design is as it was. */
+  setMilestones(all: readonly Milestone[]) {
+    this.milestones = all;
+    writePrivate(path.join(this.dir, "milestones.json"), JSON.stringify(all, null, 2));
   }
 
   /** Saves, and records the design as a version in the history. */

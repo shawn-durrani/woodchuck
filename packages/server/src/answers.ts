@@ -68,6 +68,8 @@ export interface AppState {
   projects?: { slug: string; name: string; starred: boolean; changed: string | null }[];
   /** The design's saved versions, newest first. */
   versions?: { sha: string; author: string; at: string; message: string }[];
+  /** Versions with a name, oldest first. */
+  milestones?: { name: string; sha: string; at: string }[];
   /** The room photo kept with the design, if any. */
   backdrop?: string | null;
   has_openai_key?: boolean;

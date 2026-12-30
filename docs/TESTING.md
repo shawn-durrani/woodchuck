@@ -188,6 +188,10 @@ boxes: moving along it mustn't shift any piece. The row is drawn in the 3D
 view, so check it by hand after a change there. Stand three side by side,
 click each in turn, and nothing should jump.
 
+Named versions are tested for what they mustn't do: change the design, add
+to its history, or take a name that's in use. A name has to last through a
+restart, and a damaged file has to leave the design opening as usual.
+
 ### The server
 
 The server tests in `packages/server/test` drive the whole app through its

@@ -25,10 +25,12 @@ import { Viewport, type CameraView, type ExplodeView, type Look, type OpenView, 
 import { ExplodeBar } from "./components/ExplodeBar";
 import { OpenBar } from "./components/OpenBar";
 import { CompareBar, VariationList } from "./components/Variations";
+import { NamedVersionList, VersionBar } from "./components/NamedVersions";
+import { NOW, useNamedVersions, versionEntries } from "./namedVersions";
 import { makeRow } from "./row";
 import { awayBoxes } from "./spread";
 import { describeView, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type ViewCommand } from "@woodchuck/core";
-import { allControls, applyView, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState } from "./toolbar";
+import { allControls, applyView, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState, type Comparing } from "./toolbar";
 import { shortcutFor, type Shortcut } from "./shortcuts";
 import { isFace } from "./select";
 import { PreviewDrawer, type Drawer } from "./components/PreviewDrawer";
@@ -58,6 +60,9 @@ const around = (boxes: Box[]): Box | null =>
     : null;
 
 /** Where an error shows: beside the control that caused it. */
+/** Held steady, so nothing reloads while the design has none. */
+const NO_MILESTONES: ServerState["milestones"] = [];
+
 type Where = "design" | "history" | "view" | "photo";
 
 /**
@@ -279,8 +284,10 @@ export function App() {
   const [opened, setOpened] = useState<OpenNow | null>(null);
   /** Whether the last change to them glides, as a button does, or jumps, as the slider does. */
   const [openGlide, setOpenGlide] = useState(true);
-  /** The colour variations stand side by side. */
-  const [compare, setCompare] = useState(false);
+  /** What stands side by side: the colour variations, or the named versions. */
+  const [compare, setCompare] = useState<Comparing | null>(null);
+  /** The named version clicked in the row, to go back to. */
+  const [chosenVersion, setChosenVersion] = useState<string | null>(null);
   const [pointMode, setPointMode] = useState<PointMode>("pick");
   const [pins, setPins] = useState<Pin[]>([]);
   const [look, setLook] = useKept<Look>("woodchuck.look", "plain");
@@ -482,7 +489,7 @@ export function App() {
         if (waiting) setGhostPref((p) => hideGhost(waiting, p));
       }
       if (v.open && next.open) frameOpen.current = true;
-      if (v.compare) {
+      if (v.compare || v.compareVersions) {
         setExplodeOn(false);
         setExplode({ amount: 0, glide: true });
         const waiting = liveRef.current;
@@ -630,9 +637,20 @@ export function App() {
   const variations = useMemo(() => (state ? variationsOf(state.design) : []), [state?.design]);
   const variation = variations.find((v) => v.on)?.name ?? null;
   // The other colour variations, beside the one you're on. The plan views, the room photo and a suggested change show it alone, and they come back after.
-  const rowOn = compare && variations.length > 1 && mode === "3d" && !photoUp && !drawn?.ghost;
+  const alongside = mode === "3d" && !photoUp && !drawn?.ghost;
+  const rowOn = compare === "colours" && variations.length > 1 && alongside;
+  const milestones = state?.milestones ?? NO_MILESTONES;
+  const versionsOn = compare === "versions" && milestones.length > 0 && alongside;
+  const loadedVersions = useNamedVersions(state?.project.slug, milestones, versionsOn);
+  const versionRow = useMemo(
+    () => (versionsOn && state && loadedVersions ? versionEntries(milestones, loadedVersions, state) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [versionsOn, loadedVersions, milestones, state?.design, state?.derived],
+  );
   const row = useMemo(() => {
-    if (!rowOn || !state || !variation) return null;
+    if (!state) return null;
+    if (versionRow) return makeRow(`${state.project.slug}:versions:${milestones.map((m) => m.sha).join("/")}`, versionRow, NOW);
+    if (!rowOn || !variation) return null;
     const { parts, hardware } = state.derived;
     return makeRow(
       `${state.project.slug}:${variations.map((v) => v.name).join("/")}`,
@@ -640,9 +658,9 @@ export function App() {
       variation,
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rowOn, state?.design, state?.derived]);
+  }, [rowOn, versionRow, state?.design, state?.derived]);
   // The row comes into view as it's made, or as it gets longer or shorter, from where you're looking.
-  const rowKey = row ? `${state!.project.slug}:${row.others.length}` : "";
+  const rowKey = row ? `${state!.project.slug}:${compare}:${row.others.length}` : "";
   // Put away for a drawing or a suggestion, it comes back as you left it.
   const framedRow = useRef("");
   useEffect(() => {
@@ -654,9 +672,11 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compare, rowKey]);
   const alone = variations.length < 2;
+  const unnamed = milestones.length === 0;
   useEffect(() => {
-    if (alone) setCompare(false);
-  }, [alone]);
+    setCompare((c) => ((c === "colours" && alone) || (c === "versions" && unnamed) ? null : c));
+  }, [alone, unnamed]);
+  useEffect(() => setChosenVersion(null), [compare, state?.design]);
   // A change to the variations is on its way until the design comes back with it.
   const variationKey = JSON.stringify([state?.project.slug, variation, variations.map((v) => v.name)]);
   const [varying, setVarying] = useState<string | null>(null);
@@ -731,7 +751,7 @@ export function App() {
     setExplode({ amount: 0, glide: false });
     setFocusJoint(null);
     setOpened(null);
-    setCompare(false);
+    setCompare(null);
     answering.current = null;
     takenIn.current = slug ?? null;
   }, [slug]);
@@ -949,7 +969,11 @@ export function App() {
       seeThrough: xray,
       explode: explodeOn ? explode.amount : null,
       open: openOn ? { names: openables.filter((i) => opened!.ids.includes(i.id)).map((i) => i.label), amount: opened!.amount } : null,
-      row: row && variation ? { names: variations.map((v) => v.name), on: variation } : null,
+      row: !row
+        ? null
+        : versionRow
+          ? { what: "versions", names: versionRow.map((e) => e.name), on: row.name }
+          : { what: "colours", names: variations.map((v) => v.name), on: row.name },
       joint: focusJoint,
       section: section ? slots.section : null,
       picked: selection,
@@ -1001,7 +1025,11 @@ export function App() {
   const empty = state.derived.parts.length === 0;
 
   const ghostOn = !!drawn?.ghost;
-  const tools = toolbarState(viewNow.current, { pointMode, hasPhoto: !!backdropUrl, empty, paper, ghost: ghostOn, exploded: explodeOn, nothingOpens, nothingToCompare: variations.length > 1 ? null : "Add a colour variation in the Finish tab first." });
+  const tools = toolbarState(viewNow.current, { pointMode, hasPhoto: !!backdropUrl, empty, paper, ghost: ghostOn, exploded: explodeOn, nothingOpens, nothingToCompare: {
+      colours: alone ? "Add a colour variation in the Finish tab first." : null,
+      versions: unnamed ? "Name a version in the History tab first." : null,
+    },
+  });
   const controls = allControls(tools);
   /** Runs a control's action only when the control could: a shortcut never does what a disabled button can't. */
   const can = (id: string) => controls.get(id)?.disabled === false;
@@ -1012,11 +1040,11 @@ export function App() {
     setFitCount((n) => n + 1);
   };
   const toggleSeeThrough = () => {
-    if (!xray) setCompare(false);
+    if (!xray) setCompare(null);
     setXray(!xray);
   };
-  /** Stands the variations side by side, or shows just the one you're on. */
-  const showRow = () => {
+  /** Stands the variations or the named versions side by side. */
+  const showRow = (what: Comparing) => {
     setExplodeOn(false);
     setExplode({ amount: 0, glide: true });
     putAway();
@@ -1024,11 +1052,11 @@ export function App() {
     setMode("3d");
     if (photoOn === "on") setPhotoOn("off");
     setLook("finished");
-    setCompare(true);
+    setCompare(what);
   };
-  const toggleCompare = () => {
-    if (!row) return showRow();
-    setCompare(false);
+  const toggleCompare = (what: Comparing) => {
+    if (compare !== what || !alongside) return showRow(what);
+    setCompare(null);
     const box = wholeBox();
     if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
   };
@@ -1044,7 +1072,7 @@ export function App() {
   };
   const pickVariation = (name: string) => void vary({ action: "pick", variation: name }, `Switch to the colours "${name}"`);
   const addVariation = async () => {
-    if (await vary({ action: "add" }, "Add a colour variation")) showRow();
+    if (await vary({ action: "add" }, "Add a colour variation")) showRow("colours");
   };
   // The plan views, the room photo and a suggested change show the piece together.
   const canExplode = mode === "3d" && !inPhoto && !ghostOn && !empty;
@@ -1060,7 +1088,7 @@ export function App() {
     }
     setFocusJoint(null);
     putAway();
-    setCompare(false);
+    setCompare(null);
     setExplodeOn(true);
     setExplode({ amount: 1, glide: true });
     frameApart.current = true;
@@ -1079,7 +1107,7 @@ export function App() {
     }
     setExplodeOn(false);
     setExplode({ amount: 0, glide: true });
-    setCompare(false);
+    setCompare(null);
     setOpened(openAfter(openables, null, 1));
     setOpenGlide(true);
     frameOpen.current = true;
@@ -1100,7 +1128,7 @@ export function App() {
     if (live && shown) setGhostPref((p) => hideGhost(live.id, p));
     setFocusJoint(id);
     putAway();
-    setCompare(false);
+    setCompare(null);
     setExplodeOn(true);
     setExplode({ amount: 1, glide: true });
     setFrame((f) => ({ box: plan.focus, key: (f?.key ?? 0) + 1 }));
@@ -1405,7 +1433,7 @@ export function App() {
                   open={openView}
                   onApart={setApart}
                   row={row}
-                  onPickRow={pickVariation}
+                  onPickRow={versionRow ? setChosenVersion : pickVariation}
                   mode={pointMode}
                   pins={pins}
                   apiRef={viewportApi}
@@ -1484,7 +1512,19 @@ export function App() {
               onClose={toggleOpen}
             />
           )}
-          {row && <CompareBar busy={!!varying} names={variations.map((v) => v.name)} on={variation} onPick={pickVariation} onAdd={() => void addVariation()} onClose={toggleCompare} />}
+          {row && !versionRow && <CompareBar busy={!!varying} names={variations.map((v) => v.name)} on={variation} onPick={pickVariation} onAdd={() => void addVariation()} onClose={() => toggleCompare("colours")} />}
+          {versionsOn && (
+            <VersionBar
+              entries={versionRow ?? []}
+              on={NOW}
+              chosen={chosenVersion}
+              loading={!versionRow}
+              busy={state.busy}
+              onChoose={setChosenVersion}
+              onError={(e) => fail("view", e)}
+              onClose={() => toggleCompare("versions")}
+            />
+          )}
           {live && mode === "3d" && !draft && (
             <GhostSwitch
               title={live.title}
@@ -1593,20 +1633,30 @@ export function App() {
                 busy={!!varying}
                 names={variations.map((v) => v.name)}
                 on={variation}
-                comparing={!!row}
+                comparing={!!row && !versionRow}
                 cantCompare={ghostOn ? "A suggested change shows on the piece alone. Answer it or hide it first." : null}
                 onPick={pickVariation}
                 onAdd={() => void addVariation()}
                 onRename={(from, to) => void vary({ action: "rename", variation: from, name: to }, `Rename the colours "${from}" to "${to}"`)}
                 onDelete={(name) => void vary({ action: "delete", variation: name }, `Delete the colours "${name}"`)}
-                onCompare={toggleCompare}
+                onCompare={() => toggleCompare("colours")}
               />
             }
           />
         )}
         {tab === "make" && <MakeTab state={state} view={makeView} onView={setMakeView} paper={paper} onPaper={setPaper} notes={notes} onNotes={onNotes} onSaved={note} onSelect={select} />}
         {tab === "check" && <CheckTab state={state} onShowMe={showMe} onAsk={askClaude} />}
-        {tab === "history" && <HistoryTab state={state} />}
+        {tab === "history" && <HistoryTab
+            state={state}
+            named={
+              <NamedVersionList
+                state={state}
+                comparing={versionsOn}
+                cantCompare={ghostOn ? "A suggested change shows on the piece alone. Answer it or hide it first." : null}
+                onCompare={() => toggleCompare("versions")}
+              />
+            }
+          />}
         {allPage && <AllPage state={state} section={allPage.section} onClose={() => setAllPage(null)} />}
       </aside>
       {!rightOpen && <Rail label="Panels" onOpen={() => setRightOpen(true)} />}

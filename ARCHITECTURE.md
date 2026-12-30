@@ -914,6 +914,25 @@ Each colour names the variation it's for, whether you, Claude or another
 chat app chose it. A colour still being saved lands where you meant it, even
 once you've moved to another.
 
+## Named versions stand beside the piece
+
+A colour variation follows the piece as it changes. A named version is the
+piece as it was, and never changes. Each name points at a version the
+design's git history already keeps, so nothing is copied. The names sit in
+`milestones.json` beside the design. Giving a version a name changes no
+design, so it adds no step to undo, and taking the name off leaves the
+version in the history. A design holds up to twelve.
+
+They stand in the same row as the colour variations, one kind at a time.
+The piece as it is comes last, and it's the only one the cut list, checks
+and tools read. The window fetches a version once and works out its parts
+itself, with the same code the server uses. When the piece is just as a
+named version was, it shows once, under that name.
+
+Clicking a version offers to go back to it. That's one change you can undo,
+and it waits for your yes, where picking a colour variation doesn't. Going
+back replaces the whole design.
+
 ## A finish shows while you choose it
 
 A finish shows on the model while you choose it, with no button to press,

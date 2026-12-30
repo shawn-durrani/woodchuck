@@ -119,6 +119,8 @@ export interface ServerState {
   /** The GitHub repository missing tools and approved parts go to, as owner/name, or null while GitHub is off. */
   repo: string | null;
   versions: { sha: string; author: string; at: string; message: string }[];
+  /** Versions with a name, oldest first. */
+  milestones: { name: string; sha: string; at: string }[];
   library: {
     /** Merged parts and pending ones together. */
     parts: LibraryPart[];

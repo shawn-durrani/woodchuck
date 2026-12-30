@@ -17,8 +17,8 @@ export interface PictureRequest {
   height: number;
   /** Draw this preview's change without making it. */
   preview?: string;
-  /** Stand the colour variations side by side. */
-  compare?: true;
+  /** Stand the colour variations, or the named versions, side by side. */
+  compare?: "colours" | "versions";
 }
 
 export type TakePicture = (req: PictureRequest) => Promise<Buffer>;
@@ -162,7 +162,7 @@ async function shoot(baseUrl: string, chrome: string, req: PictureRequest, tidy:
     const cdp = await devtools(page.webSocketDebuggerUrl);
     try {
       await cdp.send("Emulation.setDeviceMetricsOverride", { width: req.width, height: req.height, deviceScaleFactor: 1, mobile: false });
-      const q = new URLSearchParams({ render: "1", look: req.look, lighting: req.lighting, view: req.view, ...(req.preview ? { preview: req.preview } : {}), ...(req.compare ? { compare: "1" } : {}) });
+      const q = new URLSearchParams({ render: "1", look: req.look, lighting: req.lighting, view: req.view, ...(req.preview ? { preview: req.preview } : {}), ...(req.compare ? { compare: req.compare } : {}) });
       await cdp.send("Page.navigate", { url: `${baseUrl}/?${q}` });
       await until(async () => {
         const r = (await cdp.send("Runtime.evaluate", { expression: "document.body.dataset.ready === '1'", returnByValue: true })) as {

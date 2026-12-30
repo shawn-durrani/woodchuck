@@ -237,12 +237,15 @@ async function designAction(a: DesignRequest) {
 /** A version's short id, as woodchuck_history gives it. */
 const shortSha = (sha: string) => sha.slice(0, 7);
 
+/** The named versions, oldest first. */
+const namedList = (s: AppState) => ((s.milestones ?? []).length ? `Named versions, oldest first: ${s.milestones!.map((m) => `"${m.name}" (${shortSha(m.sha)})`).join(", ")}.` : "No version has a name.");
+
 /** The design's saved versions, newest first, by short id. */
 export function versionList(s: AppState, max = 15): string {
   const all = s.versions ?? [];
   if (!all.length) return "There are no saved versions of this design yet.";
   const lines = all.slice(0, max).map((v) => `- ${shortSha(v.sha)}: ${v.message}, ${v.at.slice(0, 16).replace("T", " ")}, by ${v.author === "claude" ? "Woodchuck's Claude" : "the woodworker"}`);
-  return ["Versions of the open design, newest first, by id:", ...lines, ...(all.length > max ? [`and ${all.length - max} older`] : [])].join("\n");
+  return ["Versions of the open design, newest first, by id:", ...lines, ...(all.length > max ? [`and ${all.length - max} older`] : []), ...((s.milestones ?? []).length ? [namedList(s)] : [])].join("\n");
 }
 
 export interface PhotoRequest {
@@ -465,6 +468,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
           .optional()
           .describe('Pull one of the design\'s joints apart on its own, by its id from woodchuck_status, with the rest faded and its section and sizes beside it, for "how does this joint go together" or "what size is that tenon". "" goes back to the whole piece'),
         compare: z.boolean().optional().describe("Stand the design's colour variations side by side, or false for just the one it's on"),
+        compare_versions: z.boolean().optional().describe("Stand the design's named versions beside the piece as it is, or false for just the piece"),
         open: z
           .number()
           .min(0)
@@ -507,6 +511,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         if (a.focus_joint !== undefined) view.focusJoint = a.focus_joint;
         if (a.open !== undefined) view.open = a.open;
         if (a.compare !== undefined) view.compare = a.compare;
+        if (a.compare_versions !== undefined) view.compareVersions = a.compare_versions;
         if (a.open_parts !== undefined) view.openParts = a.open_parts;
         if (a.photo !== undefined) view.photo = a.photo;
         if (a.render) view.render = true;
@@ -581,7 +586,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
     {
       title: "Woodchuck's colour variations",
       description:
-        "Keep several sets of colours for the open design and compare them. Every variation is the same piece with the same sizes, so only the colours differ. add copies the colours it's on under a new name and moves to the copy, so woodchuck_finish then colours that one. pick moves to another, and rename and delete act on the one named. Sending a call twice changes nothing more. Each change is one undo step. To see them in a row, use woodchuck_view with compare, or woodchuck_picture with compare.",
+        "Keep several sets of colours for the open design and compare them. Every variation is the same piece with the same sizes, so only the colours differ. add copies the colours it's on under a new name and moves to the copy, so woodchuck_finish then colours that one. pick moves to another, and rename and delete act on the one named. Sending a call twice changes nothing more. Each change is one undo step. To see them in a row, use woodchuck_view with compare, or woodchuck_picture with compare \"colours\".",
       inputSchema: {
         action: z.enum(["list", "add", "pick", "rename", "delete"]),
         variation: z.string().min(1).max(MAX_VARIATION_NAME).optional().describe("The variation's name, from list. For add, the one to copy, if not the one it's on"),
@@ -863,21 +868,38 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
     {
       title: "Woodchuck's saved versions",
       description:
-        "List the open design's saved versions, newest first, or restore one by its id, as the History tab does. Restoring replaces the whole design with that version, as one change the woodworker can undo, so ask them first and send confirmed true. A design already as that version is left as it is, so calling again is safe. Woodchuck's Claude mustn't be working.",
+        "List the open design's saved versions, newest first, or name one to keep as a milestone, such as \"before the shelf\". name with no version names the design as it is. rename and remove_name change only the name. Named versions can stand side by side, with woodchuck_view's compare_versions or woodchuck_picture. restore goes back to one, by id or by name. Restoring replaces the whole design with that version, as one change the woodworker can undo, so ask them first and send confirmed true. A design already as that version is left as it is, so calling again is safe. Woodchuck's Claude mustn't be working.",
       inputSchema: {
-        action: z.enum(["list", "restore"]),
-        version: z.string().min(4).optional().describe("A version's id, from list. For restore"),
+        action: z.enum(["list", "name", "rename", "remove_name", "restore"]),
+        version: z.string().min(1).optional().describe("A version's id from list, or its name. For name, leave it out to name the design as it is now"),
+        name: z.string().min(1).max(MAX_VARIATION_NAME).optional().describe("The new name, for name and rename"),
         confirmed: z.boolean().optional().describe("For restore: true once the woodworker has said yes"),
       },
     },
-    async ({ action, version, confirmed }) => {
+    async ({ action, version, name, confirmed }) => {
       warmUp();
       try {
         const s = await getState();
         if (action === "list") return text(versionList(s));
-        const found = (s.versions ?? []).filter((v) => version && v.sha.startsWith(version));
+        const named = (s.milestones ?? []).find((m) => version && m.name.toLowerCase() === version.trim().toLowerCase());
+        const tell = async (body: Record<string, unknown>, done: string) => {
+          const r = await fetch(`${BASE}/api/milestones`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+          const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean };
+          if (!r.ok) return text(`Nothing changed. ${j.error ?? r.status}.`);
+          return text(`${j.already ? "That's already so, and nothing changed." : done} ${namedList(await getState())}`);
+        };
+        if (action === "rename" || action === "remove_name") {
+          if (!version) return text(`Nothing changed. Say which named version. ${namedList(s)}`);
+          if (action === "remove_name") return await tell({ action: "remove", name: version }, "Took the name off. The version stays in the history.");
+          if (!name) return text("Nothing changed. Give the new name in name.");
+          return await tell({ action: "rename", name: version, to: name }, "Renamed it.");
+        }
+        if (action === "name" && !name) return text("Nothing changed. Give the name in name.");
+        if (action === "name" && !version) return await tell({ action: "name", name }, `Named the design as it is now "${name}".`);
+        const found = named ? [{ ...named, message: named.name }] : (s.versions ?? []).filter((v) => version && version.length >= 4 && v.sha.startsWith(version));
         if (found.length !== 1) return text(`Nothing changed. ${found.length ? `More than one version starts ${version}, so give more of its id.` : `There's no version ${version ?? "named"}. Call list for the ids.`}`);
         const v = found[0]!;
+        if (action === "name") return await tell({ action: "name", name, sha: v.sha }, `Named version ${shortSha(v.sha)} "${name}".`);
         if (!confirmed) {
           return text(`Nothing changed yet. Restoring ${shortSha(v.sha)}, "${v.message}", replaces the whole design with it, as one change the woodworker can undo. Ask them, then call again with confirmed true.`);
         }
@@ -928,7 +950,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         "Draw the open design as a picture, in the Finished look with its real timber and finishes by default, from a fixed camera. The picture comes back with the result, for you to look at, and a chat that shows a tool's pictures shows it to the woodworker too. With preview true, it draws the preview Woodchuck's Claude is showing as if applied, without applying it. For what their window shows right now, use woodchuck_screenshot.",
       inputSchema: {
         preview: z.boolean().optional().describe("Draw the waiting preview's change instead of the design as it is"),
-        compare: z.boolean().optional().describe("Stand the colour variations side by side, each with its name"),
+        compare: z.enum(["colours", "versions"]).optional().describe("Stand the colour variations, or the named versions, side by side, each with its name"),
         look: z.enum(["finished", "plain"]).optional(),
         lighting: z.enum(["daylight", "evening", "workshop"]).optional(),
         view: z.enum(["iso", "front", "top", "left", "right", "back"]).optional(),
@@ -938,7 +960,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
       warmUp();
       try {
         const q = new URLSearchParams({ look: look ?? "finished", lighting: lighting ?? "daylight", view: view ?? "iso" });
-        if (compare) q.set("compare", "1");
+        if (compare) q.set("compare", compare === "colours" ? "1" : "versions");
         if (preview) {
           const waiting = [...(await getState()).chat].reverse().find((c) => c.kind === "preview" && c.status === "proposed");
           if (!waiting) return text("There's no preview waiting to draw.");
