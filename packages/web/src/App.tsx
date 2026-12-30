@@ -289,6 +289,8 @@ export function App() {
   /** What a click on a surface does while a finish covers the exposed ones. The Finish tab sets it. */
   const tapSurface = useRef<((face: string) => void) | null>(null);
   const [tapping, setTapping] = useState(false);
+  /** The finishes the Finish tab is trying on the model, before they're saved. */
+  const [trying, setTrying] = useState<Record<string, string> | null>(null);
   const onTapSurface = useCallback((tap: ((face: string) => void) | null) => {
     tapSurface.current = tap;
     setTapping(!!tap);
@@ -1321,7 +1323,7 @@ export function App() {
                   pins={pins}
                   apiRef={viewportApi}
                   onSelect={select}
-                  design={drawn!.design}
+                  design={trying && !drawn!.ghost ? { ...drawn!.design, finishes: trying } : drawn!.design}
                   look={look}
                   lighting={lighting}
                   faceMode={faceMode && (pointMode === "pick" || pointMode === "box")}
@@ -1497,6 +1499,7 @@ export function App() {
             look={look}
             onShowFinished={() => setLook("finished")}
             onTapSurface={onTapSurface}
+            onShow={setTrying}
           />
         )}
         {tab === "make" && <MakeTab state={state} view={makeView} onView={setMakeView} paper={paper} onPaper={setPaper} notes={notes} onNotes={onNotes} onSaved={note} onSelect={select} />}

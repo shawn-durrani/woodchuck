@@ -2,7 +2,8 @@
 // selected, all of one timber, or everything in a material), then click a
 // colour. Each click
 // is one undoable change, and Claude hears about it. A fade takes two or
-// three colours, and the grain two, then goes on with its own button. Every
+// three colours, and the grain two. The model shows each as you choose it, and
+// a drag on a slider saves once, when you let go. Every
 // exposed surface can take one finish at once, and then a click on the model
 // takes a surface off it or puts it back. Also sets each
 // material's timber and says how much oil the design needs.
@@ -17,7 +18,9 @@ import {
   FADE_DEFAULTS,
   MAX_FADE_COLOURS,
   MIN_SOFT_THROUGH_PCT,
+  applyOps,
   EXPOSED,
+  finishExposed,
   coverOf,
   type Cover,
   exposedFaces,
@@ -40,6 +43,7 @@ import {
   type FinishPalette,
   type GrainFinish,
   type Material,
+  type Op,
 } from "@woodchuck/core";
 import { post, type ServerState } from "../api";
 import { facesOf, finishTargets } from "../select";
@@ -78,6 +82,49 @@ function grainStrip(speciesId: string, g: GrainFinish): string {
   return `repeating-linear-gradient(to bottom, ${between} 0 4px, ${lines} 4px 6px, ${between} 6px 9px, ${lines} 9px 10px)`;
 }
 
+/** A percentage slider that says when it's still moving, so a drag can save once, when you let go. */
+function Slider({ min, value, onMove }: { min: number; value: number; onMove: (value: number, moving: boolean) => void }) {
+  const box = useRef<HTMLInputElement>(null);
+  const move = useRef(onMove);
+  move.current = onMove;
+  const moving = useRef(false);
+  // React's own onChange fires all through a drag. The browser's fires at the
+  // end of one, but not when it ends where it began, so letting go counts too.
+  useEffect(() => {
+    const el = box.current!;
+    const done = () => {
+      if (moving.current) move.current(Number(el.value), false);
+      moving.current = false;
+    };
+    // An arrow key held down is one move, saved when it comes up.
+    let key = false;
+    const on: Record<string, () => void> = {
+      keydown: () => (key = true),
+      keyup: () => ((key = false), done()),
+      change: () => key || done(),
+      pointerup: done,
+      pointercancel: done,
+      blur: () => ((key = false), done()),
+    };
+    for (const [e, f] of Object.entries(on)) el.addEventListener(e, f);
+    return () => Object.entries(on).forEach(([e, f]) => el.removeEventListener(e, f));
+  }, []);
+  return (
+    <input
+      ref={box}
+      type="range"
+      min={min}
+      max={100}
+      step={1}
+      value={value}
+      onChange={(e) => {
+        moving.current = true;
+        onMove(Number(e.target.value), true);
+      }}
+    />
+  );
+}
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function FinishPanel({
@@ -92,6 +139,7 @@ export function FinishPanel({
   look,
   onShowFinished,
   onTapSurface,
+  onShow,
 }: {
   state: ServerState;
   selection: string[];
@@ -108,6 +156,8 @@ export function FinishPanel({
   onShowFinished: () => void;
   /** Hands over what a click on a surface does, or null for the usual picking. */
   onTapSurface: (tap: ((face: string) => void) | null) => void;
+  /** Hands over the finishes to draw while you're choosing one, or null for the design's own. */
+  onShow: (finishes: Record<string, string> | null) => void;
 }) {
   const { design } = state;
   const parts = state.derived.parts;
@@ -208,19 +258,47 @@ export function FinishPanel({
   // One colour, a fade or two in the grain. The panel opens on whichever the target has, until you choose.
   const has = parseFade(current ?? undefined);
   const hasGrain = parseGrain(current ?? undefined);
-  const targetKey = target ? `${keyOf(target)}|${picked}|${current}` : "";
+  const targetKey = target ? `${state.project.slug}|${keyOf(target)}|${picked}` : "";
   const [mode, setMode] = useState<"one" | "fade" | "grain" | null>(null);
   const [draft, setDraft] = useState<Fade | null>(null);
   const [grainDraft, setGrainDraft] = useState<GrainFinish | null>(null);
-  const [slot, setSlot] = useState(0);
-  useEffect(() => {
+  const [slotAt, setSlot] = useState(0);
+  const dragging = useRef(false);
+  /** The finish last sent, until the design has it. */
+  const sent = useRef<string | null>(null);
+  const seen = useRef<string | null>(null);
+  const clearDrafts = () => {
     setMode(null);
     setDraft(null);
     setGrainDraft(null);
+  };
+  useEffect(() => {
+    dragging.current = false;
+    clearDrafts();
     setSlot(0);
   }, [targetKey]);
+  // What you're choosing, once it's a finish: a fade with one colour throughout isn't yet.
+  const choosing = draft && !draft.colours.every((c) => c === draft.colours[0]) ? fadeFinish(draft) : grainDraft && grainDraft.lines !== grainDraft.between ? grainFinish(grainDraft) : null;
+  const inDesign = covering ? (saved?.finish ?? null) : current;
+  useEffect(() => {
+    if (sending || dragging.current) return;
+    const moved = inDesign !== seen.current;
+    seen.current = inDesign;
+    const arrived = inDesign === sent.current;
+    if (arrived) sent.current = null;
+    if (!draft && !grainDraft) {
+      // Somebody else's change, or an undo, shows as what it is. Your own leaves the choice you've moved on to.
+      if (moved && !arrived) setMode(null);
+      return;
+    }
+    if (!choosing) return;
+    // The design can arrive a moment after the reply, so your choice stays until it matches.
+    const t = setTimeout(clearDrafts, choosing === inDesign ? 0 : 1000);
+    return () => clearTimeout(t);
+  }, [inDesign, sending, choosing]);
   const shown = mode ?? (has ? "fade" : hasGrain ? "grain" : "one");
   const pickMode = (m: "one" | "fade" | "grain") => {
+    clearDrafts();
     setMode(m);
     setSlot(0);
   };
@@ -228,28 +306,53 @@ export function FinishPanel({
   const fade: Fade =
     draft ?? has ?? { ...FADE_DEFAULTS, colours: [start, start === RAW ? "satin_wood_oil/natur" : RAW], across: target?.kind === "materials" || covering ? "piece" : "part" };
   const softest = (colours: string[]) => (colours.length > 2 ? MIN_SOFT_THROUGH_PCT : 0);
-  const editFade = (f: Partial<Fade>) => {
+  const slot = Math.min(slotAt, shown === "fade" ? fade.colours.length - 1 : 1);
+  const isSaved = (finish: string) => !sending && finish === inDesign && (sent.current === null || sent.current === finish);
+  /** Changes the fade and shows it on the model. It saves too, unless a slider is still moving. */
+  const editFade = (f: Partial<Fade>, moving = false) => {
     const next = { ...fade, ...f };
     const ready = { ...next, soft_pct: Math.max(next.soft_pct, softest(next.colours)) };
+    dragging.current = moving;
+    setMode("fade");
+    setGrainDraft(null);
     setDraft(ready);
-    return ready;
+    if (look === "plain") onShowFinished();
+    if (moving || ready.colours.every((c) => c === ready.colours[0])) return;
+    // Back where it started, there's nothing to save.
+    if (isSaved(fadeFinish(ready))) return clearDrafts();
+    void apply(fadeFinish(ready));
   };
-  /** Turns the fade. One that's already over the exposed surfaces turns at once. */
-  const turn = (towards: Face) => {
-    const next = editFade({ towards });
-    if (has && cover && !next.colours.every((c) => c === next.colours[0])) void apply(fadeFinish(next));
+  const editGrain = (g: GrainFinish) => {
+    setMode("grain");
+    setDraft(null);
+    setGrainDraft(g);
+    if (isSaved(g.lines === g.between ? "" : grainFinish(g))) return clearDrafts();
+    if (g.lines !== g.between) void apply(grainFinish(g));
   };
   const grain: GrainFinish = grainDraft ?? hasGrain ?? { lines: start === RAW ? "satin_wood_oil/natur" : RAW, between: start };
   const holds = grainNote(species);
-  const sameColours = fade.colours.every((c) => c === fade.colours[0]);
   /** A swatch goes on the target, or into the colour of the fade or the grain you're choosing. */
   const choose = (id: string) => {
     if (shown === "fade") editFade({ colours: fade.colours.map((c, i) => (i === slot ? id : c)) });
-    else if (shown === "grain") setGrainDraft(slot === 0 ? { ...grain, lines: id } : { ...grain, between: id });
+    else if (shown === "grain") editGrain(slot === 0 ? { ...grain, lines: id } : { ...grain, between: id });
     else void apply(id);
   };
   const lit = shown === "fade" ? fade.colours[slot] : shown === "grain" ? (slot === 0 ? grain.lines : grain.between) : current;
 
+  /** Saves a change. They go one at a time, in the order you asked. */
+  const send = async (ops: unknown[], label: string) => {
+    setSending((n) => n + 1);
+    const reply = queue.current.then(() => post("/api/ops", { ops, label }));
+    queue.current = reply.catch(() => {});
+    try {
+      const r = await reply;
+      if (!r.ok) setError(r.error ?? "That didn't work");
+    } catch {
+      setError("Couldn't reach Woodchuck, so that wasn't saved. Try again");
+    } finally {
+      setSending((n) => n - 1);
+    }
+  };
   /** Puts a finish on every exposed surface but those left out, by "part.face", as one change. */
   const putCover = async (finish: string, extra: string[], off: string[], label: string) => {
     setError(null);
@@ -260,16 +363,7 @@ export function FinishPanel({
     const out = new Set(off);
     known.current = finish;
     setHeld({ finish, on: exposed.filter((k) => !out.has(k)), off, extra });
-    setSending((n) => n + 1);
-    // One at a time, in the order you asked.
-    const sent = queue.current.then(() => post("/api/ops", { ops: [op], label }));
-    queue.current = sent.catch(() => {});
-    try {
-      const r = await sent;
-      if (!r.ok) setError(r.error ?? "That didn't work");
-    } finally {
-      setSending((n) => n - 1);
-    }
+    await send([op], label);
   };
   /** Takes surfaces off the finish over the exposed ones, or puts them on it. */
   const setSurfaces = (keys: string[], on: boolean) => {
@@ -288,6 +382,7 @@ export function FinishPanel({
 
   const apply = async (finish: string | null) => {
     if (!targets.length) return;
+    sent.current = finish;
     if (covering && finish) {
       const off = cover?.off ?? [];
       return putCover(finish, cover?.extra ?? [], off, `Finish every exposed surface${off.length ? ` but ${off.length}` : ""} with ${finishLabel(finish)}`);
@@ -305,11 +400,29 @@ export function FinishPanel({
             ? `${plural(selection.length, "piece")}${allFaces ? "" : ` (${faceFilter.join(", ")})`}`
             : plural(targets.length, "face");
     const label = finish ? `Finish ${what} with ${finishLabel(finish)}` : `Take the finish off ${what}`;
-    const ops: unknown[] = [{ op: "set_finish", targets, finish }];
-    if (finish && hidden.length) ops.push({ op: "set_finish", targets: hidden, finish: null });
-    const r = await post("/api/ops", { ops, label });
-    if (!r.ok) setError(r.error ?? "That didn't work");
+    await send(opsFor(finish), label);
   };
+
+  /** The edits that put a finish on the target. */
+  const opsFor = (finish: string | null): Op[] => [
+    { op: "set_finish", targets, finish },
+    ...(finish && hidden.length ? [{ op: "set_finish" as const, targets: hidden, finish: null }] : []),
+  ];
+  // The model shows what you're choosing before it's saved.
+  const offKey = cover ? `${cover.off.join()}|${cover.extra.join()}` : "";
+  useEffect(() => {
+    if (!choosing || !targets.length) return onShow(null);
+    try {
+      if (!covering) return onShow(applyOps(design, opsFor(choosing)).finishes ?? {});
+      const next = finishExposed(design, parts, choosing, finishTargets(cover?.off ?? [], parts));
+      for (const key of finishTargets(cover?.extra ?? [], parts)) next[key] = choosing;
+      onShow(next);
+    } catch {
+      // A part you'd picked can be deleted by someone else while you choose.
+      onShow(null);
+    }
+  }, [choosing, design, targetKey, offKey]);
+  useEffect(() => () => onShow(null), []);
 
   const setSpecies = async (m: Material, id: string) => {
     setError(null);
@@ -402,7 +515,7 @@ export function FinishPanel({
         </p>
       )}
       {covering && !cover && (
-        <p className="muted small">What you can see from outside with the doors and drawers shut. Put a finish on, then take off any surfaces you don't want.</p>
+        <p className="muted small">What you can see from outside with the doors and drawers shut. Choose a finish, then take off any surfaces you don't want.</p>
       )}
       {cover && (
         <div className="cover-sides" data-place="cover">
@@ -494,9 +607,6 @@ export function FinishPanel({
           <p className="muted small">
             Pick one, then a colour below. {holds ? `${holds}.` : "How strongly the lines show is an estimate, so try a sample first."}
           </p>
-          <button className="primary" disabled={!targets.length || grain.lines === grain.between || grainFinish(grain) === current} onClick={() => void apply(grainFinish(grain))}>
-            Put both colours on
-          </button>
         </div>
       )}
       {shown === "fade" && (
@@ -525,7 +635,7 @@ export function FinishPanel({
           </p>
           <div className="fade-way" role="radiogroup" aria-label="Which way the fade runs">
             {TOWARDS.map(([f, name]) => (
-              <button key={f} role="radio" aria-checked={fade.towards === f} className={`face-chip ${fade.towards === f ? "on" : ""}`} data-place={`towards:${f}`} onClick={() => turn(f)}>
+              <button key={f} role="radio" aria-checked={fade.towards === f} className={`face-chip ${fade.towards === f ? "on" : ""}`} data-place={`towards:${f}`} onClick={() => editFade({ towards: f })}>
                 {name}
               </button>
             ))}
@@ -539,17 +649,14 @@ export function FinishPanel({
           </label>}
           <label className="fade-slider small">
             <span>Where it changes</span>
-            <input type="range" min={0} max={100} step={1} value={fade.at_pct} onChange={(e) => editFade({ at_pct: Number(e.target.value) })} />
+            <Slider min={0} value={fade.at_pct} onMove={(v, moving) => editFade({ at_pct: v }, moving)} />
             <span className="muted">{fade.at_pct}%</span>
           </label>
           <label className="fade-slider small">
             <span>How soft</span>
-            <input type="range" min={softest(fade.colours)} max={100} step={1} value={fade.soft_pct} onChange={(e) => editFade({ soft_pct: Number(e.target.value) })} />
+            <Slider min={softest(fade.colours)} value={fade.soft_pct} onMove={(v, moving) => editFade({ soft_pct: v }, moving)} />
             <span className="muted">{fade.soft_pct}%</span>
           </label>
-          <button className="primary" disabled={!targets.length || sameColours || fadeFinish(fade) === current} onClick={() => void apply(fadeFinish(fade))}>
-            Put the fade on
-          </button>
         </div>
       )}
       <input className="finish-search" placeholder="Search colours by name or number" value={search} onChange={(e) => setSearch(e.target.value)} />

@@ -90,8 +90,19 @@ function along(lo: number, hi: number): number[] {
   return [lo + INSET_MM, ...Array.from({ length: n }, (_, i) => lo + (size * (i + 0.5)) / n), hi - INSET_MM];
 }
 
+/** What each list of parts showed, since a drag asks again and again about the same one. */
+const known = new WeakMap<readonly Seen[], readonly string[]>();
+
 /** Every exposed face, as "part.face", in the parts' order. */
-export function exposedFaces(parts: readonly Seen[]): string[] {
+export function exposedFaces(parts: readonly Seen[]): readonly string[] {
+  const was = known.get(parts);
+  if (was) return was;
+  const found = findExposed(parts);
+  known.set(parts, found);
+  return found;
+}
+
+function findExposed(parts: readonly Seen[]): string[] {
   const real = parts.filter((p) => !p.broken && !p.decor);
   const blockers: Blocker[] = real.map((p) => {
     if (!p.profile) return { id: p.id, box: p.nominal };
