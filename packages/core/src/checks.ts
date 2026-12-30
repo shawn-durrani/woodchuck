@@ -63,7 +63,7 @@ function intersect(a: Box, b: Box): Box {
 }
 
 /** Problems that can come more than once for the same parts, so their words tell them apart. */
-const KEYED_BY_MESSAGE = new Set(["rule_failed", "rule_error", "rule_reads_cut_face", "hardware_nothing_to_buy", "domino_mortise", "fastener_place", "bevel_joint", "bevel_meets_cut"]);
+const KEYED_BY_MESSAGE = new Set(["joint_check", "joint_not_touching", "rule_failed", "rule_error", "rule_reads_cut_face", "hardware_nothing_to_buy", "domino_mortise", "fastener_place", "bevel_joint", "bevel_meets_cut"]);
 
 function keyOf(i: DeriveIssue): string {
   return `${i.code}:${[...i.parts].sort().join(",")}:${KEYED_BY_MESSAGE.has(i.code) ? i.message : ""}`;
@@ -334,12 +334,19 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
   }
 
   const issues: Issue[] = [];
-  const seen = new Set<string>();
+  // The same problem found twice shows once. Two different problems both show, even where they share a key,
+  // so a warning can never stand in for an error.
+  const seen = new Map<string, Set<string>>();
   for (const i of out) {
     const key = keyOf(i);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    issues.push({ ...i, key });
+    const said = seen.get(key);
+    if (!said) {
+      seen.set(key, new Set([i.message]));
+      issues.push({ ...i, key });
+    } else if (!said.has(i.message)) {
+      said.add(i.message);
+      issues.push({ ...i, key: `${key}${i.message}` });
+    }
   }
   const errors = issues.filter((i) => i.severity === "error").length;
   const warnings = issues.length - errors;
