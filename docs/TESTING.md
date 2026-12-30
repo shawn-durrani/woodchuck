@@ -555,6 +555,11 @@ turn, and never leave the typing cursor behind. A message sent during a
 reply that's cut off mid-tool call goes in after its not-run results, and
 answers no plan or question.
 
+The interrupted step tests save a chat as a stop would leave it, open it
+again and send a message. They check the request against the API's rules on
+tool calls, written out in the test. A chat waiting on your answer has to
+work as before, and a healthy chat has to go out byte for byte as saved.
+
 The backup tests run on a clock they're handed. They hold the app to a
 snapshot at every start, taken before the store touches the data, and to
 the interval by the wall clock across a computer's sleep. They check the
