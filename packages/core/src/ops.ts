@@ -85,7 +85,7 @@ export type Op =
   | ({ op: "add_unverified_box" } & UnverifiedBox)
   | { op: "set_plan"; plan: Plan }
   | { op: "set_plan_status"; status: Plan["status"] }
-  | { op: "set_finish"; targets: string[]; finish?: string | null; fade?: { colours: string[]; towards?: Face; at_pct?: number; soft_pct?: number; across?: "part" | "piece" }; grain?: { lines: string; between: string }; except?: string[] }
+  | { op: "set_finish"; targets: string[]; finish?: string | null; fade?: { colours: string[]; towards?: Face; at_pct?: number; soft_pct?: number; across?: "part" | "piece" }; grain?: { lines: string; between: string }; except?: string[]; /** The colour variation to finish, or the one it's on. */ variation?: string }
   /** Adds, picks, renames or deletes a colour variation. add copies the one it's on, or the one named, and moves to the copy. */
   | { op: "set_variation"; action: VariationAction; variation?: string; name?: string }
   | {
@@ -1164,6 +1164,18 @@ function change(d: Design, op: Op): Design {
     }
     case "set_finish": {
       if (!Array.isArray(op.targets) || op.targets.length === 0) throw shapeError("targets");
+      if (op.variation !== undefined) {
+        // Named, so it lands there even if someone has moved to another since it was asked for.
+        const { variation, ...rest } = op;
+        try {
+          const on = d.variation;
+          const there = changeVariation(d, { action: "pick", variation });
+          const done = applyOp(there, rest);
+          return there === d ? done : changeVariation(done, { action: "pick", variation: on! });
+        } catch (e) {
+          throw e instanceof VariationError ? new OpError(e.message) : e;
+        }
+      }
       let finish: string | null;
       try {
         finish = askedFinish(op, op.targets);

@@ -58,7 +58,7 @@ there. The finer points of a tool go in the descriptions of its inputs.
 | `woodchuck_variation` | Lists, adds, picks, renames and deletes the design's colour variations. Each is one undo step. |
 | `woodchuck_set_param` | Sets parameters the design already has straight away, mid-build too, as one undo step. A change over 20%, or to zero or less, waits for the woodworker's yes. Woodchuck's Claude is told after its current step. |
 | `woodchuck_colours` | Lists the Linolie and Osmo colours by number and name. |
-| `woodchuck_view` | Changes what the open window shows: the 3D or plan views, look, lighting, camera, orbit, see-through, exploding, opening drawers and doors, colour variations side by side, the room photo, highlights, the waiting preview, a worked joint, a side panel tab and a render to the downloads. |
+| `woodchuck_view` | Changes what the open window shows: the 3D or plan views, look, lighting, camera, orbit, see-through, exploding, opening doors, variations side by side, the room photo, highlights, the waiting preview, a worked joint, a panel tab and a render to download. |
 | `woodchuck_status` | Sums up the design: its problems, timber, finishes, joint ids, what opens and latest changes by number. |
 | `woodchuck_undo` | Undoes the latest change, named by its number. |
 | `woodchuck_redo` | Puts back the change undone last, named by its number. |
@@ -113,9 +113,10 @@ same `except`. Any fade already over the whole piece is replaced.
 
 `woodchuck_variation` keeps several sets of colours for the one piece.
 `add` copies the colours it's on under a new `name` and moves to the copy,
-so `woodchuck_finish` then colours that one. `pick` moves to another by
+so `woodchuck_finish` then colours that one. Give `woodchuck_finish` a
+`variation` to colour one by name wherever the design is. `pick` moves to another by
 name. Adding a name that's there already, or deleting one that's gone,
-changes nothing.
+changes nothing, and the reply says which one the design is on.
 
 `woodchuck_view` with `compare` stands them in a row in the open window,
 and `woodchuck_picture` with `compare` draws the row with their names. The

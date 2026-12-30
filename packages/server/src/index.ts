@@ -531,6 +531,9 @@ export function createApp(opts: {
           if ((action === "add" || action === "rename") && !name) return json(200, { text: "Nothing changed. Give the new name in name." });
           if (action !== "add" && !variation) return json(200, { text: `Nothing changed. Say which variation. ${list()}` });
           const there = (n: string) => variationNamed(project.design, n);
+          if (action === "add" && there(name!) && !there(name!)!.on) {
+            return json(200, { text: `Nothing changed. There's already a "${name}", but the design is on another. Use pick to move to it. ${list()}` });
+          }
           if ((action === "add" && there(name!)) || (action === "rename" && !there(variation!) && there(name!)) || (action === "delete" && !there(variation!))) {
             return json(200, { text: `That's already so, and nothing changed. ${list()}` });
           }
@@ -564,12 +567,14 @@ export function createApp(opts: {
           const what = called.length > 3 ? `${called.slice(0, 2).join(", ")} and ${called.length - 2} more` : called.join(", ");
           if (b.except !== undefined && !Array.isArray(b.except)) return fail(400, "except must be a list");
           const except = (b.except ?? []).map(String);
-          const op: Op = { op: "set_finish", targets, finish: id, ...(except.length ? { except } : {}) };
+          const variation = typeof b.variation === "string" && b.variation.trim() ? b.variation.replace(/\s+/g, " ").trim() : undefined;
+          const on = variation ? ` on the colours "${variation}"` : "";
+          const op: Op = { op: "set_finish", targets, finish: id, ...(except.length ? { except } : {}), ...(variation ? { variation } : {}) };
           try {
             if (!diffDesigns(project.design, applyOp(project.design, op)).length) {
-              return json(200, { text: `That's already so: ${what} ${targets.length > 1 ? "have" : "has"} ${finishLabel(id)}. Nothing changed.` });
+              return json(200, { text: `That's already so: ${what} ${targets.length > 1 ? "have" : "has"} ${finishLabel(id)}${on}. Nothing changed.` });
             }
-            project.change("you", `${caller.atStart}: finish ${what} with ${finishLabel(id)}`, [op]);
+            project.change("you", `${caller.atStart}: finish ${what} with ${finishLabel(id)}${on}`, [op]);
           } catch (e) {
             if (e instanceof OpError) return json(200, { text: `Woodchuck refused that: ${e.message}` });
             throw e;
@@ -588,7 +593,7 @@ export function createApp(opts: {
           const faint = [...new Set(timbers.flatMap((m) => grainNote(speciesOf(m)) ?? []))];
           return json(200, {
             text:
-              `Done: ${what} now ${id === "raw" ? "bare timber" : `finished with ${finishLabel(id)}`}. It's one change the woodworker can undo, and Woodchuck's Claude will be told.${faint.map((n) => ` ${n}.`).join("")}` +
+              `Done: ${what} now ${id === "raw" ? "bare timber" : `finished with ${finishLabel(id)}`}${on}. It's one change the woodworker can undo, and Woodchuck's Claude will be told.${faint.map((n) => ` ${n}.`).join("")}` +
               (windows ? " The Woodchuck window shows it now." : " No Woodchuck window is open to show it; woodchuck_picture can draw it."),
           });
         }
@@ -651,6 +656,7 @@ export function createApp(opts: {
         case "GET /api/picture": {
           const take = opts.takePicture ?? defaultPicture();
           if (!take) return fail(501, "There's no Chrome on this computer to draw pictures with. Set WOODCHUCK_CHROME to one.");
+          if (url.searchParams.get("compare") === "1" && !url.searchParams.get("preview") && variationsOf(store.project.design).length < 2) return fail(400, "This design has no colour variations to compare yet. Add one with woodchuck_variation");
           const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
             const v = url.searchParams.get(key) as T | null;
             return v && allowed.includes(v) ? v : fallback;

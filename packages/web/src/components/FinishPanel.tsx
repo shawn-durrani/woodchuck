@@ -215,6 +215,8 @@ export function FinishPanel({
   // The faces a colour lands on, as "part.face", and the keys to send.
   const allFaces = faceFilter.length === FACES.length;
   const pieceTargets = finishTargets(selection, parts);
+  /** Which variation a colour is for, so it lands there even if you've moved on by the time it saves. */
+  const forThis = design.variation === undefined ? {} : { variation: design.variation };
   const targets =
     target?.kind === "faces"
       ? finishTargets(faces, parts)
@@ -360,7 +362,7 @@ export function FinishPanel({
     if (look === "plain") onShowFinished();
     // A hidden surface that had it and is taken off has to be named too.
     const dropped = (cover?.extra ?? []).filter((k) => !extra.includes(k));
-    const op = { op: "set_finish", targets: [EXPOSED, ...finishTargets(extra, parts)], finish, except: finishTargets([...off, ...dropped], parts) };
+    const op = { op: "set_finish", targets: [EXPOSED, ...finishTargets(extra, parts)], finish, except: finishTargets([...off, ...dropped], parts), ...forThis };
     const out = new Set(off);
     known.current = finish;
     setHeld({ finish, on: exposed.filter((k) => !out.has(k)), off, extra });
@@ -406,8 +408,8 @@ export function FinishPanel({
 
   /** The edits that put a finish on the target. */
   const opsFor = (finish: string | null): Op[] => [
-    { op: "set_finish", targets, finish },
-    ...(finish && hidden.length ? [{ op: "set_finish" as const, targets: hidden, finish: null }] : []),
+    { op: "set_finish", targets, finish, ...forThis },
+    ...(finish && hidden.length ? [{ op: "set_finish" as const, targets: hidden, finish: null, ...forThis }] : []),
   ];
   // The model shows what you're choosing before it's saved.
   const offKey = cover ? `${cover.off.join()}|${cover.extra.join()}` : "";

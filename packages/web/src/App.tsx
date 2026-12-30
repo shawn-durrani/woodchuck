@@ -275,8 +275,6 @@ export function App() {
   const frameApart = useRef(false);
   /** Frame the piece opened, after Open. */
   const frameOpen = useRef(false);
-  /** Frame the Compare row, once it's there. */
-  const frameRow = useRef(false);
   /** The drawers and doors that are open, and how far, or null with Open off. */
   const [opened, setOpened] = useState<OpenNow | null>(null);
   /** Whether the last change to them glides, as a button does, or jumps, as the slider does. */
@@ -296,7 +294,7 @@ export function App() {
   const tapSurface = useRef<((face: string) => void) | null>(null);
   const [tapping, setTapping] = useState(false);
   /** The finishes the Finish tab is trying on the model, before they're saved. */
-  const [trying, setTrying] = useState<Record<string, string> | null>(null);
+  const [trying, setTrying] = useState<{ on: string | undefined; finishes: Record<string, string> } | null>(null);
   const onTapSurface = useCallback((tap: ((face: string) => void) | null) => {
     tapSurface.current = tap;
     setTapping(!!tap);
@@ -489,7 +487,6 @@ export function App() {
         setExplode({ amount: 0, glide: true });
         const waiting = liveRef.current;
         if (waiting) setGhostPref((p) => hideGhost(waiting, p));
-        frameRow.current = true;
       }
       setCompare(next.compare);
       if (effects.refit) setFitCount((n) => n + 1);
@@ -644,14 +641,26 @@ export function App() {
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowOn, state?.design, state?.derived]);
-  // The row comes into view as it's made, or as it gets longer, from where you're looking.
-  const rowLength = row?.others.length ?? 0;
+  // The row comes into view as it's made, or as it gets longer or shorter, from where you're looking.
+  const rowKey = row ? `${state!.project.slug}:${row.others.length}` : "";
+  // Put away for a drawing or a suggestion, it comes back as you left it.
+  const framedRow = useRef("");
   useEffect(() => {
-    if (!frameRow.current || !row || !drawn) return;
-    frameRow.current = false;
+    if (!compare) framedRow.current = "";
+    if (!compare || !row || !drawn || framedRow.current === rowKey) return;
+    framedRow.current = rowKey;
     const box = around([...drawn.parts.filter((p) => !p.broken).map((p) => p.nominal), ...row.others.map((o) => o.box)]);
     if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
-  }, [row, rowLength]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compare, rowKey]);
+  const alone = variations.length < 2;
+  useEffect(() => {
+    if (alone) setCompare(false);
+  }, [alone]);
+  // A change to the variations is on its way until the design comes back with it.
+  const variationKey = JSON.stringify([state?.project.slug, variation, variations.map((v) => v.name)]);
+  const [varying, setVarying] = useState<string | null>(null);
+  useEffect(() => setVarying(null), [variationKey]);
   // Open frames the piece with everything out, from where you're looking.
   useEffect(() => {
     if (!frameOpen.current || !opened || !drawn) return;
@@ -722,6 +731,7 @@ export function App() {
     setExplode({ amount: 0, glide: false });
     setFocusJoint(null);
     setOpened(null);
+    setCompare(false);
     answering.current = null;
     takenIn.current = slug ?? null;
   }, [slug]);
@@ -1015,7 +1025,6 @@ export function App() {
     if (photoOn === "on") setPhotoOn("off");
     setLook("finished");
     setCompare(true);
-    frameRow.current = true;
   };
   const toggleCompare = () => {
     if (!row) return showRow();
@@ -1024,7 +1033,12 @@ export function App() {
     if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
   };
   const vary = async (op: Record<string, unknown>, label: string) => {
+    if (varying) return false;
+    setVarying(variationKey);
+    // If nothing comes back, the controls free themselves.
+    setTimeout(() => setVarying((v) => (v === variationKey ? null : v)), 10_000);
     const r = await saveInOrder([{ op: "set_variation", ...op }], label);
+    if (!r.ok) setVarying(null);
     say("view", r);
     return r.ok;
   };
@@ -1396,7 +1410,7 @@ export function App() {
                   pins={pins}
                   apiRef={viewportApi}
                   onSelect={select}
-                  design={trying && !drawn!.ghost ? { ...drawn!.design, finishes: trying } : drawn!.design}
+                  design={trying && trying.on === drawn!.design.variation && !drawn!.ghost ? { ...drawn!.design, finishes: trying.finishes } : drawn!.design}
                   look={look}
                   lighting={lighting}
                   faceMode={faceMode && (pointMode === "pick" || pointMode === "box")}
@@ -1470,7 +1484,7 @@ export function App() {
               onClose={toggleOpen}
             />
           )}
-          {row && <CompareBar names={variations.map((v) => v.name)} on={variation} onPick={pickVariation} onAdd={() => void addVariation()} onClose={toggleCompare} />}
+          {row && <CompareBar busy={!!varying} names={variations.map((v) => v.name)} on={variation} onPick={pickVariation} onAdd={() => void addVariation()} onClose={toggleCompare} />}
           {live && mode === "3d" && !draft && (
             <GhostSwitch
               title={live.title}
@@ -1573,9 +1587,10 @@ export function App() {
             look={look}
             onShowFinished={() => setLook("finished")}
             onTapSurface={onTapSurface}
-            onShow={setTrying}
+            onShow={(finishes) => setTrying(finishes && { on: state.design.variation, finishes })}
             variations={
               <VariationList
+                busy={!!varying}
                 names={variations.map((v) => v.name)}
                 on={variation}
                 comparing={!!row}

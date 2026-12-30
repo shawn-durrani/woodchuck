@@ -109,6 +109,12 @@ function finishesAndStock(out: string[], before: Design, after: Design, target: 
     for (const v of gone) out.push(`Removed the colour variation "${v.name}"`);
     if (after.variation && before.variation !== after.variation && !fresh.some((v) => v.name === after.variation)) out.push(`Now on the colour variation "${after.variation}"`);
   }
+  // A colour put on one of the others, wherever the design is.
+  const worn = (f: Record<string, string>) => JSON.stringify(Object.entries(f).sort(([a], [b]) => (a < b ? -1 : 1)));
+  for (const v of vb) {
+    const was = va.find((x) => x.name === v.name);
+    if (was && !v.on && worn(was.finishes) !== worn(v.finishes)) out.push(`Changed the finishes on the colour variation "${v.name}"`);
+  }
   // Finishes, one line per colour, naming at most three targets.
   const fa = before.finishes ?? {};
   const fb = after.finishes ?? {};

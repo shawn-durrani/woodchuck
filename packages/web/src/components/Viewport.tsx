@@ -995,10 +995,22 @@ function RowName({ name, box, on, onPick }: { name: string; box: Box; on: boolea
   useFrame(() => {
     if (!drawing) setDrawing(true);
   });
+  // Listens on the button itself, before the view behind it takes the click for one on empty space and clears what's picked.
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  const own = useCallback((el: HTMLButtonElement | null) => {
+    if (!el) return;
+    for (const kind of ["pointerdown", "pointerup", "click"] as const) {
+      el.addEventListener(kind, (e) => {
+        e.stopPropagation();
+        if (kind === "click") pick.current?.();
+      });
+    }
+  }, []);
   if (!drawing) return null;
   return (
     <Html position={[(box.min[0] + box.max[0]) / 2, box.min[1] - (box.max[1] - box.min[1]) * 0.12, box.max[2]]} center zIndexRange={[4, 0]}>
-      <button type="button" className={`row-name${on ? " on" : ""}`} aria-pressed={on} onClick={onPick}>
+      <button ref={own} type="button" className={`row-name${on ? " on" : ""}`} aria-pressed={on}>
         {name}
       </button>
     </Html>
@@ -1024,7 +1036,7 @@ function RowPart({ p, wood }: { p: DerivedPart; wood: WoodLook | null }) {
 }
 
 /** A piece in the Compare row beside the one you're on, together and shut. A click anywhere on it picks it. */
-const RowModel = memo(function RowModel({ piece, finished, scene, onPick }: { piece: RowPiece; finished: boolean; scene: SceneColours; onPick: (key: string) => void }) {
+const RowModel = memo(function RowModel({ piece, finished, scene, onPick }: { piece: RowPiece; finished: boolean; scene: SceneColours; onPick: (key: string, named: boolean) => void }) {
   const live = useMemo(() => piece.parts.filter((p) => !p.broken), [piece]);
   const whole = useMemo(() => pieceBox(piece.parts), [piece]);
   return (
@@ -1034,7 +1046,7 @@ const RowModel = memo(function RowModel({ piece, finished, scene, onPick }: { pi
         onClick={(e: ThreeEvent<MouseEvent>) => {
           e.stopPropagation();
           // A drag that turned the view isn't a pick.
-          if (e.delta <= 4) onPick(piece.key);
+          if (e.delta <= 4) onPick(piece.key, false);
         }}
       >
         {live.map((p) => (
@@ -1049,7 +1061,7 @@ const RowModel = memo(function RowModel({ piece, finished, scene, onPick }: { pi
           )),
         )}
       </group>
-      <RowName name={piece.name} box={piece.box} on={false} onPick={() => onPick(piece.key)} />
+      <RowName name={piece.name} box={piece.box} on={false} onPick={() => onPick(piece.key, true)} />
     </>
   );
 });
@@ -1163,7 +1175,10 @@ export function Viewport({
   const modeNow = useRef(mode);
   modeNow.current = mode;
   // Held steady, so the row's models draw again only when they change.
-  const onRow = useCallback((key: string) => modeNow.current !== "pan" && pickRow.current?.(key), []);
+  const onRow = useCallback((key: string, named: boolean) => {
+    // A name always answers. The model does only with Select, as the other tools have their own use for a click.
+    if (named || modeNow.current === "pick") pickRow.current?.(key);
+  }, []);
   const rowBoxes = useMemo(() => row?.others.map((o) => o.box), [row]);
   const [hover, setHover] = useState<string | null>(null);
   const [jointHover, setJointHover] = useState<string | null>(null);

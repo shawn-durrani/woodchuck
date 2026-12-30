@@ -910,9 +910,9 @@ together and shut, and a click anywhere on one moves you to it. The camera
 moves along with you, so the row holds still. Exploding, opening and
 see-through show one piece, so each puts the row away.
 
-A colour still being saved lands before you move to another variation. The
-window sends the two in the order you made them, so a colour can't go on
-the wrong one.
+Each colour names the variation it's for, whether you, Claude or another
+chat app chose it. A colour still being saved lands where you meant it, even
+once you've moved to another.
 
 ## A finish shows while you choose it
 

@@ -6,19 +6,21 @@ import { useEffect, useState } from "react";
 import { MAX_VARIATIONS, MAX_VARIATION_NAME } from "@woodchuck/core";
 
 export interface VariationActions {
+  /** A change to them is on its way, so a second click can't act on the next one along. */
+  busy: boolean;
   onPick: (name: string) => void;
   onAdd: () => void;
 }
 
-function Chips({ names, on, onPick, onAdd }: { names: string[]; on: string | null } & VariationActions) {
+function Chips({ names, on, busy, onPick, onAdd }: { names: string[]; on: string | null } & VariationActions) {
   return (
     <div className="open-items" role="group" aria-label="Colour variations">
       {names.map((n) => (
-        <button key={n} type="button" className={n === on ? "on" : ""} aria-pressed={n === on} title={n === on ? "The one you're colouring" : `Colour ${n}`} onClick={() => n !== on && onPick(n)}>
+        <button key={n} type="button" className={n === on ? "on" : ""} aria-pressed={n === on} disabled={busy} title={n === on ? "The one you're colouring" : `Colour ${n}`} onClick={() => n !== on && onPick(n)}>
           {n}
         </button>
       ))}
-      <button type="button" disabled={names.length >= MAX_VARIATIONS} title={names.length >= MAX_VARIATIONS ? `A design holds up to ${MAX_VARIATIONS}` : "Copy the one you're on, to try other colours"} onClick={onAdd}>
+      <button type="button" disabled={busy || names.length >= MAX_VARIATIONS} title={names.length >= MAX_VARIATIONS ? `A design holds up to ${MAX_VARIATIONS}` : "Copy the one you're on, to try other colours"} onClick={onAdd}>
         + Copy
       </button>
     </div>
@@ -58,7 +60,7 @@ export function VariationList({
       {!on ? (
         <p className="small muted">
           Try other colours on a copy, side by side.{" "}
-          <button className="link" onClick={a.onAdd}>
+          <button className="link" disabled={a.busy} onClick={a.onAdd}>
             Add a copy
           </button>
         </p>
@@ -71,10 +73,10 @@ export function VariationList({
               <button className="link" title={cantCompare ?? "Stand them in a row in the 3D view"} disabled={cantCompare !== null} aria-pressed={comparing} onClick={onCompare}>
                 {comparing ? "Show one" : "Show side by side"}
               </button>
-              <button className="link" onClick={() => setNaming(on)}>
+              <button className="link" disabled={a.busy} onClick={() => setNaming(on)}>
                 Rename
               </button>
-              <button className="link" title={`Delete ${on}. Undo brings it back`} onClick={() => onDelete(on)}>
+              <button className="link" disabled={a.busy} title={`Delete ${on}. Undo brings it back`} onClick={() => onDelete(on)}>
                 Delete
               </button>
             </div>

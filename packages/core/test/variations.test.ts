@@ -1,7 +1,7 @@
 // Colour variations: the same piece in other finishes, kept in the design.
 
 import { describe, expect, it } from "vitest";
-import { applyOp, applyOps, changeVariation, cutList, derive, diffDesigns, emptyDesign, MAX_VARIATIONS, variationsHold, variationsOf, type Design, type Op } from "../src/index.js";
+import { applyOp, applyOps, changeVariation, cutList, derive, diffDesigns, emptyDesign, MAX_VARIATIONS, variationNamed, variationsHold, variationsOf, type Design, type Op } from "../src/index.js";
 import { cabinetOps } from "./cabinet.js";
 
 const cabinet = (...more: Op[]) => applyOps(emptyDesign("Trial cabinet"), [...cabinetOps(), ...more]);
@@ -93,5 +93,20 @@ describe("colour variations", () => {
 
   it("refuses an action it doesn't know", () => {
     expect(() => changeVariation(start(), { action: "paint" as "add" })).toThrow(/action must be/);
+  });
+
+  it("puts a finish on the variation it names, wherever the design is", () => {
+    const d = cabinet({ op: "set_variation", action: "add", name: "Dark" }, { op: "set_variation", action: "pick", variation: "Colours 1" });
+    const done = applyOps(d, [{ op: "set_finish", targets: ["material:ply"], finish: "moskva", variation: "dark" }]);
+    expect(done.variation).toBe("Colours 1");
+    expect(done.finishes).toEqual(d.finishes);
+    expect(variationNamed(done, "Dark")!.finishes["material:ply"]).toMatch(/moskva/);
+    expect(diffDesigns(d, done).join()).toMatch(/Dark/);
+    expect(applyOps(done, [{ op: "set_finish", targets: ["material:ply"], finish: "delft", variation: "Colours 1" }]).finishes!["material:ply"]).toMatch(/delft/);
+    expect(() => applyOps(d, [{ op: "set_finish", targets: ["material:ply"], finish: "moskva", variation: "Gone" }])).toThrow(/no variation called/);
+  });
+
+  it("refuses a file whose current variation isn't a name", () => {
+    expect(variationsHold({ variations: [{ name: "Pale" }, { name: "Dark" }], variation: ["Dark"] })).toBe(false);
   });
 });

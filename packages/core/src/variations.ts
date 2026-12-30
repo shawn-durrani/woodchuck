@@ -114,5 +114,5 @@ export function variationsHold(d: { variations?: unknown; variation?: unknown })
   const names = all.map((v) => (v && typeof v === "object" && typeof v.name === "string" ? v.name : ""));
   if (names.some((n) => !n || n.length > MAX_VARIATION_NAME || n !== n.replace(/\s+/g, " ").trim()) || new Set(names.map((n) => n.toLowerCase())).size !== names.length) return false;
   const held = (f: unknown) => f === undefined || (!!f && typeof f === "object" && !Array.isArray(f) && Object.values(f).every((x) => typeof x === "string"));
-  return all.every((v) => held(v.finishes) && !(v.name === d.variation && v.finishes !== undefined)) && names.includes(String(d.variation));
+  return all.every((v) => held(v.finishes) && !(v.name === d.variation && v.finishes !== undefined)) && typeof d.variation === "string" && names.includes(d.variation);
 }

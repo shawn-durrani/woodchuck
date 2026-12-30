@@ -838,6 +838,15 @@ describe("woodchuck_variation", () => {
     await tool("woodchuck_finish", { targets: ["material:oak25"], finish: "moskva" });
     expect((await design()).finishes!["material:oak25"]).toMatch(/moskva/);
     const picked = await twice({ action: "pick", variation: "Colours 1" });
+    // Adding one that's there doesn't move to it, and says so.
+    expect((await tool("woodchuck_variation", { action: "add", name: "Dark" })).text).toMatch(/already a "Dark", but the design is on another/);
+    // A colour can name the one it's for.
+    const named = { targets: ["material:oak25"], finish: "delft", variation: "Dark" };
+    expect((await tool("woodchuck_finish", named)).text).toMatch(/on the colours "Dark"/);
+    const coloured = await design();
+    expect(coloured.finishes?.["material:oak25"]).toBeUndefined();
+    expect((await tool("woodchuck_finish", named)).text).toMatch(/Nothing changed/);
+    expect(await design()).toEqual(coloured);
     expect(picked.after.finishes?.["material:oak25"]).toBeUndefined();
 
     expect((await twice({ action: "rename", variation: "Colours 1", name: "Pale" })).after.variations!.map((v) => v.name)).toEqual(["Pale", "Dark"]);

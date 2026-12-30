@@ -234,6 +234,7 @@ export const TOOLS: Tool[] = [
           items: { type: "string" },
           description: 'What to finish: "piece:exposed" for every exposed surface, "material:<id>", "<part>" or "<part>.<face>". An array original such as "shelf" covers all its copies; "shelf#2" is one copy and "shelf#1" the original alone',
         },
+        variation: { type: "string", description: "The colour variation to finish. When the design has variations, always name it, since the woodworker can move to another while you work" },
         except: {
           type: "array",
           items: { type: "string" },
