@@ -535,16 +535,26 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
     {
       title: "Change colours in Woodchuck",
       description:
-        "Put a finish on part of the open Woodchuck design straight away, without asking Woodchuck's Claude: fast, for trying colours. targets use the ids from woodchuck_status: \"material:<id>\" for everything in a material, a part id for a whole piece (an array's original covers its copies; \"part#2\" is one copy), or \"part.face\" with a face of left, right, bottom, top, back or front. A colour on a material or whole piece replaces colours set inside it. finish is a colour name or number from woodchuck_colours, such as \"amsterdam\", \"13\" or \"3044\", or \"raw\" for bare timber. It works while Woodchuck's Claude is mid-build too, as its own undo step. The window shows it at once, and Woodchuck's Claude is told after its current step, or on its next turn. Use woodchuck_ask instead for anything beyond colours.",
+        "Put a finish on part of the open Woodchuck design straight away, without asking Woodchuck's Claude: fast, for trying colours. targets use the ids from woodchuck_status: \"material:<id>\" for everything in a material, a part id for a whole piece (an array's original covers its copies; \"part#2\" is one copy), or \"part.face\" with a face of left, right, bottom, top, back or front. A colour on a material or whole piece replaces colours set inside it. finish is a colour name or number from woodchuck_colours, such as \"amsterdam\", \"13\" or \"3044\", or \"raw\" for bare timber. Give fade instead to run one colour into another. It works while Woodchuck's Claude is mid-build too, as its own undo step. The window shows it at once, and Woodchuck's Claude is told after its current step, or on its next turn. Use woodchuck_ask instead for anything beyond colours.",
       inputSchema: {
         targets: z.array(z.string()).min(1),
-        finish: z.string().min(1),
+        finish: z.string().min(1).optional().describe("One colour. Give this or fade, not both"),
+        fade: z
+          .object({
+            colours: z.array(z.string().min(1)).min(2).max(3).describe('Two or three colours in order, named as for finish. "raw" is bare timber'),
+            towards: z.enum(["left", "right", "bottom", "top", "back", "front"]).optional().describe("The face the last colour ends up at. Default bottom, so it runs down"),
+            at_pct: z.number().min(0).max(100).optional().describe("Where the middle of the change sits, as a percentage of the way from the first colour's end. Default 50"),
+            soft_pct: z.number().min(0).max(100).optional().describe("How much of the length the change takes, as a percentage. 100, the default, is all of it, and 0 a hard line. Three colours take at least 10"),
+            across: z.enum(["part", "piece"]).optional().describe("part runs over each target's own length. piece runs once over the whole piece, so a top and its legs share one fade. Default: piece when a material is among the targets, otherwise part"),
+          })
+          .optional()
+          .describe("A finish that runs from one colour to the next, or to bare timber, with the grain showing through"),
       },
     },
-    async ({ targets, finish }) => {
+    async ({ targets, finish, fade }) => {
       warmUp();
       try {
-        return text((await ask("/api/mcp/finish", { targets, finish })).text);
+        return text((await ask("/api/mcp/finish", { targets, finish, fade })).text);
       } catch (e) {
         return unreachable(e);
       }

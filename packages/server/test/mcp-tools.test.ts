@@ -187,6 +187,32 @@ describe("the MCP tools while Claude builds", () => {
   });
 });
 
+describe("woodchuck_finish with a fade", () => {
+  const url = () => process.env.WOODCHUCK_URL!;
+  const state = async () => (await (await fetch(`${url()}/api/state`)).json()) as { design: { finishes?: Record<string, string> }; history?: unknown[] };
+
+  it("puts a fade on, and sent twice makes one change", async () => {
+    const ops = [{ op: "define_material", id: "oak40", name: "40 mm oak", kind: "solid", thickness_mm: 40, grained: true, species: "white_oak" }];
+    await fetch(`${url()}/api/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops }) });
+    const fade = { colours: ["moskva", "raw"], towards: "bottom", at_pct: 60, soft_pct: 40 };
+    const once = await tool("woodchuck_finish", { targets: ["material:oak40"], fade });
+    expect(once.text).toMatch(/^Done: material:oak40 now finished with a fade from 47 Moskva to bare timber, going down over the whole piece\./);
+    const after = await state();
+    expect(after.design.finishes!["material:oak40"]).toBe("fade:piece:bottom:60:40:satin_wood_oil/moskva>raw");
+    const twice = await tool("woodchuck_finish", { targets: ["material:oak40"], fade });
+    expect(twice.text).toMatch(/^That's already so: .* Nothing changed\.$/);
+    expect(await state()).toEqual(after);
+  });
+
+  it("changes nothing for a colour it doesn't know, or with both or neither given", async () => {
+    const before = await state();
+    expect((await tool("woodchuck_finish", { targets: ["material:oak40"], fade: { colours: ["moskva", "mauve"] } })).text).toMatch(/^Nothing changed\. "mauve" isn't a colour/);
+    expect((await tool("woodchuck_finish", { targets: ["material:oak40"], finish: "raw", fade: { colours: ["moskva", "raw"] } })).text).toMatch(/^Nothing changed\. Give finish/);
+    expect((await tool("woodchuck_finish", { targets: ["material:oak40"] })).text).toMatch(/^Nothing changed\. Give finish/);
+    expect(await state()).toEqual(before);
+  });
+});
+
 /** An open window, keeping each view change the app sends it. */
 async function windowOpen() {
   const ws = new WebSocket(`${process.env.WOODCHUCK_URL!.replace("http", "ws")}/ws`);

@@ -1,7 +1,8 @@
 // The Finish tab: choose what to finish (the faces or pieces you've
 // selected, all of one timber, or everything in a material), then click a
 // colour. Each click
-// is one undoable change, and Claude hears about it. Also sets each
+// is one undoable change, and Claude hears about it. A fade takes two or
+// three colours, then goes on with its own button. Also sets each
 // material's timber and says how much oil the design needs.
 
 import { useEffect, useState } from "react";
@@ -11,13 +12,20 @@ import {
   SPECIES,
   SPECIES_IDS,
   FACES,
+  FADE_DEFAULTS,
+  MAX_FADE_COLOURS,
+  MIN_SOFT_THROUGH_PCT,
+  fadeColour,
+  fadeFinish,
   finishOn,
   finishSchedule,
   finishesWithin,
   finishLabel,
   finishedColour,
+  parseFade,
   speciesOf,
   type Face,
+  type Fade,
   type FinishColour,
   type FinishPalette,
   type Material,
@@ -32,6 +40,22 @@ const SHOWN = [...PALETTES].sort((a, b) => a.colours.length - b.colours.length);
 
 const FACE_LABEL: Record<Face, string> = { top: "Top", bottom: "Bottom", front: "Front", back: "Back", left: "Left", right: "Right" };
 const FACE_ORDER: Face[] = ["top", "bottom", "front", "back", "left", "right"];
+
+/** Which way each face lies, for the fade's direction. */
+const TOWARDS: [Face, string][] = [
+  ["bottom", "Down"],
+  ["top", "Up"],
+  ["left", "Left"],
+  ["right", "Right"],
+  ["front", "To the front"],
+  ["back", "To the back"],
+];
+
+/** A strip of a fade as it looks on a timber, for a CSS background. */
+function fadeStrip(speciesId: string, f: Fade): string {
+  const s = SPECIES[speciesId]!;
+  return `linear-gradient(to right, ${Array.from({ length: 21 }, (_, i) => `${fadeColour(s, f, i / 20)} ${i * 5}%`).join(", ")})`;
+}
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -132,6 +156,31 @@ export function FinishPanel({
     }
     return found.size === 1 ? [...found][0]! : found.size ? "mixed" : null;
   })();
+
+  // One colour, or a fade. The panel opens on whichever the target has, until you choose.
+  const has = parseFade(current ?? undefined);
+  const targetKey = target ? `${keyOf(target)}|${picked}|${current}` : "";
+  const [mode, setMode] = useState<"one" | "fade" | null>(null);
+  const [draft, setDraft] = useState<Fade | null>(null);
+  const [slot, setSlot] = useState(0);
+  useEffect(() => {
+    setMode(null);
+    setDraft(null);
+    setSlot(0);
+  }, [targetKey]);
+  const fading = mode ? mode === "fade" : has !== null;
+  const start = current && current !== "mixed" && !has ? current : RAW;
+  const fade: Fade =
+    draft ?? has ?? { ...FADE_DEFAULTS, colours: [start, start === RAW ? "satin_wood_oil/natur" : RAW], across: target?.kind === "materials" ? "piece" : "part" };
+  const softest = (colours: string[]) => (colours.length > 2 ? MIN_SOFT_THROUGH_PCT : 0);
+  const editFade = (f: Partial<Fade>) => {
+    const next = { ...fade, ...f };
+    setDraft({ ...next, soft_pct: Math.max(next.soft_pct, softest(next.colours)) });
+  };
+  const sameColours = fade.colours.every((c) => c === fade.colours[0]);
+  /** A swatch goes on the target, or into the fade colour you're choosing. */
+  const choose = (id: string) => (fading ? editFade({ colours: fade.colours.map((c, i) => (i === slot ? id : c)) }) : void apply(id));
+  const lit = fading ? fade.colours[slot] : current;
 
   const apply = async (finish: string | null) => {
     if (!targets.length) return;
@@ -271,6 +320,73 @@ export function FinishPanel({
       </div>
       {faceMode && <p className="muted small">Click faces to pick them; shift-click adds or removes one. In Box mode, dragging takes every face inside, hidden ones too.</p>}
       {error && <p className="form-error">{error}</p>}
+      <div className="row">
+        <span className="muted small">Finish with</span>
+        <div className="seg" role="group" aria-label="One colour or a fade">
+          <button className={fading ? "" : "on"} aria-pressed={!fading} onClick={() => setMode("one")} title="The same colour all over">
+            One colour
+          </button>
+          <button className={fading ? "on" : ""} aria-pressed={fading} onClick={() => setMode("fade")} title="One colour running into another, or into bare timber">
+            A fade
+          </button>
+        </div>
+      </div>
+      {fading && (
+        <div className="fade-editor" data-place="fade">
+          <div className="fade-strip" style={{ background: fadeStrip(species.id, fade) }} role="img" aria-label="How the fade looks, from its start to its end" />
+          <div className="fade-colours" role="radiogroup" aria-label="Which colour of the fade a swatch sets">
+            {fade.colours.map((c, i) => (
+              <button key={i} role="radio" aria-checked={slot === i} className={`fade-colour ${slot === i ? "on" : ""}`} onClick={() => setSlot(i)}>
+                <span className="muted small">{i === 0 ? "From" : i === fade.colours.length - 1 ? "To" : "Through"}</span>
+                <span>{c === RAW ? "Bare timber" : finishLabel(c)}</span>
+              </button>
+            ))}
+          </div>
+          <p className="muted small">
+            Pick one, then a colour below.{" "}
+            <button
+              className="link"
+              onClick={() => {
+                const three = fade.colours.length === MAX_FADE_COLOURS;
+                editFade({ colours: three ? [fade.colours[0]!, fade.colours[2]!] : [fade.colours[0]!, RAW, fade.colours[1]!] });
+                setSlot(three ? 0 : 1);
+              }}
+            >
+              {fade.colours.length === MAX_FADE_COLOURS ? "Take out the middle colour" : "Add a middle colour"}
+            </button>
+          </p>
+          <label className="row small">
+            <span>Runs</span>
+            <select value={fade.towards} onChange={(e) => editFade({ towards: e.target.value as Face })}>
+              {TOWARDS.map(([f, name]) => (
+                <option key={f} value={f}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="row small">
+            <span>Over</span>
+            <select value={fade.across} onChange={(e) => editFade({ across: e.target.value as Fade["across"] })}>
+              <option value="part">Each part</option>
+              <option value="piece">The whole piece</option>
+            </select>
+          </label>
+          <label className="fade-slider small">
+            <span>Where it changes</span>
+            <input type="range" min={0} max={100} step={1} value={fade.at_pct} onChange={(e) => editFade({ at_pct: Number(e.target.value) })} />
+            <span className="muted">{fade.at_pct}%</span>
+          </label>
+          <label className="fade-slider small">
+            <span>How soft</span>
+            <input type="range" min={softest(fade.colours)} max={100} step={1} value={fade.soft_pct} onChange={(e) => editFade({ soft_pct: Number(e.target.value) })} />
+            <span className="muted">{fade.soft_pct}%</span>
+          </label>
+          <button className="primary" disabled={!targets.length || sameColours || fadeFinish(fade) === current} onClick={() => void apply(fadeFinish(fade))}>
+            Put the fade on
+          </button>
+        </div>
+      )}
       <input className="finish-search" placeholder="Search colours by name or number" value={search} onChange={(e) => setSearch(e.target.value)} />
       <h4>Finishes</h4>
       <p className="muted small swatch-legend">
@@ -280,7 +396,7 @@ export function FinishPanel({
       </p>
       <div className="swatches">
         {!q && (
-          <button className={`swatch ${current === RAW ? "on" : ""}`} data-place={`swatch:${RAW}`} title="Bare timber, no finish" onClick={() => void apply(RAW)}>
+          <button className={`swatch ${lit === RAW ? "on" : ""}`} data-place={`swatch:${RAW}`} title="Bare timber, no finish" onClick={() => choose(RAW)}>
             <span className="chip-colour" style={{ background: finishedColour(species.id, RAW) }} />
             <span className="swatch-name">Bare timber</span>
           </button>
@@ -295,11 +411,11 @@ export function FinishPanel({
               return (
                 <button
                   key={id}
-                  className={`swatch ${current === id ? "on" : ""}`}
+                  className={`swatch ${lit === id ? "on" : ""}`}
                   data-place={`swatch:${id}`}
                  
                   title={`${p.maker} ${p.name} ${label}.${c.note ? ` ${c.note}.` : ""} ${photo && c.swatch ? `Left: on ${species.name}, estimated. Right: ${p.maker}'s photo on ${photo}.` : `On ${species.name}, estimated.`}`}
-                  onClick={() => void apply(id)}
+                  onClick={() => choose(id)}
                 >
                   <span className="chip-colour">
                     <span style={{ background: finishedColour(species.id, id) }} />

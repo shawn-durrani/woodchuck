@@ -6,7 +6,7 @@
 // result shows by itself, such as the ghost of a suggested change, has no
 // place to go. Kept free of React so the tests can hold it.
 
-import { finishLabel, jointPartId, paramShortLabel, shapeSig, type DerivedPart, type Design } from "@woodchuck/core";
+import { finishLabel, jointPartId, paramShortLabel, parseFade, shapeSig, type DerivedPart, type Design } from "@woodchuck/core";
 import { partNamer } from "./names";
 import type { MakeView, Tab } from "./tabs";
 
@@ -307,7 +307,7 @@ export function describe(place: Place, look: Lookup): Described {
       pick = real(parts.pick);
       frame = real(parts.frame);
       marks = [
-        ...(seen.finish ? [`swatch:${seen.finish}`] : []),
+        ...(seen.finish ? [parseFade(seen.finish) ? "fade" : `swatch:${seen.finish}`] : []),
         ...new Set(seen.targets.map((t) => (t.startsWith("material:") ? `target:${t}` : "target:parts"))),
       ];
       break;

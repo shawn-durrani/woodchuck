@@ -864,6 +864,16 @@ The finished view draws grain from each species' own figures, such as ring
 spacing and ply thickness. Nothing is a photo of wood, so there's nothing
 to license.
 
+A finish can fade through two or three colours, one of which can be bare
+timber. It's stored as one line of text in the same place as a single
+colour, so history, undo and copies needed no change. A fade runs towards
+one face of the part, or of the whole piece, so a top and its legs can
+share one. The 3D view works out the wood under both colours at each point
+and mixes them in linear light, so the grain runs on through the change.
+The plan views draw the same mix as a gradient. The oil needed counts each
+colour by the share of the face it covers. A real fade overlaps its colours,
+so allow a little more.
+
 ## One screen, and Claude drives it
 
 The window is one screen, whoever is driving. The chat sits on the left,
@@ -935,7 +945,7 @@ goes only when it's asked for.
 The pictures Claude looks at are plan views drawn on the server, with no
 browser, so they're quick and need no key to test. They come in the plain
 look or the finished one. The finished look gives each face the average
-colour of its timber with its finish on it. That's the same arithmetic as
+colour of its timber with its finish on it, or a gradient for a fade. That's the same arithmetic as
 the 3D view's Finished look, without the grain or the lighting, so Claude
 can check the colours before it says they're on.
 

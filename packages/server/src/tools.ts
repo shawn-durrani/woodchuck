@@ -165,7 +165,7 @@ export const MAX_EDITS = 40;
 const FINISH_HELP =
   `Put a finish on a material, whole parts or single faces. A face beats its part, and a part beats its material; anything unfinished is bare timber ("raw"). ` +
   `A colour on a material or a whole part replaces colours already set inside it, so set the broad colour first, then any exceptions. ` +
-  `Name a finish as palette/colour, or just the colour's name or number. Set each material's species with define_material so the finished view shows the right timber. ` +
+  `Name a finish as palette/colour, or just the colour's name or number. For a colour that runs into another, or into bare timber, give fade instead of finish. Set each material's species with define_material so the finished view shows the right timber. ` +
   PALETTES.map(
     (p) =>
       `${p.maker} ${p.name} (${p.id}): ${p.source.toLowerCase()}; elsewhere the app estimates, so suggest a sample first. Colours (number id${p.photographed_on ? " #colour" : ""}): ` +
@@ -232,10 +232,23 @@ export const TOOLS: Tool[] = [
         },
         finish: {
           type: ["string", "null"],
-          description: 'A colour name or number such as "amsterdam" or "13", "natur" for clear oil, "raw" for bare timber, or null to clear the targets so they fall back',
+          description: 'A colour name or number such as "amsterdam" or "13", "natur" for clear oil, "raw" for bare timber, or null to clear the targets so they fall back. Leave it out when you give fade',
+        },
+        fade: {
+          ...obj(
+            {
+              colours: { type: "array", items: { type: "string" }, description: 'Two or three colours in order, named as for finish. "raw" is bare timber' },
+              towards: { type: "string", enum: [...FACES], description: 'The face the last colour ends up at. "bottom", the default, runs down' },
+              at_pct: { type: "number", description: "Where the middle of the change sits, as a percentage of the way from the first colour's end. Default 50" },
+              soft_pct: { type: "number", description: "How much of the length the change takes, as a percentage: 100, the default, is all of it, and 0 a hard line. Three colours take at least 10" },
+              across: { type: "string", enum: ["part", "piece"], description: "part runs over each target's own length. piece runs once over the whole piece, so a top and its legs share one fade. Default: piece when a material is among the targets, otherwise part" },
+            },
+            ["colours"],
+          ),
+          description: "A fade from one colour to the next. The timber's grain shows through it. Don't give finish too",
         },
       },
-      ["targets", "finish"],
+      ["targets"],
     ),
   },
   {
@@ -593,7 +606,7 @@ export const TOOLS: Tool[] = [
     name: "render_views",
     description:
       "Draw the design from fixed cameras and look at it. Part ids are written on the parts. Use it once a build or a big change is done, to catch gross mistakes; a size tweak doesn't need it. Trust the numbers for exact sizes. " +
-      "The plain look, the default, is for geometry, ids and sizes. The finished look draws each face in its timber with its finish, as flat colours: use it to check colours or finishes before you tell the woodworker they're on. Its colours are estimates, like the app's.",
+      "The plain look, the default, is for geometry, ids and sizes. The finished look draws each face in its timber with its finish, as flat colours, or a gradient for a fade: use it to check colours or finishes before you tell the woodworker they're on. Its colours are estimates, like the app's.",
     input_schema: obj(
       {
         views: { type: "array", items: { type: "string", enum: [...VIEW_NAMES] }, description: "Default: front, top, left, iso" },
@@ -1056,7 +1069,7 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
           xray: input.see_through === true,
           look,
         });
-        const finished = look === "finished" ? ", finished look. Each face shows its timber with its finish as one flat colour, an estimate like the app's" : "";
+        const finished = look === "finished" ? ", finished look. Each face shows its timber with its finish as one flat colour, or a gradient for a fade, an estimate like the app's" : "";
         return {
           content: [
             { type: "image", source: { type: "base64", media_type: "image/png", data: png.toString("base64") } },
