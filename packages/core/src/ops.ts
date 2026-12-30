@@ -6,7 +6,7 @@
 import { gapPartsOf, parse, refsOf, ExprError } from "./expr.js";
 import { derive, jointPartId, OVERALL, OVERALL_NAMES, partRefParts } from "./derive.js";
 import { validateLibraryPart } from "./library.js";
-import { finishesInside, normaliseFinish, parseFinishTarget, PALETTES } from "./finishes.js";
+import { fadeFinish, FadeError, finishesInside, normaliseFinish, parseFinishTarget, PALETTES } from "./finishes.js";
 import { SPECIES, SPECIES_IDS } from "./species.js";
 import { DEFAULT_TRIM_MM } from "./layout.js";
 import { DOMINO_PLAY_MM, DOMINO_SIZES, noDomino } from "./joints.js";
@@ -83,7 +83,7 @@ export type Op =
   | ({ op: "add_unverified_box" } & UnverifiedBox)
   | { op: "set_plan"; plan: Plan }
   | { op: "set_plan_status"; status: Plan["status"] }
-  | { op: "set_finish"; targets: string[]; finish: string | null }
+  | { op: "set_finish"; targets: string[]; finish?: string | null; fade?: { colours: string[]; towards?: Face; at_pct?: number; soft_pct?: number; across?: "part" | "piece" } }
   | {
       op: "set_stock";
       /** null goes back to the default. */
@@ -1157,7 +1157,17 @@ function change(d: Design, op: Op): Design {
     case "set_finish": {
       if (!Array.isArray(op.targets) || op.targets.length === 0) throw shapeError("targets");
       let finish: string | null = null;
-      if (op.finish !== null && op.finish !== undefined && String(op.finish).trim() !== "") {
+      if (op.fade !== undefined && op.fade !== null) {
+        if (op.finish !== undefined && op.finish !== null) throw new OpError("Give finish for one colour or fade for several, not both");
+        try {
+          // A material is usually the whole piece, so its fade runs over the piece as one.
+          finish = fadeFinish(op.fade, op.targets.some((t) => String(t).startsWith("material:")) ? "piece" : "part");
+        } catch (e) {
+          throw e instanceof FadeError ? new OpError(e.message) : e;
+        }
+      } else if (op.finish === undefined) {
+        throw new OpError("Give finish, a colour or null to clear it, or fade");
+      } else if (op.finish !== null && String(op.finish).trim() !== "") {
         finish = normaliseFinish(String(op.finish));
         if (!finish) {
           const cards = PALETTES.map((p) => `"${p.id}/<colour>" from the ${p.maker} ${p.name} card`).join(" or ");

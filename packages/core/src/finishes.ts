@@ -12,10 +12,14 @@
 // is an estimate, so order a wet sample before you commit. The tint and
 // pigment below are its output: after changing a swatch or a cover, run
 // `npx tsx scripts/fit-oil-colours.ts` to write them again.
+//
+// A finish can also fade from one colour to the next, or to bare timber. A
+// fade is stored as one line of text, like any other finish, so history,
+// undo and copies treat it the same. `Fade` says what's in it.
 
 import { SPECIES, speciesOf, type Species } from "./species.js";
-import { FACES, type Design, type Face } from "./types.js";
-import type { DerivedPart } from "./derive.js";
+import { FACE_AXIS, FACE_IS_MAX, FACES, type Design, type Face } from "./types.js";
+import { AXIS_INDEX, type Box, type DerivedPart } from "./derive.js";
 import { faceAreas } from "./profile.js";
 
 export interface FinishColour {
@@ -205,6 +209,7 @@ function slugify(s: string): string {
  */
 export function normaliseFinish(input: string): string | null {
   const s = input.trim().toLowerCase();
+  if (s.startsWith(FADE)) return parseFade(s) ? s : null;
   if (s === RAW || s === "none" || s === "unfinished") return RAW;
   const slash = s.indexOf("/");
   const key = slugify(slash < 0 ? s : s.slice(slash + 1));
@@ -224,9 +229,145 @@ export function lookupFinish(id: string): ResolvedFinish | null {
   return palette && colour ? { palette, colour } : null;
 }
 
-/** "13 Amsterdam", or "Raw timber". */
+const FADE = "fade:";
+
+/** The most colours one fade runs through. */
+export const MAX_FADE_COLOURS = 3;
+
+/** A finish that runs from one colour to the next, over each part or the whole piece. */
+export interface Fade {
+  /** Two or three finish ids, in order. "raw" is bare timber. */
+  colours: string[];
+  /** The face the last colour ends up at, so "bottom" runs down. */
+  towards: Face;
+  /** Where the middle of the change sits, as a percentage of the way from the start. */
+  at_pct: number;
+  /** How much of the length the change takes, as a percentage. 0 is a hard line. */
+  soft_pct: number;
+  /** Runs over each part's own length, or over the whole piece as one. */
+  across: "part" | "piece";
+}
+
+/** The least a fade through three colours can take, so its middle colour always shows. */
+export const MIN_SOFT_THROUGH_PCT = 10;
+
+/** What a fade takes when it isn't told: an even change over the whole length, going down. */
+export const FADE_DEFAULTS = { towards: "bottom", at_pct: 50, soft_pct: 100 } as const;
+
+/** Why a fade was refused, in words for whoever asked for it. */
+export class FadeError extends Error {}
+
+/**
+ * Turns a fade someone asked for into the finish id it's stored as. Its
+ * colours can be names or numbers, as anywhere else. `across` is what it
+ * runs over when it doesn't say.
+ */
+export function fadeFinish(input: unknown, across: Fade["across"] = "part"): string {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new FadeError('A fade must be an object, such as {"colours": ["moskva", "gent"], "towards": "bottom"}');
+  const f = input as Partial<Record<keyof Fade, unknown>>;
+  if (!Array.isArray(f.colours) || f.colours.length < 2 || f.colours.length > MAX_FADE_COLOURS) throw new FadeError(`A fade needs 2 or ${MAX_FADE_COLOURS} colours, in order, with "raw" for bare timber`);
+  const colours = f.colours.map((c) => {
+    const id = normaliseFinish(String(c));
+    if (!id || id.startsWith(FADE)) throw new FadeError(`"${String(c)}" isn't a colour a fade can use. Give a colour's name or number, or "raw"`);
+    return id;
+  });
+  if (colours.every((c) => c === colours[0])) throw new FadeError("A fade needs at least two different colours");
+  const towards = f.towards ?? FADE_DEFAULTS.towards;
+  if (!FACES.includes(towards as Face)) throw new FadeError(`A fade runs towards one of ${FACES.join(", ")}`);
+  const pct = (v: unknown, name: string, fallback: number) => {
+    const n = v ?? fallback;
+    if (typeof n !== "number" || !(n >= 0 && n <= 100)) throw new FadeError(`A fade's ${name} must be from 0 to 100`);
+    return Math.round(n);
+  };
+  const soft = Math.max(pct(f.soft_pct, "soft_pct", FADE_DEFAULTS.soft_pct), colours.length > 2 ? MIN_SOFT_THROUGH_PCT : 0);
+  const over = f.across ?? across;
+  if (over !== "part" && over !== "piece") throw new FadeError('A fade goes across each "part" or the whole "piece"');
+  return `${FADE}${over}:${String(towards)}:${pct(f.at_pct, "at_pct", FADE_DEFAULTS.at_pct)}:${soft}:${colours.join(">")}`;
+}
+
+/** Reads a stored fade back, or null when the finish isn't one. */
+export function parseFade(id: string | undefined): Fade | null {
+  if (!id?.startsWith(FADE)) return null;
+  const [across, towards, at, soft, list, ...rest] = id.slice(FADE.length).split(":");
+  if (list === undefined || rest.length || !/^\d+$/.test(at!) || !/^\d+$/.test(soft!)) return null;
+  const fade: Fade = { colours: list.split(">"), towards: towards as Face, at_pct: Number(at), soft_pct: Number(soft), across: across as Fade["across"] };
+  try {
+    // Written the one way it can be, so the same fade is always the same text.
+    return fadeFinish(fade) === id ? fade : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The stretch of a fade its colours change over, as shares of the length. A soft one near an end runs off it. */
+export function fadeBand(f: Pick<Fade, "at_pct" | "soft_pct">): [number, number] {
+  return [(f.at_pct - f.soft_pct / 2) / 100, (f.at_pct + f.soft_pct / 2) / 100];
+}
+
+/**
+ * How much of each colour shows at a place along a fade, from 0 at its start
+ * to 1 at its end. Each change eases in and out, so no colour shows a line.
+ * The 3D view's shader works out the same mix.
+ */
+export function fadeWeights(f: Fade, along: number): number[] {
+  const [lo, hi] = fadeBand(f);
+  const x = hi - lo < 1e-6 ? (along < lo ? 0 : 1) : Math.min(Math.max((along - lo) / (hi - lo), 0), 1);
+  const at = x * (f.colours.length - 1);
+  return f.colours.map((_, i) => {
+    const near = Math.max(0, 1 - Math.abs(at - i));
+    return near * near * (3 - 2 * near);
+  });
+}
+
+/** The box round the whole piece, which a fade over the piece runs across. Decor and stand-ins don't count. */
+export function pieceBox(parts: Pick<DerivedPart, "nominal" | "broken" | "decor" | "unverified">[]): Box | undefined {
+  const real = parts.filter((p) => !p.broken && !p.decor && !p.unverified);
+  if (!real.length) return undefined;
+  const end = (side: "min" | "max", pick: (...n: number[]) => number) => [0, 1, 2].map((i) => real.reduce((v, p) => pick(v, p.nominal[side][i]!), real[0]!.nominal[side][i]!)) as Box["min"];
+  return { min: end("min", Math.min), max: end("max", Math.max) };
+}
+
+/** Where a fade starts and ends on a part, as positions in mm along its axis. */
+export function fadeSpan(f: Fade, p: Pick<DerivedPart, "nominal">, piece?: Box): { axis: 0 | 1 | 2; from: number; to: number } {
+  const box = f.across === "piece" && piece ? piece : p.nominal;
+  const axis = AXIS_INDEX[FACE_AXIS[f.towards]] as 0 | 1 | 2;
+  const [lo, hi] = [box.min[axis], box.max[axis]];
+  return FACE_IS_MAX[f.towards] ? { axis, from: lo, to: hi } : { axis, from: hi, to: lo };
+}
+
+/** How many places along a face stand for all of it, for its average colour and its oil. */
+const FADE_SAMPLES = 40;
+
+/**
+ * Places along a fade that cover one face of a part: many along its length,
+ * or the one place for a face square to it. `at` is a point on the face, for
+ * a ledge or a pocket's floor that sits inside the part.
+ */
+function fadePlaces(f: Fade, p: Pick<DerivedPart, "nominal">, face: Face, piece?: Box, at?: readonly number[]): number[] {
+  const { axis, from, to } = fadeSpan(f, p, piece);
+  const place = (c: number) => (Math.abs(to - from) < 1e-9 ? 0 : (c - from) / (to - from));
+  const [lo, hi] = [p.nominal.min[axis], p.nominal.max[axis]];
+  if (AXIS_INDEX[FACE_AXIS[face]] === axis) return [place(at ? at[axis]! : FACE_IS_MAX[face] ? hi : lo)];
+  return Array.from({ length: FADE_SAMPLES }, (_, i) => place(lo + ((hi - lo) * (i + 0.5)) / FADE_SAMPLES));
+}
+
+/** Each colour's share of a set of places along a fade. */
+function fadeShares(f: Fade, places: number[]): number[] {
+  const at = places.map((t) => fadeWeights(f, t));
+  return f.colours.map((_, i) => at.reduce((s, w) => s + w[i]!, 0) / places.length);
+}
+
+const TOWARDS: Record<Face, string> = { top: "going up", bottom: "going down", left: "going left", right: "going right", front: "going forward", back: "going back" };
+
+/** "13 Amsterdam", "Raw timber", or "a fade from 47 Moskva to 30 Gent, going down". */
 export function finishLabel(id: string | undefined): string {
   if (!id || id === RAW) return "Raw timber";
+  const fade = parseFade(id);
+  if (fade) {
+    const names = fade.colours.map((c) => (c === RAW ? "bare timber" : finishLabel(c)));
+    const middle = names.length > 2 ? ` through ${names.slice(1, -1).join(" and ")}` : "";
+    return `a fade from ${names[0]}${middle} to ${names.at(-1)}, ${TOWARDS[fade.towards]}${fade.across === "piece" ? " over the whole piece" : ""}`;
+  }
   const f = lookupFinish(id);
   if (!f) return id;
   const label = `${f.colour.number ? `${f.colour.number} ` : ""}${f.colour.name}`;
@@ -394,31 +535,51 @@ export function applyFinish(wood: readonly number[], f: FinishColour): [number, 
   return wood.map((w, i) => w * f.tint[i]! * (1 - f.cover) + p[i]! * f.cover) as [number, number, number];
 }
 
-/** The average colour of a species with a finish on it, as a hex colour. */
+/** The average colour of a species with one colour on it, in linear light. */
+function finishedLight(s: Species, id: string | undefined): [number, number, number] {
+  const f = id ? lookupFinish(id) : null;
+  if (!f) return rawColour(s);
+  return applyFinish(f.colour.base === "raw" ? rawColour(s) : oiledColour(s), f.colour);
+}
+
+/** Adds up a fade's colours on a timber by how much of each there is. */
+function mixFade(s: Species, f: Fade, weights: number[]): string {
+  const lights = f.colours.map((c) => finishedLight(s, c));
+  return toHex([0, 1, 2].map((i) => lights.reduce((sum, l, k) => sum + l[i]! * weights[k]!, 0)));
+}
+
+/** A fade's colour on a timber at a place along it, from 0 at its start to 1 at its end. */
+export function fadeColour(s: Species, f: Fade, along: number): string {
+  return mixFade(s, f, fadeWeights(f, along));
+}
+
+/** The average colour of a species with a finish on it, as a hex colour. A fade gives the average along its length. */
 export function finishedColour(speciesId: string | undefined, finishId: string | undefined): string {
   const s = SPECIES[speciesId ?? ""] ?? SPECIES.douglas_fir!;
   if (!finishId || finishId === RAW) return toHex(rawColour(s));
-  const f = lookupFinish(finishId);
-  if (!f) return toHex(oiledColour(s));
-  return toHex(applyFinish(f.colour.base === "raw" ? rawColour(s) : oiledColour(s), f.colour));
+  const fade = parseFade(finishId);
+  if (fade) return mixFade(s, fade, fadeShares(fade, Array.from({ length: FADE_SAMPLES }, (_, i) => (i + 0.5) / FADE_SAMPLES)));
+  return toHex(lookupFinish(finishId) ? finishedLight(s, finishId) : oiledColour(s));
 }
 
 /**
  * One face of a part as a single flat colour, as the Finished look draws
  * it without its grain: the timber's average, bare or oiled, with that
  * face's finish on it. A finish the cards don't know shows as bare timber,
- * as it does in the 3D view.
+ * as it does in the 3D view. A fade gives its average over the face.
  */
 export function finishedFaceColour(
   design: Pick<Design, "materials" | "finishes">,
-  p: Pick<DerivedPart, "id" | "source" | "copy" | "material">,
+  p: Pick<DerivedPart, "id" | "source" | "copy" | "material" | "nominal">,
   face: Face,
+  piece?: Box,
+  at?: readonly number[],
 ): string {
   const s = speciesOf(design.materials.find((m) => m.id === p.material));
   const id = finishOn(design, p, face);
-  const f = id ? lookupFinish(id) : null;
-  if (!f) return toHex(rawColour(s));
-  return toHex(applyFinish(f.colour.base === "raw" ? rawColour(s) : oiledColour(s), f.colour));
+  const fade = parseFade(id);
+  if (fade) return mixFade(s, fade, fadeShares(fade, fadePlaces(fade, p, face, piece, at)));
+  return toHex(finishedLight(s, id));
 }
 
 export interface FinishUse {
@@ -432,27 +593,33 @@ export interface FinishUse {
 /**
  * How much of each finish the design needs, counting every face it's on. A
  * part with cuts counts the faces its cuts leave, and a box counts its six
- * rectangles.
+ * rectangles. A fade counts each of its colours by the share of the face it
+ * covers, and its bare timber takes none.
  */
 export function finishSchedule(design: Design, parts: DerivedPart[]): FinishUse[] {
   const area = new Map<string, number>();
+  const piece = pieceBox(parts);
+  const add = (p: DerivedPart, face: Face, m2: number) => {
+    const id = finishOn(design, p, face);
+    if (!id) return;
+    const fade = parseFade(id);
+    const shares = fade ? fadeShares(fade, fadePlaces(fade, p, face, piece)) : [1];
+    (fade?.colours ?? [id]).forEach((c, i) => {
+      if (c !== RAW && shares[i]! > 0) area.set(c, (area.get(c) ?? 0) + m2 * shares[i]!);
+    });
+  };
   for (const p of parts) {
     if (p.broken || p.decor || p.unverified) continue;
     if (p.profile) {
       const faces = faceAreas(p);
-      for (const face of FACES) {
-        const f = finishOn(design, p, face);
-        if (f) area.set(f, (area.get(f) ?? 0) + faces[face] / 1e6);
-      }
+      for (const face of FACES) add(p, face, faces[face] / 1e6);
       continue;
     }
     const size = p.nominal.max.map((v, i) => v - p.nominal.min[i]!);
     FACES.forEach((face, k) => {
-      const f = finishOn(design, p, face);
-      if (!f) return;
       const axis = Math.floor(k / 2);
       const [a, b] = [0, 1, 2].filter((i) => i !== axis);
-      area.set(f, (area.get(f) ?? 0) + (size[a!]! * size[b!]!) / 1e6);
+      add(p, face, (size[a!]! * size[b!]!) / 1e6);
     });
   }
   return [...area]

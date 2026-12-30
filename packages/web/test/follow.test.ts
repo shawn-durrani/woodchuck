@@ -168,6 +168,10 @@ describe("where each tool shows", () => {
     expect(seen.caption).toBe("Claude put 25 Tel Aviv on Spotted gum 18 mm in Finish");
     expect(seen.marks).toEqual(["tab:finish", "swatch:satin_wood_oil/tel_aviv", "target:material:gum18"]);
     expect(seen.frame).toContain("seat");
+    // A fade has no swatch of its own, so it lights the fade's controls.
+    const fade = describePlace({ ...finish, finish: { finish: "fade:part:bottom:50:100:satin_wood_oil/moskva>raw", targets: ["seat"] } }, look);
+    expect(fade.words).toContain("a fade from 47 Moskva to bare timber, going down");
+    expect(fade.marks).toContain("fade");
     // Before the design shows it, the caption still says where Claude is.
     expect(describePlace(finish, look).caption).toBe("Claude chose a finish in Finish");
   });

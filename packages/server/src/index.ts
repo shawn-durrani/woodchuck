@@ -21,6 +21,8 @@ import {
   describeView,
   diffDesigns,
   emptyDesign,
+  fadeFinish,
+  FadeError,
   finishLabel,
   normaliseFinish,
   OpError,
@@ -510,14 +512,29 @@ export function createApp(opts: {
         case "POST /api/mcp/finish": {
           const b = await body();
           const caller = callerOf(b);
-          const finish = String(b.finish ?? "");
           const targets = Array.isArray(b.targets) ? b.targets.map(String) : [];
           if (!targets.length) return fail(400, "targets must be a list");
-          const id = normaliseFinish(finish);
-          if (!id) return json(200, { text: `"${finish}" isn't a colour Woodchuck knows. Call woodchuck_colours for the list.` });
+          if ((b.finish === undefined) === (b.fade === undefined)) return json(200, { text: "Nothing changed. Give finish for one colour, or fade for a colour that runs into another." });
+          let id: string;
+          if (b.fade !== undefined) {
+            try {
+              id = fadeFinish(b.fade, targets.some((t) => t.startsWith("material:")) ? "piece" : "part");
+            } catch (e) {
+              if (e instanceof FadeError) return json(200, { text: `Nothing changed. ${e.message}. Call woodchuck_colours for the colours.` });
+              throw e;
+            }
+          } else {
+            const known = normaliseFinish(String(b.finish));
+            if (!known) return json(200, { text: `"${String(b.finish)}" isn't a colour Woodchuck knows. Call woodchuck_colours for the list.` });
+            id = known;
+          }
           const what = targets.length > 3 ? `${targets.slice(0, 2).join(", ")} and ${targets.length - 2} more` : targets.join(", ");
+          const op: Op = { op: "set_finish", targets, finish: id };
           try {
-            project.change("you", `${caller.atStart}: finish ${what} with ${finishLabel(id)}`, [{ op: "set_finish", targets, finish: id }]);
+            if (!diffDesigns(project.design, applyOp(project.design, op)).length) {
+              return json(200, { text: `That's already so: ${what} ${targets.length > 1 ? "have" : "has"} ${finishLabel(id)}. Nothing changed.` });
+            }
+            project.change("you", `${caller.atStart}: finish ${what} with ${finishLabel(id)}`, [op]);
           } catch (e) {
             if (e instanceof OpError) return json(200, { text: `Woodchuck refused that: ${e.message}` });
             throw e;

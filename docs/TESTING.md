@@ -158,6 +158,13 @@ take their original's finish, and a stand-in stays hatched. A shaped panel
 keeps its holes open in its finish, and a slope takes its top's. The plain
 look has to stay the same whatever the finishes.
 
+Fades are tested on an invented table and post. A fade has to start on its
+first colour and end on its last, change only inside its band, and read back
+from its stored text the same. In a view, its gradient has to run from one
+end of the part to the other, or of the piece. In the 3D view's wood, two
+parts that meet have to agree on how far along the fade they are. The oil
+has to be shared between the colours, with none for bare timber.
+
 ### The server
 
 The server tests in `packages/server/test` drive the whole app through its

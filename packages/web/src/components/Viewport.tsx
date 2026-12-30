@@ -30,6 +30,7 @@ import {
   type Openable,
   type PartProfile,
   type Vec3,
+  pieceBox,
 } from "@woodchuck/core";
 import { facesOf, NO_TOUCH_BOX, partsInRect, touchBox, type FingerEvent, type TouchBox } from "../select";
 import { autoFit, frameStands, framing, type FitMemory, type FitReason } from "../autofit";
@@ -1070,6 +1071,7 @@ export function Viewport({
     setTouch(NO_TOUCH_BOX);
   }, [mode]);
   const live = useMemo(() => parts.filter((p) => !p.broken), [parts]);
+  const piece = useMemo(() => pieceBox(parts), [parts]);
   const sel = new Set(selection);
   const hl = new Set(highlight);
   const fade = new Set(ghost?.faded ?? []);
@@ -1213,7 +1215,7 @@ export function Viewport({
               faded={faded}
               outlined={lined.has(p.id)}
               xray={xray}
-              wood={finished && !p.unverified && !p.decor && !faded ? woodLookOf(design, p) : null}
+              wood={finished && !p.unverified && !p.decor && !faded ? woodLookOf(design, p, piece) : null}
               onHover={setHover}
               onPick={pick}
             />

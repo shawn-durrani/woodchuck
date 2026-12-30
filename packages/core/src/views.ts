@@ -13,7 +13,8 @@
 
 import { AXIS_INDEX, type Box, type DeriveResult, type DerivedPart, type Vec3 } from "./derive.js";
 import { fmt } from "./expr.js";
-import { finishedFaceColour } from "./finishes.js";
+import { fadeBand, fadeColour, fadeSpan, finishedFaceColour, finishOn, parseFade, pieceBox } from "./finishes.js";
+import { speciesOf } from "./species.js";
 import { solidOf, type Solid, type SolidCap, type SolidRecess, type SolidWall } from "./outline.js";
 import { clipHalfPlane, signedArea, sliceIntervals, type Pt } from "./shape.js";
 import { recessHolding } from "./recess.js";
@@ -162,9 +163,9 @@ function colourFor(p: DerivedPart): string {
  * takes its face's finish, while hardware, decor and stand-ins keep their
  * plain colours, as they do in the 3D view.
  */
-function faceBase(p: DerivedPart, face: Face, finished: ViewOptions["finished"]): string {
+function faceBase(p: DerivedPart, face: Face, finished: ViewOptions["finished"], piece?: Box, at?: Vec3): string {
   if (!finished || p.material === HARDWARE || p.decor || p.unverified) return colourFor(p);
-  return finishedFaceColour(finished, p, face);
+  return finishedFaceColour(finished, p, face, piece, at);
 }
 
 /** A line round a finished face that shows on it: darker on a light colour, lighter on a dark one. */
@@ -262,6 +263,8 @@ export interface ViewFace {
   light: number;
   /** The part's face it counts as, for its finish. */
   face: Face;
+  /** The way it points and a point on it, in mm, so a fade can run across it. */
+  plane?: { normal: Vec3; at: Vec3 };
 }
 
 /** Visible faces of a box as polygons, nearest-facing first. */
@@ -270,8 +273,11 @@ function faces(view: ViewName, b: Box): ViewFace[] {
   const out: ViewFace[] = [];
   const [x0, y0, z0] = b.min;
   const [x1, y1, z1] = b.max;
-  const quad = (pts: [number, number, number][], light: number, face: Face) =>
-    out.push({ pts: pts.map(([x, y, z]) => project(view, x, y, z)), light, face });
+  const quad = (pts: [number, number, number][], light: number, face: Face) => {
+    const normal: Vec3 = [0, 0, 0];
+    normal[AXIS_INDEX[FACE_AXIS[face]]] = FACE_IS_MAX[face] ? 1 : -1;
+    out.push({ pts: pts.map(([x, y, z]) => project(view, x, y, z)), light, face, plane: { normal, at: pts[0]! } });
+  };
   if (v[0] > 0) quad([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], 0.82, "right");
   if (v[0] < 0) quad([[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]], 0.9, "left");
   if (v[1] > 0) quad([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], 1.08, "top");
@@ -309,12 +315,12 @@ export function partFaces(view: ViewName, p: Pick<DerivedPart, "nominal" | "prof
   const hidden = behindWood(solid, v);
   const walls = solid.walls
     .filter((w) => facing(w.normal) && !hidden(w))
-    .map((w) => ({ at: depth(w.corners), face: { pts: w.corners.map(flat), light: lightOf(w.normal), face: w.face } }))
+    .map((w) => ({ at: depth(w.corners), face: { pts: w.corners.map(flat), light: lightOf(w.normal), face: w.face, plane: { normal: w.normal, at: w.corners[0]! } } }))
     .sort((a, b) => a.at - b.at)
     .map((w) => w.face);
   const open = (c: SolidCap): ViewFace => {
     const [outline, ...holes] = c.loops.map((l) => l.map(flat));
-    return { pts: outline!, ...(holes.length ? { holes } : {}), light: lightOf(c.normal), face: c.face };
+    return { pts: outline!, ...(holes.length ? { holes } : {}), light: lightOf(c.normal), face: c.face, plane: { normal: c.normal, at: c.loops[0]![0]! } };
   };
   const caps = solid.caps.filter((c) => facing(c.normal));
   // A bevel on the far side shows only past the walls, and one on the near side sits in front of them.
@@ -350,10 +356,10 @@ function hollow(r: SolidRecess, facing: (n: Vec3) => boolean, flat: (q: Vec3) =>
   if (walls.length) {
     // All the wall there is to see, under the straight sides drawn one by one.
     const middle = walls[Math.floor(walls.length / 2)]!;
-    out.push({ pts: opening, light: walls.reduce((s, w) => s + lightOf(w.normal), 0) / walls.length, face: middle.face });
-    if (!r.round) for (const w of walls) if (w.normal.some((c) => Math.abs(c) === 1)) out.push({ pts: seen(w.corners.map(flat)), light: lightOf(w.normal), face: w.face });
+    out.push({ pts: opening, light: walls.reduce((s, w) => s + lightOf(w.normal), 0) / walls.length, face: middle.face, plane: { normal: middle.normal, at: middle.corners[0]! } });
+    if (!r.round) for (const w of walls) if (w.normal.some((c) => Math.abs(c) === 1)) out.push({ pts: seen(w.corners.map(flat)), light: lightOf(w.normal), face: w.face, plane: { normal: w.normal, at: w.corners[0]! } });
   }
-  out.push({ pts: seen(r.floor.loops[0]!.map(flat)), light: lightOf(r.floor.normal) * FLOOR_SHADE, face: r.floor.face });
+  out.push({ pts: seen(r.floor.loops[0]!.map(flat)), light: lightOf(r.floor.normal) * FLOOR_SHADE, face: r.floor.face, plane: { normal: r.floor.normal, at: r.floor.loops[0]![0]! } });
   return out.filter((f) => f.pts.length >= 3);
 }
 
@@ -497,6 +503,9 @@ function viewBody(view: ViewName, d: DeriveResult, opts: ViewOptions, w: number,
   const tx = (p: P2): P2 => [ox + p[0] * scale, oy + p[1] * scale];
 
   const out: string[] = [];
+  const defs: string[] = [];
+  // A fade over the whole piece runs the same however few of its parts are drawn.
+  const piece = opts.finished ? pieceBox(d.parts) : undefined;
   const order = paintOrder(view, parts);
   const drawn = order.map((p) => ({
     p,
@@ -509,9 +518,12 @@ function viewBody(view: ViewName, d: DeriveResult, opts: ViewOptions, w: number,
     const sw = hl ? 2.2 : 0.8;
     const opacity = opts.xray ? ' fill-opacity="0.12"' : "";
     for (const f of fs) {
-      const fill = p.unverified ? "url(#unverified)" : shade(faceBase(p, f.face, opts.finished), f.light);
+      const flat = p.unverified ? "url(#unverified)" : shade(faceBase(p, f.face, opts.finished, piece, f.plane?.at), f.light);
+      const fade = opts.finished && fadeGradient(`fade-${view}-${defs.length}`, view, p, f, opts.finished, piece, tx);
+      if (fade) defs.push(fade.svg);
+      const fill = fade ? `url(#${fade.id})` : flat;
       // A finished face is outlined in a shade of its own colour, so the line shows on a dark oil too.
-      const edge = opts.finished && !hl && !opts.xray && !p.unverified ? edgeOn(fill) : stroke;
+      const edge = opts.finished && !hl && !opts.xray && !p.unverified ? edgeOn(flat) : stroke;
       if (f.holes) {
         out.push(`<path d="${evenOddPath([f.pts, ...f.holes])}" fill-rule="evenodd" fill="${fill}"${opacity} stroke="${edge}" stroke-width="${sw}" stroke-linejoin="round"/>`);
         continue;
@@ -580,7 +592,53 @@ function viewBody(view: ViewName, d: DeriveResult, opts: ViewOptions, w: number,
       `<text x="${dimX - 6}" y="${((y0 + y1) / 2).toFixed(1)}" text-anchor="middle" font-size="11" fill="${paper.ink}" transform="rotate(-90 ${dimX - 6} ${((y0 + y1) / 2).toFixed(1)})">${fmt(Number(up))}</text>`,
     );
   }
-  return out.join("\n");
+  return (defs.length ? `<defs>${defs.join("")}</defs>` : "") + out.join("\n");
+}
+
+/** Colours a fade is drawn with. Between them the picture runs straight from one to the next. */
+const FADE_STOPS = 16;
+
+/**
+ * A fade across one face as an SVG gradient, or null when the face takes a
+ * single colour. The view is flat, so how far along the fade a point is
+ * changes evenly across the drawn face. The gradient has to run square to
+ * the lines where it stays the same, which on a slanted face isn't the way
+ * the fade itself points.
+ */
+function fadeGradient(id: string, view: ViewName, p: DerivedPart, f: ViewFace, finished: NonNullable<ViewOptions["finished"]>, piece: Box | undefined, tx: (q: P2) => P2): { id: string; svg: string } | null {
+  if (p.material === HARDWARE || p.decor || p.unverified || !f.plane) return null;
+  const fade = parseFade(finishOn(finished, p, f.face));
+  if (!fade) return null;
+  const { axis, from, to } = fadeSpan(fade, p, piece);
+  const n = f.plane.normal;
+  if (Math.abs(to - from) < 1e-9 || Math.abs(n[axis]) > 0.999) return null;
+  // On the face, `up` climbs the fade fastest and `level` stays at the same place along it.
+  const a: Vec3 = [0, 0, 0];
+  a[axis] = 1;
+  const up = a.map((c, i) => c - n[axis] * n[i]!) as Vec3;
+  const level: Vec3 = [n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]];
+  const start = tx(project(view, ...f.plane.at));
+  const drawn = (dir: Vec3): P2 => {
+    const q = tx(project(view, f.plane!.at[0] + dir[0], f.plane!.at[1] + dir[1], f.plane!.at[2] + dir[2]));
+    return [q[0] - start[0], q[1] - start[1]];
+  };
+  const flat = drawn(level);
+  const long = Math.hypot(...flat);
+  if (long < 1e-9) return null;
+  const across: P2 = [-flat[1] / long, flat[0] / long];
+  const climb = drawn(up);
+  // Drawn distance for each millimetre along the fade's axis.
+  const k = (climb[0] * across[0] + climb[1] * across[1]) / up[axis];
+  if (Math.abs(k) < 1e-9) return null;
+  const point = (c: number): P2 => [start[0] + across[0] * k * (c - f.plane!.at[axis]), start[1] + across[1] * k * (c - f.plane!.at[axis])];
+  const [p0, p1] = [point(from), point(to)];
+  const s = speciesOf(finished.materials.find((m) => m.id === p.material));
+  const [lo, hi] = fadeBand(fade);
+  // Two stops at one place make the hard line of a fade with no softness.
+  const places = fade.soft_pct === 0 ? [[lo, lo - 1], [lo, lo + 1]] : Array.from({ length: FADE_STOPS + 1 }, (_, i) => lo + ((hi - lo) * i) / FADE_STOPS).filter((t) => t > 0 && t < 1).concat(0, 1).sort((x, y) => x - y).map((t) => [t, t]);
+  const stops = places.map(([at, t]) => `<stop offset="${at!.toFixed(4)}" stop-color="${shade(fadeColour(s, fade, t!), f.light)}"/>`).join("");
+  const xy = (q: P2, i: number) => `x${i}="${q[0].toFixed(2)}" y${i}="${q[1].toFixed(2)}"`;
+  return { id, svg: `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" ${xy(p0, 1)} ${xy(p1, 2)}>${stops}</linearGradient>` };
 }
 
 const DEFS = `<defs><pattern id="unverified" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#f6c27f"/><rect width="4" height="8" fill="#e8892c"/></pattern></defs>`;

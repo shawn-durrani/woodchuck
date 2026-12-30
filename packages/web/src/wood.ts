@@ -5,15 +5,20 @@
 // its own finish: bare or oiled timber, a see-through tint and a covering
 // pigment, as in @woodchuck/core's finishes.ts. A box finds each face by
 // the way it points. A shaped part's geometry names the face each triangle
-// counts as (shapeMesh.ts), so a sloped top takes the top's finish.
+// counts as (shapeMesh.ts), so a sloped top takes the top's finish. A fade
+// mixes the wood under two colours by how far along the fade a point is.
 
 import * as THREE from "three";
 import {
   FACES,
-  RAW,
+  MAX_FADE_COLOURS,
+  fadeBand,
+  fadeSpan,
   lookupFinish,
+  parseFade,
   toLinear,
   type Axis,
+  type Box,
   type Design,
   type DerivedPart,
   type Species,
@@ -27,8 +32,8 @@ const AXIS_VEC: Record<Axis, THREE.Vector3> = {
   z: new THREE.Vector3(0, 0, 1),
 };
 
-/** What one face looks like. */
-export interface FaceLook {
+/** What one colour looks like on the wood. */
+export interface ColourLook {
   /** Start from the bare timber's colours rather than oiled ones. */
   raw: boolean;
   tint: [number, number, number];
@@ -38,34 +43,60 @@ export interface FaceLook {
   rough: number;
 }
 
+/** What one face looks like: one colour, or a fade through two or three. */
+export interface FaceLook {
+  colours: ColourLook[];
+  /** How far along its fade a point is: a slope for each of x, y and z in the part's own space, then an offset. */
+  along: [number, number, number, number];
+  /** Where along the fade the change starts and stops. */
+  band: [number, number];
+}
+
 export interface WoodLook {
   species: Species;
   faces: FaceLook[];
 }
 
-const BARE: FaceLook = { raw: true, tint: [1, 1, 1], cover: 0, pigment: [0, 0, 0], rough: 0.85 };
+const BARE: ColourLook = { raw: true, tint: [1, 1, 1], cover: 0, pigment: [0, 0, 0], rough: 0.85 };
 
-/** The species and the finish on each face of a part, in the order of FACES. */
-export function woodLookOf(design: Pick<Design, "materials" | "finishes">, p: DerivedPart): WoodLook {
+function colourLook(id: string | undefined): ColourLook {
+  const f = id ? lookupFinish(id) : null;
+  if (!f) return BARE;
+  return {
+    raw: f.colour.base === "raw",
+    tint: f.colour.tint,
+    cover: f.colour.cover,
+    pigment: toLinear(f.colour.pigment),
+    rough: f.colour.sheen === "matt" ? 0.75 : 0.55,
+  };
+}
+
+/**
+ * The species and the finish on each face of a part, in the order of FACES.
+ * `piece` is the box round the whole piece, for a fade that runs over it.
+ */
+export function woodLookOf(design: Pick<Design, "materials" | "finishes">, p: DerivedPart, piece?: Box): WoodLook {
   const species = speciesOf(design.materials.find((m) => m.id === p.material));
-  const faces = FACES.map((face) => {
+  const faces = FACES.map((face): FaceLook => {
     const id = finishOn(design, p, face);
-    const f = id && id !== RAW ? lookupFinish(id) : null;
-    if (!f) return BARE;
-    return {
-      raw: f.colour.base === "raw",
-      tint: f.colour.tint,
-      cover: f.colour.cover,
-      pigment: toLinear(f.colour.pigment),
-      rough: f.colour.sheen === "matt" ? 0.75 : 0.55,
-    };
+    const fade = parseFade(id);
+    if (!fade) return { colours: [colourLook(id)], along: [0, 0, 0, 0], band: [0, 1] };
+    const { axis, from, to } = fadeSpan(fade, p, piece);
+    const run = Math.abs(to - from) < 1e-6 ? 1 : to - from;
+    // A part's mesh is centred on its box, and the fade is placed in the piece.
+    const centre = (p.nominal.min[axis] + p.nominal.max[axis]) / 2;
+    const along: FaceLook["along"] = [0, 0, 0, (centre - from) / run];
+    along[axis] = 1 / run;
+    return { colours: fade.colours.map(colourLook), along, band: fadeBand(fade) };
   });
   return { species, faces };
 }
 
 /** A key that changes whenever the look does, so materials update only then. */
 export function lookKey(l: WoodLook): string {
-  return `${l.species.id}|${l.faces.map((f) => `${f.raw ? "raw" : "oiled"}:${f.tint.join(",")}:${f.cover}:${f.pigment.join(",")}:${f.rough}`).join("|")}`;
+  return `${l.species.id}|${l.faces
+    .map((f) => `${f.colours.map((c) => `${c.raw ? "raw" : "oiled"}:${c.tint.join(",")}:${c.cover}:${c.pigment.join(",")}:${c.rough}`).join(">")}@${f.along.join(",")}:${f.band.join(",")}`)
+    .join("|")}`;
 }
 
 function seedOf(id: string): [number, number, number] {
@@ -96,12 +127,17 @@ float wFbm(vec3 p) {
 }
 `;
 
+/** Faces times the most colours each can have. */
+const SLOTS = FACES.length * MAX_FADE_COLOURS;
+
 const WOOD = /* glsl */ `
 uniform vec3 uL; uniform vec3 uW; uniform vec3 uT;
 uniform vec3 uSize; uniform vec3 uSeed;
 uniform vec3 uEarly; uniform vec3 uLate; uniform vec3 uRawEarly; uniform vec3 uRawLate;
 uniform float uRing; uniform float uWave; uniform float uPores; uniform float uPly; uniform float uFibre;
-uniform float uRaw[6]; uniform vec3 uTint[6]; uniform float uCover[6]; uniform vec3 uPigment[6]; uniform float uRough[6];
+// Each face has ${MAX_FADE_COLOURS} slots, one for each colour. Tint carries how much the pigment covers, and pigment whether the wood starts bare.
+uniform vec4 uTint[${SLOTS}]; uniform vec4 uPigment[${SLOTS}]; uniform float uRough[${SLOTS}];
+uniform vec4 uAlong[6]; uniform vec3 uBand[6];
 varying vec3 vWoodPos;
 varying vec3 vWoodNormal;
 ${NOISE}
@@ -134,6 +170,13 @@ vec3 woodColour(vec3 g, bool edge, bool endGrain, vec3 early, vec3 lateC, float 
   if (endGrain) c *= endDark;
   return c;
 }
+// The wood with the colour in one slot on it.
+vec3 finished(int slot, vec3 g, bool edge, bool endGrain) {
+  vec4 tint = uTint[slot]; vec4 pigment = uPigment[slot];
+  bool bare = pigment.w > 0.5;
+  vec3 wood = woodColour(g, edge, endGrain, bare ? uRawEarly : uEarly, bare ? uRawLate : uLate, bare ? 0.9 : 0.78);
+  return wood * tint.rgb * (1.0 - tint.w) + pigment.rgb * tint.w;
+}
 `;
 
 const FRAGMENT_MAIN = /* glsl */ `
@@ -150,13 +193,22 @@ const FRAGMENT_MAIN = /* glsl */ `
   bool endGrain = abs(dot(wn, uL)) > 0.5;
   // A bevel leans into the thickness and shows the plies, so anything that is not flat on a broad face is an edge.
   bool edge = abs(dot(wn, uT)) < 0.99;
-  float fRaw = 1.0; vec3 fTint = vec3(1.0); float fCover = 0.0; vec3 fPigment = vec3(0.0); float fRough = 0.85;
-  for (int i = 0; i < 6; i++) {
-    if (i == wFace) { fRaw = uRaw[i]; fTint = uTint[i]; fCover = uCover[i]; fPigment = uPigment[i]; fRough = uRough[i]; }
+  // The two colours this point is between, and how far it is from the first to the second.
+  int wA = wFace * ${MAX_FADE_COLOURS}; int wB = wA; float wMix = 0.0;
+  vec3 wBand = uBand[wFace];
+  if (wBand.z > 1.5) {
+    float along = dot(uAlong[wFace], vec4(vWoodPos, 1.0));
+    float share = wBand.y - wBand.x < 0.0001 ? step(wBand.x, along) : clamp((along - wBand.x) / (wBand.y - wBand.x), 0.0, 1.0);
+    float at = share * (wBand.z - 1.0);
+    int first = min(int(at), int(wBand.z + 0.5) - 2);
+    wA += first; wB = wA + 1; wMix = smoothstep(0.0, 1.0, at - float(first));
   }
-  bool bare = fRaw > 0.5;
-  vec3 wood = woodColour(g, edge, endGrain, bare ? uRawEarly : uEarly, bare ? uRawLate : uLate, bare ? 0.9 : 0.78);
-  wood = wood * fTint * (1.0 - fCover) + fPigment * fCover;
+  vec3 wood = finished(wA, g, edge, endGrain);
+  float fRough = uRough[wA];
+  if (wMix > 0.0) {
+    wood = mix(wood, finished(wB, g, edge, endGrain), wMix);
+    fRough = mix(fRough, uRough[wB], wMix);
+  }
   diffuseColor.rgb = wood;
 `;
 
@@ -181,11 +233,11 @@ export function makeWoodMaterial(faces = false): THREE.MeshStandardMaterial {
     uPores: { value: 0 },
     uPly: { value: 0 },
     uFibre: { value: 0 },
-    uRaw: { value: [1, 1, 1, 1, 1, 1] },
-    uRough: { value: [0.85, 0.85, 0.85, 0.85, 0.85, 0.85] },
-    uTint: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1, 1, 1)) },
-    uCover: { value: [0, 0, 0, 0, 0, 0] },
-    uPigment: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) },
+    uRough: { value: Array.from({ length: SLOTS }, () => 0.85) },
+    uTint: { value: Array.from({ length: SLOTS }, () => new THREE.Vector4(1, 1, 1, 0)) },
+    uPigment: { value: Array.from({ length: SLOTS }, () => new THREE.Vector4(0, 0, 0, 1)) },
+    uAlong: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) },
+    uBand: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 1, 1)) },
   };
   const m = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0 });
   m.userData.uniforms = uniforms;
@@ -228,10 +280,13 @@ export function setWood(m: THREE.MeshStandardMaterial, p: DerivedPart, look: Woo
   u.uPly.value = s.ply_mm ?? 0;
   u.uFibre.value = s.kind === "fibreboard" ? 1 : 0;
   look.faces.forEach((f, i) => {
-    u.uRaw.value[i] = f.raw ? 1 : 0;
-    u.uRough.value[i] = f.rough;
-    u.uTint.value[i]!.set(...f.tint);
-    u.uCover.value[i] = f.cover;
-    u.uPigment.value[i]!.set(...f.pigment);
+    u.uAlong.value[i]!.set(...f.along);
+    u.uBand.value[i]!.set(...f.band, f.colours.length);
+    f.colours.forEach((c, k) => {
+      const slot = i * MAX_FADE_COLOURS + k;
+      u.uRough.value[slot] = c.rough;
+      u.uTint.value[slot]!.set(...c.tint, c.cover);
+      u.uPigment.value[slot]!.set(...c.pigment, c.raw ? 1 : 0);
+    });
   });
 }
