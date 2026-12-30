@@ -909,6 +909,14 @@ li.version {
   outline: 2px solid var(--blue);
   outline-offset: -1px;
 }
+.fade-way {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.fade-way .face-chip {
+  text-decoration: none;
+}
 .fade-slider {
   display: grid;
   grid-template-columns: 110px 1fr 40px;

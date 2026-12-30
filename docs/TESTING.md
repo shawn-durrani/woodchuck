@@ -170,6 +170,12 @@ be bold on oak, faint on birch ply and missing on MDF. A view has to draw
 stripes along the grain and the average colour on the end grain. The oil
 has to count both colours over the whole face.
 
+Exposed surfaces are tested on an invented cabinet with an open niche, a
+drawer and a door. The outside and the niche have to be in, and the drawer's
+box, the shut bay and any face against another part out. A finish over them
+has to keep off what you leave out, and turning a fade has to leave nothing
+of the old one behind.
+
 ### The server
 
 The server tests in `packages/server/test` drive the whole app through its

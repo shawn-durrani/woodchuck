@@ -883,6 +883,16 @@ sample. Seen from far off, lines finer than a pixel settle into streaks,
 which keeps them from shimmering. The plan views draw stripes, wider than
 the real lines so they show at that size.
 
+A finish can go on every exposed surface at once. Those are the ones you can
+see from outside with the doors and drawers shut. Points on each face look
+out in a spread of directions, and the face counts when enough of them see
+past the other parts. A gap a few millimetres wide counts as shut, so a
+drawer's inside stays out. The edges of any part you can see count too,
+since a gap would show them bare. Which faces those are is worked out when
+the finish goes on, and each is stored as its own face. That way you can take
+one off again. A part added later isn't covered until you put the finish on
+again, and the Finish tab counts it among the surfaces left off.
+
 ## One screen, and Claude drives it
 
 The window is one screen, whoever is driving. The chat sits on the left,

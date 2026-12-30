@@ -22,6 +22,7 @@ import {
   diffDesigns,
   emptyDesign,
   askedFinish,
+  EXPOSED,
   FinishError,
   grainNote,
   parseGrain,
@@ -525,8 +526,11 @@ export function createApp(opts: {
             if (e instanceof FinishError) return json(200, { text: `Nothing changed. ${e.message}. Call woodchuck_colours for the colours.` });
             throw e;
           }
-          const what = targets.length > 3 ? `${targets.slice(0, 2).join(", ")} and ${targets.length - 2} more` : targets.join(", ");
-          const op: Op = { op: "set_finish", targets, finish: id };
+          const called = targets.map((t) => (t === EXPOSED ? "every exposed surface" : t));
+          const what = called.length > 3 ? `${called.slice(0, 2).join(", ")} and ${called.length - 2} more` : called.join(", ");
+          if (b.except !== undefined && !Array.isArray(b.except)) return fail(400, "except must be a list");
+          const except = (b.except ?? []).map(String);
+          const op: Op = { op: "set_finish", targets, finish: id, ...(except.length ? { except } : {}) };
           try {
             if (!diffDesigns(project.design, applyOp(project.design, op)).length) {
               return json(200, { text: `That's already so: ${what} ${targets.length > 1 ? "have" : "has"} ${finishLabel(id)}. Nothing changed.` });
@@ -538,14 +542,14 @@ export function createApp(opts: {
           }
           broadcastState();
           // Colours only show in the Finished look, and the note names materials as the woodworker knows them.
-          const names = targets.map((t) => (t.startsWith("material:") ? `all of ${project.design.materials.find((m) => m.id === t.slice(9))?.name ?? t.slice(9)}` : t));
+          const names = targets.map((t) => (t.startsWith("material:") ? `all of ${project.design.materials.find((m) => m.id === t.slice(9))?.name ?? t.slice(9)}` : t === EXPOSED ? "every exposed surface" : t));
           const shown = names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
           const windows = showInWindows(
             readViewCommand({ from: caller.name, look: "finished", note: `${id === "raw" ? "took the finish off" : "finished"} ${shown}${id === "raw" ? "" : ` with ${finishLabel(id)}`}.` }),
           );
           // Say when the timber won't show the lines much, since the picture is only an estimate.
           const timbers = parseGrain(id)
-            ? project.design.materials.filter((m) => targets.some((t) => t === `material:${m.id}` || project.design.parts.some((p) => p.id === t.split(/[.#]/)[0] && p.material === m.id)))
+            ? project.design.materials.filter((m) => targets.some((t) => t === EXPOSED || t === `material:${m.id}` || project.design.parts.some((p) => p.id === t.split(/[.#]/)[0] && p.material === m.id)))
             : [];
           const faint = [...new Set(timbers.flatMap((m) => grainNote(speciesOf(m)) ?? []))];
           return json(200, {

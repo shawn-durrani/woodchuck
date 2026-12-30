@@ -7,6 +7,7 @@ import { gapPartsOf, parse, refsOf, ExprError } from "./expr.js";
 import { derive, jointPartId, OVERALL, OVERALL_NAMES, partRefParts } from "./derive.js";
 import { validateLibraryPart } from "./library.js";
 import { askedFinish, FinishError, finishesInside, parseFinishTarget } from "./finishes.js";
+import { EXPOSED, finishExposed } from "./exposed.js";
 import { SPECIES, SPECIES_IDS } from "./species.js";
 import { DEFAULT_TRIM_MM } from "./layout.js";
 import { DOMINO_PLAY_MM, DOMINO_SIZES, noDomino } from "./joints.js";
@@ -83,7 +84,7 @@ export type Op =
   | ({ op: "add_unverified_box" } & UnverifiedBox)
   | { op: "set_plan"; plan: Plan }
   | { op: "set_plan_status"; status: Plan["status"] }
-  | { op: "set_finish"; targets: string[]; finish?: string | null; fade?: { colours: string[]; towards?: Face; at_pct?: number; soft_pct?: number; across?: "part" | "piece" }; grain?: { lines: string; between: string } }
+  | { op: "set_finish"; targets: string[]; finish?: string | null; fade?: { colours: string[]; towards?: Face; at_pct?: number; soft_pct?: number; across?: "part" | "piece" }; grain?: { lines: string; between: string }; except?: string[] }
   | {
       op: "set_stock";
       /** null goes back to the default. */
@@ -188,7 +189,8 @@ export const SHAPES = {
   place: { rule: "must be an object of x, y and z expressions, and length_axis if the model turns", example: '{"x": "0", "y": "100", "z": "20", "length_axis": "z"}' },
   min_mm: { rule: "must be [x, y, z] in mm", example: "[0, 0, 0]" },
   max_mm: { rule: "must be [x, y, z] in mm", example: "[600, 720, 560]" },
-  targets: { rule: 'must list what to finish: "material:<id>", "<part>" or "<part>.<face>"', example: '["material:ply18", "shelf", "shelf.front"]' },
+  targets: { rule: 'must list what to finish: "piece:exposed", "material:<id>", "<part>" or "<part>.<face>"', example: '["material:ply18", "shelf", "shelf.front"]' },
+  except: { rule: 'must list what to leave out: "facing:<face>", "<part>" or "<part>.<face>"', example: '["facing:back", "shelf.top"]' },
   stop: { rule: "must be an object of the edges the housing stops short of, each with how far in mm", example: '{"front": "10"}' },
 } as const;
 
@@ -1162,16 +1164,30 @@ function change(d: Design, op: Op): Design {
       } catch (e) {
         throw e instanceof FinishError ? new OpError(e.message) : e;
       }
-      const next = { ...(d.finishes ?? {}) };
+      let next = { ...(d.finishes ?? {}) };
+      const every = op.targets.includes(EXPOSED);
+      const except = op.except ?? [];
+      if (!Array.isArray(except)) throw shapeError("except");
+      if (except.length && !every) throw new OpError(`except only goes with the target "${EXPOSED}"`);
       // A colour on a material or a whole piece covers everything in it, so
       // colours set inside it give way. Set the broad colour first, then any
       // exceptions.
       if (finish) {
         for (const raw of op.targets) for (const key of finishesInside(d, String(raw))) delete next[key];
       }
+      if (every) {
+        const broad = op.targets.find((t) => t !== EXPOSED && parseFinishTarget(String(t))?.kind !== "face");
+        if (broad !== undefined) throw new OpError(`Only single faces, such as "shelf.top", go with the target "${EXPOSED}", and "${String(broad)}" isn't one. Finish it in its own step`);
+        try {
+          next = finishExposed({ finishes: next }, derive(d).parts, finish, except.map(String));
+        } catch (e) {
+          throw e instanceof FinishError ? new OpError(e.message) : e;
+        }
+      }
       for (const raw of op.targets) {
+        if (raw === EXPOSED) continue;
         const t = parseFinishTarget(String(raw));
-        if (!t) throw new OpError(`Target "${String(raw)}" must be "material:<id>", "<part>" or "<part>.<face>", with a face of ${FACES.join(", ")}`);
+        if (!t) throw new OpError(`Target "${String(raw)}" must be "${EXPOSED}", "material:<id>", "<part>" or "<part>.<face>", with a face of ${FACES.join(", ")}`);
         if (t.kind === "material" && !d.materials.some((m) => m.id === t.material)) throw new OpError(`There's no material "${t.material}"`);
         if (t.kind !== "material") {
           const { source } = partRefParts(t.part);

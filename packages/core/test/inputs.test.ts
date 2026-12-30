@@ -188,6 +188,7 @@ describe("a field of the wrong shape", () => {
     widths_mm: { op: "set_stock", material: "ash45", widths_mm: [] },
     owned: { op: "set_stock", material: "ash45", owned: [{ length_mm: "2400", width_mm: 90 }] },
     tags: { ...leg, id: "leg_b", tags: "legs" },
+    except: { op: "set_finish", targets: ["piece:exposed"], finish: "natur", except: "facing:back" },
     parts: { op: "set_array", id: "legs", parts: "leg", axis: "x", count: "2", pitch: "355" },
     connects: hardware({ connects: "leg" }),
     spec: hardware({ spec: [30] }),

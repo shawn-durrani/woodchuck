@@ -986,6 +986,7 @@ export function Viewport({
   onFaces,
   focus,
   onClickFace,
+  onTapFace,
   marks = [],
   photo,
   autoFit: auto = false,
@@ -1025,6 +1026,8 @@ export function Viewport({
   focus?: Box;
   /** Told the face under every selecting click, as "part.face". */
   onClickFace?: (face: string) => void;
+  /** When set, a click on a face goes here and picks nothing. */
+  onTapFace?: (face: string) => void;
   /** Faces to show in blue without selecting them, as "part.face". */
   marks?: string[];
   /**
@@ -1123,6 +1126,10 @@ export function Viewport({
       // A pin goes where the spot is on the piece together and closed, wherever the part sits now.
       const p = ownPoint(spread.current, id, [hit.point.x, hit.point.y, hit.point.z]);
       onPin({ part: id, face: face ?? "front", point_mm: [half(p[0]), half(p[1]), half(p[2])] });
+      return;
+    }
+    if (onTapFace) {
+      if (face) onTapFace(`${id}.${face}`);
       return;
     }
     if (face) onClickFace?.(`${id}.${face}`);

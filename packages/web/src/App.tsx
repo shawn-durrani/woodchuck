@@ -286,6 +286,13 @@ export function App() {
   const [faceMode, setFaceMode] = useState(false);
   /** The face under your last click, so the Finish tab can offer just that face. */
   const [lastFace, setLastFace] = useState<string | null>(null);
+  /** What a click on a surface does while a finish covers the exposed ones. The Finish tab sets it. */
+  const tapSurface = useRef<((face: string) => void) | null>(null);
+  const [tapping, setTapping] = useState(false);
+  const onTapSurface = useCallback((tap: ((face: string) => void) | null) => {
+    tapSurface.current = tap;
+    setTapping(!!tap);
+  }, []);
   /** Which faces of the selected pieces a colour goes on, in the Finish tab. */
   const [faceFilter, setFaceFilter] = useState<Face[]>([...FACES]);
   /** Placing the design in the room photo kept with it. */
@@ -1321,6 +1328,7 @@ export function App() {
                   faces={faces}
                   onFaces={selectFaces}
                   onClickFace={setLastFace}
+                  onTapFace={tapping && pointMode === "pick" ? (key) => tapSurface.current?.(key) : undefined}
                   marks={marks}
                   onPin={(p) => setPins((all) => [...all, { ...p, n: Math.max(0, ...all.map((x) => x.n)) + 1 }])}
                   photo={photoShown ? { ...photoSettings, memoryKey: `woodchuck.photoCamera.${state.project.slug}.${state.backdrop}` } : null}
@@ -1488,6 +1496,7 @@ export function App() {
             lastFace={lastFace}
             look={look}
             onShowFinished={() => setLook("finished")}
+            onTapSurface={onTapSurface}
           />
         )}
         {tab === "make" && <MakeTab state={state} view={makeView} onView={setMakeView} paper={paper} onPaper={setPaper} notes={notes} onNotes={onNotes} onSaved={note} onSelect={select} />}

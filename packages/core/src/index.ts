@@ -19,6 +19,7 @@ export * from "./examples.js";
 export * from "./diff.js";
 export * from "./species.js";
 export * from "./finishes.js";
+export * from "./exposed.js";
 export * from "./jointExamples.js";
 export * from "./viewCommand.js";
 export * from "./drawings.js";

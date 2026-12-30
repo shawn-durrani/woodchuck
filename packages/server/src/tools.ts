@@ -163,8 +163,9 @@ const editList = (description: string): Schema => ({
 export const MAX_EDITS = 40;
 
 const FINISH_HELP =
-  `Put a finish on a material, whole parts or single faces. A face beats its part, and a part beats its material; anything unfinished is bare timber ("raw"). ` +
+  `Put a finish on every exposed surface, a material, whole parts or single faces. A face beats its part, and a part beats its material; anything unfinished is bare timber ("raw"). ` +
   `A colour on a material or a whole part replaces colours already set inside it, so set the broad colour first, then any exceptions. ` +
+  `For a fade or a colour over the outside of the piece, target "piece:exposed": every surface you can see with the doors and drawers shut, whatever its material. List what to leave out in except. To change its direction or colours later, send it again with the same except. ` +
   `Name a finish as palette/colour, or just the colour's name or number. For a colour that runs into another, or into bare timber, give fade instead of finish. For one colour in the grain lines and another between them, give grain; it is bold on oak and Douglas fir, faint on birch ply and absent on MDF, so say so. Set each material's species with define_material so the finished view shows the right timber. ` +
   PALETTES.map(
     (p) =>
@@ -228,7 +229,12 @@ export const TOOLS: Tool[] = [
         targets: {
           type: "array",
           items: { type: "string" },
-          description: 'What to finish: "material:<id>", "<part>" or "<part>.<face>". An array original such as "shelf" covers all its copies; "shelf#2" is one copy and "shelf#1" the original alone',
+          description: 'What to finish: "piece:exposed" for every exposed surface, "material:<id>", "<part>" or "<part>.<face>". An array original such as "shelf" covers all its copies; "shelf#2" is one copy and "shelf#1" the original alone',
+        },
+        except: {
+          type: "array",
+          items: { type: "string" },
+          description: 'With "piece:exposed", what to leave out: "facing:back" for every surface facing that way, "<part>" or "<part>.<face>". Surfaces left out lose this finish and keep any other. Give the whole list each time',
         },
         finish: {
           type: ["string", "null"],
@@ -241,7 +247,7 @@ export const TOOLS: Tool[] = [
               towards: { type: "string", enum: [...FACES], description: 'The face the last colour ends up at. "bottom", the default, runs down' },
               at_pct: { type: "number", description: "Where the middle of the change sits, as a percentage of the way from the first colour's end. Default 50" },
               soft_pct: { type: "number", description: "How much of the length the change takes, as a percentage: 100, the default, is all of it, and 0 a hard line. Three colours take at least 10" },
-              across: { type: "string", enum: ["part", "piece"], description: "part runs over each target's own length. piece runs once over the whole piece, so a top and its legs share one fade. Default: piece when a material is among the targets, otherwise part" },
+              across: { type: "string", enum: ["part", "piece"], description: "part runs over each target's own length. piece runs once over the whole piece, so a top and its legs share one fade. Default: piece for a material or piece:exposed, otherwise part" },
             },
             ["colours"],
           ),
