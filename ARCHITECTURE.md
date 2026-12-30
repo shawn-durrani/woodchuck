@@ -1011,11 +1011,43 @@ those pictures are for Claude and shouldn't depend on your taste.
 Some colours stay true in every theme. These are the Finished look's timber
 and light, your room photo, the AI blend and the workshop drawings.
 
+## The Finished look is lit by real lights in a room
+
+A finish can only be judged in the light it'll live in, so daylight,
+evening and workshop are three rooms. Each has a floor, walls and a light
+with a real size: a window to the side, a lampshade and a small ceiling
+light, or a pair of tubes overhead. `packages/web/src/room.ts` holds the
+rooms, with no 3D library in it, so the tests can check them.
+
+A graphics card draws a light as a single point, which gives hard shadows.
+While you turn the model, that's what you see, so it stays quick. Once the
+view is still, Woodchuck draws the scene 256 times and shows the average.
+Each time, the lights sit at another place on the window or the lamp, and
+the light off the walls comes from another direction. Shadows go soft with
+distance and the inside of a cabinet darkens as it would. Then the view
+stops drawing until something changes. Saved pictures and the ones the
+server draws settle the same way first, for a few seconds at most, so a
+slow computer averages fewer. A device that can't add up fine fractions of
+light keeps the quick view.
+
+The brightness is set by the light that falls on the piece, wherever you
+look from, so a colour doesn't shift as you turn the model. A long row gets
+a window or tubes along its whole length, so every piece in it gets about
+the same light and the colours compare fairly. From behind, the room turns
+about, so the back is never in the dark.
+
+This was tried beside a path tracer, which follows each ray of light and is
+the more exact way. The two looked much alike. The path tracer took over a
+minute a picture where this takes about a second, so it suits a saved
+picture and not a view you turn. A piece in your room photo keeps a simpler
+light, since the photo is already lit.
+
 ## Pictures come from the same model
 
 The 3D view, the plan views and the pictures the server draws for other
 apps all come from the same design. The server draws a picture by opening
-its own page in a headless Chrome and taking a screenshot. A photo of your
+its own page in a headless Chrome and taking a screenshot. Chrome uses the
+graphics card if there is one, and draws more slowly without. A photo of your
 room sits behind the model at its true size. The optional AI blend may
 relight only the piece and its shadow, through a mask, and the rest of the
 photo stays as taken.

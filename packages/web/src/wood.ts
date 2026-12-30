@@ -308,6 +308,8 @@ export function setWood(m: THREE.MeshStandardMaterial, p: DerivedPart, look: Woo
   u.uPly.value = s.ply_mm ?? 0;
   u.uHold.value = s.grain_hold;
   u.uFibre.value = s.kind === "fibreboard" ? 1 : 0;
+  // The view watches this, since a uniform changes with nothing else to show for it.
+  m.userData.changed = ((m.userData.changed as number | undefined) ?? 0) + 1;
   look.faces.forEach((f, i) => {
     u.uAlong.value[i]!.set(...f.along);
     u.uBand.value[i]!.set(...f.band, f.grain ? -1 : f.colours.length);
