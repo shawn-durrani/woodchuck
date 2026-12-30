@@ -813,3 +813,35 @@ describe("woodchuck_stock", () => {
     expect((await state()).design.stock).toBeUndefined();
   });
 });
+
+describe("woodchuck_variation", () => {
+  const url = () => process.env.WOODCHUCK_URL!;
+  const design = async () => ((await (await fetch(`${url()}/api/state`)).json()) as { design: { finishes?: Record<string, string>; variation?: string; variations?: { name: string }[] } }).design;
+  const twice = async (args: Record<string, unknown>) => {
+    const once = await tool("woodchuck_variation", args);
+    const after = await design();
+    expect((await tool("woodchuck_variation", args)).text).toMatch(/nothing changed/);
+    expect(await design()).toEqual(after);
+    return { text: once.text, after };
+  };
+
+  it("adds, picks, renames and deletes, and each sent twice makes one change", async () => {
+    expect((await tool("woodchuck_view", { compare: true })).text).toMatch(/no colour variations to compare yet/);
+    const ops = [{ op: "define_material", id: "oak25", name: "25 mm oak", kind: "solid", thickness_mm: 25, grained: true, species: "white_oak" }];
+    await fetch(`${url()}/api/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops }) });
+
+    const added = await twice({ action: "add", name: "Dark" });
+    expect(added.text).toMatch(/^Done, as one change the woodworker can undo\./);
+    expect(added.after.variations!.map((v) => v.name)).toEqual(["Colours 1", "Dark"]);
+    expect(added.after.variation).toBe("Dark");
+
+    await tool("woodchuck_finish", { targets: ["material:oak25"], finish: "moskva" });
+    expect((await design()).finishes!["material:oak25"]).toMatch(/moskva/);
+    const picked = await twice({ action: "pick", variation: "Colours 1" });
+    expect(picked.after.finishes?.["material:oak25"]).toBeUndefined();
+
+    expect((await twice({ action: "rename", variation: "Colours 1", name: "Pale" })).after.variations!.map((v) => v.name)).toEqual(["Pale", "Dark"]);
+    expect((await tool("woodchuck_variation", { action: "list" })).text).toMatch(/"Pale", the one it's on; "Dark"/);
+    expect((await twice({ action: "delete", variation: "Dark" })).after.variations).toBeUndefined();
+  });
+});

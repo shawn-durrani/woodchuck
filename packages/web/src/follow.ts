@@ -45,6 +45,7 @@ export const PLACES: Record<string, Where> = {
   define_material: "layout",
   set_stock: "layout",
   set_finish: "finish",
+  set_variation: "finish",
   delete_material: "layout",
   clear_design: "part",
   add_panel: "part",
@@ -312,6 +313,11 @@ export function describe(place: Place, look: Lookup): Described {
       ];
       break;
     }
+    case "set_variation":
+      verb = "changed";
+      thing = "the colour variations";
+      marks = ["variations"];
+      break;
     case "clear_design":
       verb = "cleared";
       thing = "the design";

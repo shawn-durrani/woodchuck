@@ -19,7 +19,7 @@ import { pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { JOINT_TYPES, ORBIT_SPEED, SIDE_TABS, type JointType } from "@woodchuck/core";
+import { MAX_VARIATION_NAME, JOINT_TYPES, ORBIT_SPEED, SIDE_TABS, type JointType } from "@woodchuck/core";
 import { background, describe, hasReply, itemsAfter, progressText, type Item, type Progress } from "./progress.js";
 import type { AppState } from "./answers.js";
 import { READ_PARTS } from "./reads.js";
@@ -464,6 +464,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
           .string()
           .optional()
           .describe('Pull one of the design\'s joints apart on its own, by its id from woodchuck_status, with the rest faded and its section and sizes beside it, for "how does this joint go together" or "what size is that tenon". "" goes back to the whole piece'),
+        compare: z.boolean().optional().describe("Stand the design's colour variations side by side, or false for just the one it's on"),
         open: z
           .number()
           .min(0)
@@ -505,6 +506,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         if (a.explode !== undefined) view.explode = a.explode;
         if (a.focus_joint !== undefined) view.focusJoint = a.focus_joint;
         if (a.open !== undefined) view.open = a.open;
+        if (a.compare !== undefined) view.compare = a.compare;
         if (a.open_parts !== undefined) view.openParts = a.open_parts;
         if (a.photo !== undefined) view.photo = a.photo;
         if (a.render) view.render = true;
@@ -567,6 +569,28 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
       warmUp();
       try {
         return text((await ask("/api/mcp/finish", { targets, except, finish, fade, grain })).text);
+      } catch (e) {
+        return unreachable(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "woodchuck_variation",
+    {
+      title: "Woodchuck's colour variations",
+      description:
+        "Keep several sets of colours for the open design and compare them. Every variation is the same piece with the same sizes, so only the colours differ. add copies the colours it's on under a new name and moves to the copy, so woodchuck_finish then colours that one. pick moves to another, and rename and delete act on the one named. Sending a call twice changes nothing more. Each change is one undo step. To see them in a row, use woodchuck_view with compare, or woodchuck_picture with compare.",
+      inputSchema: {
+        action: z.enum(["list", "add", "pick", "rename", "delete"]),
+        variation: z.string().min(1).max(MAX_VARIATION_NAME).optional().describe("The variation's name, from list. For add, the one to copy, if not the one it's on"),
+        name: z.string().min(1).max(MAX_VARIATION_NAME).optional().describe('The new name, for add and rename, such as "Dark"'),
+      },
+    },
+    async (a) => {
+      warmUp();
+      try {
+        return text((await ask("/api/mcp/variation", a)).text);
       } catch (e) {
         return unreachable(e);
       }
@@ -903,15 +927,17 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         "Draw the open design as a picture, in the Finished look with its real timber and finishes by default, from a fixed camera. The picture comes back with the result, for you to look at, and a chat that shows a tool's pictures shows it to the woodworker too. With preview true, it draws the preview Woodchuck's Claude is showing as if applied, without applying it. For what their window shows right now, use woodchuck_screenshot.",
       inputSchema: {
         preview: z.boolean().optional().describe("Draw the waiting preview's change instead of the design as it is"),
+        compare: z.boolean().optional().describe("Stand the colour variations side by side, each with its name"),
         look: z.enum(["finished", "plain"]).optional(),
         lighting: z.enum(["daylight", "evening", "workshop"]).optional(),
         view: z.enum(["iso", "front", "top", "left", "right", "back"]).optional(),
       },
     },
-    async ({ preview, look, lighting, view }) => {
+    async ({ preview, compare, look, lighting, view }) => {
       warmUp();
       try {
         const q = new URLSearchParams({ look: look ?? "finished", lighting: lighting ?? "daylight", view: view ?? "iso" });
+        if (compare) q.set("compare", "1");
         if (preview) {
           const waiting = [...(await getState()).chat].reverse().find((c) => c.kind === "preview" && c.status === "proposed");
           if (!waiting) return text("There's no preview waiting to draw.");

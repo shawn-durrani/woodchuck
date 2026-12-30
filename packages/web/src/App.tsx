@@ -9,7 +9,7 @@
 // chat and the tabs share one bottom sheet (PhoneShell and BottomSheet).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { captureRequests, post, useServer, viewRequests, type ServerState } from "./api";
+import { captureRequests, post, saveInOrder, useServer, viewRequests, type ServerState } from "./api";
 import { describeWindow, loadImage, toShot, type Shot } from "./screenshot";
 import { Passkeys, PasskeysButton } from "./components/Passkeys";
 import { ChatPanel } from "./components/ChatPanel";
@@ -24,8 +24,10 @@ import type { Lighting } from "./lighting";
 import { Viewport, type CameraView, type ExplodeView, type Look, type OpenView, type Pin, type PointMode, type ViewportApi } from "./components/Viewport";
 import { ExplodeBar } from "./components/ExplodeBar";
 import { OpenBar } from "./components/OpenBar";
+import { CompareBar, VariationList } from "./components/Variations";
+import { makeRow } from "./row";
 import { awayBoxes } from "./spread";
-import { describeView, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, openAmounts, openPoses, sheetSvg, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type ViewCommand } from "@woodchuck/core";
+import { describeView, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type ViewCommand } from "@woodchuck/core";
 import { allControls, applyView, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState } from "./toolbar";
 import { shortcutFor, type Shortcut } from "./shortcuts";
 import { isFace } from "./select";
@@ -273,10 +275,14 @@ export function App() {
   const frameApart = useRef(false);
   /** Frame the piece opened, after Open. */
   const frameOpen = useRef(false);
+  /** Frame the Compare row, once it's there. */
+  const frameRow = useRef(false);
   /** The drawers and doors that are open, and how far, or null with Open off. */
   const [opened, setOpened] = useState<OpenNow | null>(null);
   /** Whether the last change to them glides, as a button does, or jumps, as the slider does. */
   const [openGlide, setOpenGlide] = useState(true);
+  /** The colour variations stand side by side. */
+  const [compare, setCompare] = useState(false);
   const [pointMode, setPointMode] = useState<PointMode>("pick");
   const [pins, setPins] = useState<Pin[]>([]);
   const [look, setLook] = useKept<Look>("woodchuck.look", "plain");
@@ -388,8 +394,8 @@ export function App() {
   tabRef.current = tab;
   /** The view settings now, for commands from outside the window. */
   const explodeNow = explodeOn ? explode.amount : 0;
-  const viewNow = useRef<ViewState>({ mode, look, lighting, view, planView, xray, photo: photoOn === "on", full, explode: explodeNow, focusJoint, open: opened });
-  viewNow.current = { mode, look, lighting, view, planView, xray, photo: photoOn === "on", full, explode: explodeNow, focusJoint, open: opened };
+  const viewNow = useRef<ViewState>({ mode, look, lighting, view, planView, xray, photo: photoOn === "on", full, explode: explodeNow, focusJoint, open: opened, compare });
+  viewNow.current = { mode, look, lighting, view, planView, xray, photo: photoOn === "on", full, explode: explodeNow, focusJoint, open: opened, compare };
   /** The keyboard shortcuts, set each render so they act on what's showing now. */
   const onShortcut = useRef<(e: KeyboardEvent) => void>(() => {});
   /** The latest Render, so a request from outside renders what the window shows then. */
@@ -478,6 +484,14 @@ export function App() {
         if (waiting) setGhostPref((p) => hideGhost(waiting, p));
       }
       if (v.open && next.open) frameOpen.current = true;
+      if (v.compare) {
+        setExplodeOn(false);
+        setExplode({ amount: 0, glide: true });
+        const waiting = liveRef.current;
+        if (waiting) setGhostPref((p) => hideGhost(waiting, p));
+        frameRow.current = true;
+      }
+      setCompare(next.compare);
       if (effects.refit) setFitCount((n) => n + 1);
       setFull(next.full);
       // An orbit keeps going until it's stopped. A room photo holds the
@@ -616,6 +630,28 @@ export function App() {
     if (!openables.length) setOpened(null);
     else if (kept.length < opened.ids.length) setOpened({ ...opened, ids: kept });
   }, [opened, openables, drawn]);
+  const variations = useMemo(() => (state ? variationsOf(state.design) : []), [state?.design]);
+  const variation = variations.find((v) => v.on)?.name ?? null;
+  // The other colour variations, beside the one you're on. The plan views, the room photo and a suggested change show it alone, and they come back after.
+  const rowOn = compare && variations.length > 1 && mode === "3d" && !photoUp && !drawn?.ghost;
+  const row = useMemo(() => {
+    if (!rowOn || !state || !variation) return null;
+    const { parts, hardware } = state.derived;
+    return makeRow(
+      `${state.project.slug}:${variations.map((v) => v.name).join("/")}`,
+      variations.map((v) => ({ key: v.name, name: v.name, parts, hardware, design: { materials: state.design.materials, finishes: v.finishes } })),
+      variation,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowOn, state?.design, state?.derived]);
+  // The row comes into view as it's made, or as it gets longer, from where you're looking.
+  const rowLength = row?.others.length ?? 0;
+  useEffect(() => {
+    if (!frameRow.current || !row || !drawn) return;
+    frameRow.current = false;
+    const box = around([...drawn.parts.filter((p) => !p.broken).map((p) => p.nominal), ...row.others.map((o) => o.box)]);
+    if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
+  }, [row, rowLength]);
   // Open frames the piece with everything out, from where you're looking.
   useEffect(() => {
     if (!frameOpen.current || !opened || !drawn) return;
@@ -903,6 +939,7 @@ export function App() {
       seeThrough: xray,
       explode: explodeOn ? explode.amount : null,
       open: openOn ? { names: openables.filter((i) => opened!.ids.includes(i.id)).map((i) => i.label), amount: opened!.amount } : null,
+      row: row && variation ? { names: variations.map((v) => v.name), on: variation } : null,
       joint: focusJoint,
       section: section ? slots.section : null,
       picked: selection,
@@ -954,7 +991,7 @@ export function App() {
   const empty = state.derived.parts.length === 0;
 
   const ghostOn = !!drawn?.ghost;
-  const tools = toolbarState(viewNow.current, { pointMode, hasPhoto: !!backdropUrl, empty, paper, ghost: ghostOn, exploded: explodeOn, nothingOpens });
+  const tools = toolbarState(viewNow.current, { pointMode, hasPhoto: !!backdropUrl, empty, paper, ghost: ghostOn, exploded: explodeOn, nothingOpens, nothingToCompare: variations.length > 1 ? null : "Add a colour variation in the Finish tab first." });
   const controls = allControls(tools);
   /** Runs a control's action only when the control could: a shortcut never does what a disabled button can't. */
   const can = (id: string) => controls.get(id)?.disabled === false;
@@ -964,7 +1001,37 @@ export function App() {
     // Choosing the view you're on brings it back square, after a turn.
     setFitCount((n) => n + 1);
   };
-  const toggleSeeThrough = () => setXray(!xray);
+  const toggleSeeThrough = () => {
+    if (!xray) setCompare(false);
+    setXray(!xray);
+  };
+  /** Stands the variations side by side, or shows just the one you're on. */
+  const showRow = () => {
+    setExplodeOn(false);
+    setExplode({ amount: 0, glide: true });
+    putAway();
+    setXray(false);
+    setMode("3d");
+    if (photoOn === "on") setPhotoOn("off");
+    setLook("finished");
+    setCompare(true);
+    frameRow.current = true;
+  };
+  const toggleCompare = () => {
+    if (!row) return showRow();
+    setCompare(false);
+    const box = wholeBox();
+    if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
+  };
+  const vary = async (op: Record<string, unknown>, label: string) => {
+    const r = await saveInOrder([{ op: "set_variation", ...op }], label);
+    say("view", r);
+    return r.ok;
+  };
+  const pickVariation = (name: string) => void vary({ action: "pick", variation: name }, `Switch to the colours "${name}"`);
+  const addVariation = async () => {
+    if (await vary({ action: "add" }, "Add a colour variation")) showRow();
+  };
   // The plan views, the room photo and a suggested change show the piece together.
   const canExplode = mode === "3d" && !inPhoto && !ghostOn && !empty;
   /** The whole of the piece, together, for framing it again. */
@@ -979,6 +1046,7 @@ export function App() {
     }
     setFocusJoint(null);
     putAway();
+    setCompare(false);
     setExplodeOn(true);
     setExplode({ amount: 1, glide: true });
     frameApart.current = true;
@@ -997,6 +1065,7 @@ export function App() {
     }
     setExplodeOn(false);
     setExplode({ amount: 0, glide: true });
+    setCompare(false);
     setOpened(openAfter(openables, null, 1));
     setOpenGlide(true);
     frameOpen.current = true;
@@ -1017,6 +1086,7 @@ export function App() {
     if (live && shown) setGhostPref((p) => hideGhost(live.id, p));
     setFocusJoint(id);
     putAway();
+    setCompare(false);
     setExplodeOn(true);
     setExplode({ amount: 1, glide: true });
     setFrame((f) => ({ box: plan.focus, key: (f?.key ?? 0) + 1 }));
@@ -1276,6 +1346,7 @@ export function App() {
           onLook={setLook}
           onLighting={setLighting}
           onMode={setMode}
+          onCompare={toggleCompare}
           onRender={() => void saveRender()}
           onPhoto={onPhoto}
           onFull={toggleFull}
@@ -1319,6 +1390,8 @@ export function App() {
                   explode={explodeView}
                   open={openView}
                   onApart={setApart}
+                  row={row}
+                  onPickRow={pickVariation}
                   mode={pointMode}
                   pins={pins}
                   apiRef={viewportApi}
@@ -1397,6 +1470,7 @@ export function App() {
               onClose={toggleOpen}
             />
           )}
+          {row && <CompareBar names={variations.map((v) => v.name)} on={variation} onPick={pickVariation} onAdd={() => void addVariation()} onClose={toggleCompare} />}
           {live && mode === "3d" && !draft && (
             <GhostSwitch
               title={live.title}
@@ -1500,6 +1574,19 @@ export function App() {
             onShowFinished={() => setLook("finished")}
             onTapSurface={onTapSurface}
             onShow={setTrying}
+            variations={
+              <VariationList
+                names={variations.map((v) => v.name)}
+                on={variation}
+                comparing={!!row}
+                cantCompare={ghostOn ? "A suggested change shows on the piece alone. Answer it or hide it first." : null}
+                onPick={pickVariation}
+                onAdd={() => void addVariation()}
+                onRename={(from, to) => void vary({ action: "rename", variation: from, name: to }, `Rename the colours "${from}" to "${to}"`)}
+                onDelete={(name) => void vary({ action: "delete", variation: name }, `Delete the colours "${name}"`)}
+                onCompare={toggleCompare}
+              />
+            }
           />
         )}
         {tab === "make" && <MakeTab state={state} view={makeView} onView={setMakeView} paper={paper} onPaper={setPaper} notes={notes} onNotes={onNotes} onSaved={note} onSelect={select} />}

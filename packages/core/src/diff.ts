@@ -4,6 +4,7 @@
 // with names: a size by its note and a part by its name.
 
 import { fmt, literalValue } from "./expr.js";
+import { variationsOf } from "./variations.js";
 import { finishLabel, parseFinishTarget } from "./finishes.js";
 import { DEFAULT_KERF_MM, DEFAULT_TRIM_MM } from "./layout.js";
 import { isRecess, type Design, type Panel, type PanelCut, type Param } from "./types.js";
@@ -97,6 +98,17 @@ function partChange(a: Panel, b: Panel): string[] {
 
 /** Finishes, stock and the plan, which both kinds of line share. */
 function finishesAndStock(out: string[], before: Design, after: Design, target: (t: string) => string, material: (id: string) => string) {
+  // Colour variations, by name. The one it's on shows in the finishes that follow.
+  const va = variationsOf(before);
+  const vb = variationsOf(after);
+  const gone = va.filter((v) => !vb.some((x) => x.name === v.name));
+  const fresh = vb.filter((v) => !va.some((x) => x.name === v.name));
+  if (gone.length === 1 && fresh.length === 1 && va.length === vb.length) out.push(`Renamed the colour variation "${gone[0]!.name}" to "${fresh[0]!.name}"`);
+  else {
+    for (const v of fresh) out.push(`Added the colour variation "${v.name}"`);
+    for (const v of gone) out.push(`Removed the colour variation "${v.name}"`);
+    if (after.variation && before.variation !== after.variation && !fresh.some((v) => v.name === after.variation)) out.push(`Now on the colour variation "${after.variation}"`);
+  }
   // Finishes, one line per colour, naming at most three targets.
   const fa = before.finishes ?? {};
   const fb = after.finishes ?? {};

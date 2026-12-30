@@ -45,7 +45,7 @@ import {
   type Material,
   type Op,
 } from "@woodchuck/core";
-import { post, type ServerState } from "../api";
+import { post, saveInOrder, type ServerState } from "../api";
 import { facesOf, finishTargets } from "../select";
 
 type Target = { kind: "faces" } | { kind: "parts" } | { kind: "exposed" } | { kind: "materials"; key: string; ids: string[]; label: string };
@@ -140,6 +140,7 @@ export function FinishPanel({
   onShowFinished,
   onTapSurface,
   onShow,
+  variations,
 }: {
   state: ServerState;
   selection: string[];
@@ -158,6 +159,8 @@ export function FinishPanel({
   onTapSurface: (tap: ((face: string) => void) | null) => void;
   /** Hands over the finishes to draw while you're choosing one, or null for the design's own. */
   onShow: (finishes: Record<string, string> | null) => void;
+  /** The colour variations, shown above everything a colour goes on. */
+  variations: React.ReactNode;
 }) {
   const { design } = state;
   const parts = state.derived.parts;
@@ -192,7 +195,6 @@ export function FinishPanel({
   // What you've asked for shows at once, and each tap builds on the last, whether or not the design has caught up.
   const [held, setHeld] = useState<Cover | null>(null);
   const [sending, setSending] = useState(0);
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const known = useRef<string | undefined>(undefined);
   const saved = covering ? coverOf(design, parts, exposed, known.current) : null;
   useEffect(() => {
@@ -203,6 +205,12 @@ export function FinishPanel({
     return () => clearTimeout(t);
   }, [sending, design, held]);
   const cover = covering ? (held ?? saved) : null;
+  // Another colour variation has a cover of its own.
+  const colouring = `${state.project.slug}|${design.variation ?? ""}`;
+  useEffect(() => {
+    known.current = undefined;
+    setHeld(null);
+  }, [colouring]);
 
   // The faces a colour lands on, as "part.face", and the keys to send.
   const allFaces = faceFilter.length === FACES.length;
@@ -258,7 +266,7 @@ export function FinishPanel({
   // One colour, a fade or two in the grain. The panel opens on whichever the target has, until you choose.
   const has = parseFade(current ?? undefined);
   const hasGrain = parseGrain(current ?? undefined);
-  const targetKey = target ? `${state.project.slug}|${keyOf(target)}|${picked}` : "";
+  const targetKey = target ? `${colouring}|${keyOf(target)}|${picked}` : "";
   const [mode, setMode] = useState<"one" | "fade" | "grain" | null>(null);
   const [draft, setDraft] = useState<Fade | null>(null);
   const [grainDraft, setGrainDraft] = useState<GrainFinish | null>(null);
@@ -342,16 +350,9 @@ export function FinishPanel({
   /** Saves a change. They go one at a time, in the order you asked. */
   const send = async (ops: unknown[], label: string) => {
     setSending((n) => n + 1);
-    const reply = queue.current.then(() => post("/api/ops", { ops, label }));
-    queue.current = reply.catch(() => {});
-    try {
-      const r = await reply;
-      if (!r.ok) setError(r.error ?? "That didn't work");
-    } catch {
-      setError("Couldn't reach Woodchuck, so that wasn't saved. Try again");
-    } finally {
-      setSending((n) => n - 1);
-    }
+    const r = await saveInOrder(ops, label);
+    if (!r.ok) setError(r.error ?? "That didn't work");
+    setSending((n) => n - 1);
   };
   /** Puts a finish on every exposed surface but those left out, by "part.face", as one change. */
   const putCover = async (finish: string, extra: string[], off: string[], label: string) => {
@@ -451,7 +452,8 @@ export function FinishPanel({
           </button>
         </p>
       )}
-      <h4 className="first">What to finish</h4>
+      {variations}
+      <h4>What to finish</h4>
       <div className="target-list" role="radiogroup" aria-label="What a colour goes on">
         {options.map((o) => {
           const k = keyOf(o);

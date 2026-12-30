@@ -18,6 +18,7 @@ export interface ToolbarActions {
   onSeeThrough: () => void;
   onExplode: () => void;
   onOpen: () => void;
+  onCompare: () => void;
   onLook: (l: Look) => void;
   onLighting: (l: Lighting) => void;
   onMode: (m: Mode) => void;
@@ -106,7 +107,7 @@ export function Toolbar({
                     if (s.id === "look") a.onLook(v as Look);
                     else if (s.id === "lighting") a.onLighting(v as Lighting);
                     // Switching between 3D and the drawings is a bigger step, so the menu gets out of the way.
-                    else pick(() => a.onMode(v as Mode))();
+                    else pick(() => (v === "compare" ? a.onCompare() : a.onMode(v as Mode)))();
                   }}
                 >
                   {c.label}
@@ -204,7 +205,7 @@ function CompactToolbar({ state, menu, onMenu, ...a }: { state: ToolbarState; me
         <MenuItem kind="check" checked={!!open.on} disabled={open.disabled} title={open.tip} control={open.id} onSelect={pick(a.onOpen)}>
           {open.label}
         </MenuItem>
-        {choices(views!, (v) => pick(() => a.onMode(v as Mode))())}
+        {choices(views!, (v) => pick(() => (v === "compare" ? a.onCompare() : a.onMode(v as Mode)))())}
       </Menu>
       <Menu id="share-menu" label={share.label} title={share.tip} open={menu === "share"} onOpen={opener("share")} control={share.id} align="right">
         <ShareItems state={state} pick={pick} a={a} />

@@ -8,6 +8,9 @@ import { recallChat } from "./recall.js";
 import type { RenderOptions } from "./render.js";
 import type { ChatItem } from "./store.js";
 import {
+  MAX_VARIATION_NAME,
+  MAX_VARIATIONS,
+  VARIATION_ACTIONS,
   canStop,
   cutList,
   cutLayout,
@@ -265,6 +268,19 @@ export const TOOLS: Tool[] = [
         },
       },
       ["targets"],
+    ),
+  },
+  {
+    name: "set_variation",
+    description:
+      `Keep several sets of colours for the one piece, to compare side by side, up to ${MAX_VARIATIONS}. Every variation has the same parts and sizes, so any other edit changes them all, and set_finish colours the one the design is on. add copies the one it's on, or the one named in variation, and moves to the copy, so colour it next. pick moves to another. rename and delete act on the one named. A design with none has just its own colours, and the first add keeps those as "Colours 1".`,
+    input_schema: obj(
+      {
+        action: { type: "string", enum: [...VARIATION_ACTIONS] },
+        variation: { type: "string", description: "The variation's name. For add, the one to copy, or leave it out for the one it's on" },
+        name: { type: "string", description: `For add and rename, the new name, up to ${MAX_VARIATION_NAME} characters, such as "Dark"` },
+      },
+      ["action"],
     ),
   },
   {
@@ -754,6 +770,7 @@ export const EDIT_TOOLS = new Set([
   "add_unverified_box",
   "rename_design",
   "set_finish",
+  "set_variation",
   "set_stock",
 ]);
 

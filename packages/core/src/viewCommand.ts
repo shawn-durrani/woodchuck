@@ -66,6 +66,8 @@ export interface ViewCommand {
   open?: number;
   /** Which ones open changes, by id. The rest stay as they are. Left out, it's all of them. */
   openParts?: string[];
+  /** Stand the colour variations side by side (true), or show just the one it's on (false). */
+  compare?: boolean;
   /** Place the design in its room photo, or take it out. */
   photo?: boolean;
   /** The room photo's lens, as the camera's field of view up and down, in degrees. */
@@ -162,6 +164,8 @@ export function readViewCommand(input: unknown): ViewCommand {
     c.openParts = o.openParts as string[];
     c.open ??= 1;
   }
+  if (typeof o.compare === "boolean") c.compare = o.compare;
+  if (c.compare && (c.explode || c.focusJoint || c.open || o.seeThrough === true || o.photo === true || mode === "plan")) throw new Error("compare stands the variations side by side, together and shut, so it can't go with explode, focusJoint, open, seeThrough, photo or the plan views");
   if (c.open && (c.explode || c.focusJoint)) throw new Error("the piece is either opened or pulled apart, so open can't go with explode or focusJoint");
   if (c.open && mode === "plan") throw new Error("open works in the 3D view, so it can't go with the plan views");
   if (c.open && o.photo === true) throw new Error("the room photo shows the piece closed, so it can't go with open");
@@ -201,7 +205,7 @@ export function readViewCommand(input: unknown): ViewCommand {
   if (typeof o.from === "string" && o.from.trim()) c.from = o.from.trim().slice(0, 40);
   if (typeof o.note === "string" && o.note.trim()) c.note = o.note.trim().slice(0, 160);
   if (Object.keys(c).filter((k) => k !== "from").length === 0) {
-    throw new Error("Say what to change: mode, look, lighting, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, photo, photoLens, photoShadow, blend, fill, select, drawer, tab or render");
+    throw new Error("Say what to change: mode, look, lighting, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, photo, photoLens, photoShadow, blend, fill, select, drawer, tab or render");
   }
   return c;
 }
@@ -225,6 +229,7 @@ export function describeView(c: ViewCommand, nameOf: (id: string) => string = (i
   if (c.focusJoint) parts.push(`joint ${c.focusJoint} ${apart(c.explode ?? 1)}, with its section and sizes`);
   else if (c.focusJoint === "") parts.push(`the whole piece ${apart(c.explode ?? 0)}`);
   else if (c.explode !== undefined) parts.push(`the piece ${apart(c.explode)}`);
+  if (c.compare !== undefined) parts.push(c.compare ? "the colour variations side by side" : "just the one variation");
   if (c.open !== undefined) {
     const names = c.openParts?.map(nameOf) ?? ["every drawer and door"];
     parts.push(`${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]} ${c.open === 0 ? "closed" : c.open === 1 ? "open" : "partly open"}`);

@@ -55,9 +55,10 @@ there. The finer points of a tool go in the descriptions of its inputs.
 | `woodchuck_reply` | Waits a few seconds for the latest request to finish, then gives what Claude said and did, or how it's going. |
 | `woodchuck_preview` | Applies the preview Woodchuck's Claude is showing, or says not now. |
 | `woodchuck_finish` | Changes colours straight away, through the same operation as the Finish tab, mid-build too. It takes one colour, a fade through two or three, or two colours in the grain. Woodchuck's Claude is told after its current step. |
+| `woodchuck_variation` | Lists, adds, picks, renames and deletes the design's colour variations. Each is one undo step. |
 | `woodchuck_set_param` | Sets parameters the design already has straight away, mid-build too, as one undo step. A change over 20%, or to zero or less, waits for the woodworker's yes. Woodchuck's Claude is told after its current step. |
 | `woodchuck_colours` | Lists the Linolie and Osmo colours by number and name. |
-| `woodchuck_view` | Changes what the open window shows: the 3D or plan views, look, lighting, camera, orbit, see-through, exploding, opening drawers and doors, the room photo, highlights, the waiting preview, a worked joint, a side panel tab and a render to the downloads. |
+| `woodchuck_view` | Changes what the open window shows: the 3D or plan views, look, lighting, camera, orbit, see-through, exploding, opening drawers and doors, colour variations side by side, the room photo, highlights, the waiting preview, a worked joint, a side panel tab and a render to the downloads. |
 | `woodchuck_status` | Sums up the design: its problems, timber, finishes, joint ids, what opens and latest changes by number. |
 | `woodchuck_undo` | Undoes the latest change, named by its number. |
 | `woodchuck_redo` | Puts back the change undone last, named by its number. |
@@ -107,6 +108,20 @@ finish, and every other exposed surface takes it.
 A fade over them runs across the whole piece unless you ask for each part
 on its own. To turn the fade, send it again with the new direction and the
 same `except`. Any fade already over the whole piece is replaced.
+
+## Comparing colours side by side
+
+`woodchuck_variation` keeps several sets of colours for the one piece.
+`add` copies the colours it's on under a new `name` and moves to the copy,
+so `woodchuck_finish` then colours that one. `pick` moves to another by
+name. Adding a name that's there already, or deleting one that's gone,
+changes nothing.
+
+`woodchuck_view` with `compare` stands them in a row in the open window,
+and `woodchuck_picture` with `compare` draws the row with their names. The
+row shows each piece together and shut, so `compare` can't go with
+`explode`, `focus_joint`, `open`, `see_through`, the photo or the plan
+views.
 
 ## Changing a size straight away
 

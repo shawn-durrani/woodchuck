@@ -23,6 +23,7 @@ import {
   refsOf,
   runChecks,
   speciesOf,
+  variationsOf,
   whatOpens,
   type DerivedPart,
   type Design,
@@ -84,6 +85,8 @@ export function summarise(s: AppState): string {
       return `- ${m.name} (${m.id}): ${speciesOf(m).name}, ${own ? finishLabel(own) : "no finish of its own"}`;
     }),
   ];
+  const variations = variationsOf(d);
+  if (variations.length) lines.push(`Colour variations: ${variations.map((v) => `"${v.name}"${v.on ? " (on now)" : ""}`).join(", ")}. The finishes here belong to the one it's on.`);
   const others = Object.entries(d.finishes ?? {}).filter(([t]) => !t.startsWith("material:"));
   if (others.length) {
     const byColour = new Map<string, string[]>();

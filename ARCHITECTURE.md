@@ -893,6 +893,27 @@ the finish goes on, and each is stored as its own face. That way you can take
 one off again. A part added later isn't covered until you put the finish on
 again, and the Finish tab counts it among the surfaces left off.
 
+## Colour variations share one piece
+
+A design can hold several sets of colours to compare, up to eight. They're
+one design, with one set of parts and sizes. A change of size or shape
+shows on them all, and the cut list, checks and joints have only one piece
+to read. Each variation keeps just its finishes. The one you're on keeps
+them where a design always has, so every tool that colours the piece works
+as before and colours that one. Moving to another swaps the two, as one
+change you can undo. A design with no variations stores nothing new.
+
+Standing them side by side changes only the picture. The one you're on
+stays where it always is, so picking parts and faces, pins and Claude's
+pictures work as they do on their own. The others are drawn around it,
+together and shut, and a click anywhere on one moves you to it. The camera
+moves along with you, so the row holds still. Exploding, opening and
+see-through show one piece, so each puts the row away.
+
+A colour still being saved lands before you move to another variation. The
+window sends the two in the order you made them, so a colour can't go on
+the wrong one.
+
 ## A finish shows while you choose it
 
 A finish shows on the model while you choose it, with no button to press,

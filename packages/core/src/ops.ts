@@ -4,6 +4,7 @@
 // fix the call.
 
 import { gapPartsOf, parse, refsOf, ExprError } from "./expr.js";
+import { changeVariation, VariationError, type VariationAction } from "./variations.js";
 import { derive, jointPartId, OVERALL, OVERALL_NAMES, partRefParts } from "./derive.js";
 import { validateLibraryPart } from "./library.js";
 import { askedFinish, FinishError, finishesInside, parseFinishTarget } from "./finishes.js";
@@ -85,6 +86,8 @@ export type Op =
   | { op: "set_plan"; plan: Plan }
   | { op: "set_plan_status"; status: Plan["status"] }
   | { op: "set_finish"; targets: string[]; finish?: string | null; fade?: { colours: string[]; towards?: Face; at_pct?: number; soft_pct?: number; across?: "part" | "piece" }; grain?: { lines: string; between: string }; except?: string[] }
+  /** Adds, picks, renames or deletes a colour variation. add copies the one it's on, or the one named, and moves to the copy. */
+  | { op: "set_variation"; action: VariationAction; variation?: string; name?: string }
   | {
       op: "set_stock";
       /** null goes back to the default. */
@@ -657,8 +660,11 @@ function checkJointEnd(d: Design, ref: unknown, what: string): string {
 
 /** Drops finishes whose target matches, so nothing points at a deleted part or material. */
 function withoutFinishes(d: Design, drop: (target: string) => boolean): Design {
+  const trim = (f: Record<string, string>) => Object.fromEntries(Object.entries(f).filter(([t]) => !drop(t)));
+  // The colour variations it isn't on point at the same parts and materials.
+  if (d.variations) d = { ...d, variations: d.variations.map((v) => (v.finishes ? { ...v, finishes: trim(v.finishes) } : v)) };
   if (!d.finishes) return d;
-  const kept = Object.fromEntries(Object.entries(d.finishes).filter(([t]) => !drop(t)));
+  const kept = trim(d.finishes);
   const out: Design = { ...d, finishes: kept };
   if (!Object.keys(kept).length) delete out.finishes;
   return out;
@@ -1200,6 +1206,12 @@ function change(d: Design, op: Op): Design {
       if (!Object.keys(next).length) delete out.finishes;
       return out;
     }
+    case "set_variation":
+      try {
+        return changeVariation(d, op);
+      } catch (e) {
+        throw e instanceof VariationError ? new OpError(e.message) : e;
+      }
     case "set_stock":
       return checkStock(d, op);
     case "rename_design":
