@@ -133,6 +133,11 @@ would be lost.
   Oil or Osmo Polyx-Oil colour for a material, a part or a single face, and
   the Finished look draws its grain under daylight, evening or workshop
   light.
+- **Fade a colour across the piece.** Run a fade through two or three
+  colours, or to bare timber, or put one colour in the grain and another
+  between. A finish can cover every surface you'll see, and you tap off the
+  ones you want left bare. The model changes as you drag, and a drag is one
+  undo.
 - **Your room, with the piece in it.** Photo places the design in a photo
   of your room at its true size. The optional AI blend relights the piece
   to match, and labels the result as not to scale.

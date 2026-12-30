@@ -893,6 +893,16 @@ the finish goes on, and each is stored as its own face. That way you can take
 one off again. A part added later isn't covered until you put the finish on
 again, and the Finish tab counts it among the surfaces left off.
 
+## A finish shows while you choose it
+
+A finish shows on the model while you choose it, with no button to press,
+since choosing a colour is about seeing it. While a slider moves, only the
+window's own picture changes. The change is saved when you let go, so a drag
+is one undo and one version. A colour or a direction saves as you pick it.
+The window works out what to show with the same code the server saves with,
+so the two agree. If a save fails, the window says so and the model goes
+back.
+
 ## One screen, and Claude drives it
 
 The window is one screen, whoever is driving. The chat sits on the left,

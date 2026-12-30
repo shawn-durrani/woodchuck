@@ -176,6 +176,11 @@ box, the shut bay and any face against another part out. A finish over them
 has to keep off what you leave out, and turning a fade has to leave nothing
 of the old one behind.
 
+No test drives the Finish tab's live preview yet, so check it by hand after
+a change there. Drag a slider and watch the model follow it, then look for
+one new entry in History. Drag it back to where it began, and nothing should
+be saved.
+
 ### The server
 
 The server tests in `packages/server/test` drive the whole app through its

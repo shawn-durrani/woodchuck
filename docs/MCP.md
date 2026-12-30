@@ -104,6 +104,10 @@ leave out, as `facing:back` for everything facing that way, a part or one
 face. Give the whole list each time. A surface on the list loses the
 finish, and every other exposed surface takes it.
 
+A fade over them runs across the whole piece unless you ask for each part
+on its own. To turn the fade, send it again with the new direction and the
+same `except`. Any fade already over the whole piece is replaced.
+
 ## Changing a size straight away
 
 `woodchuck_set_param` sets parameters the design already has, such as
