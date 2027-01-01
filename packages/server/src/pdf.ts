@@ -4,7 +4,7 @@
 // embedded, and text is written in the WinAnsi encoding it comes with.
 
 import { deflateSync } from "node:zlib";
-import { textWidth_mm, type Mark, type Paper, type Sheet } from "@woodchuck/core";
+import { dashOf, textWidth_mm, type Mark, type Paper, type Sheet } from "@woodchuck/core";
 
 /** Points per millimetre. */
 const PT = 72 / 25.4;
@@ -38,8 +38,8 @@ function pageContent(sheet: Sheet): string {
   const X = (x: number) => n(x * PT);
   const Y = (y: number) => n((H - y) * PT);
   const ops: string[] = ["1 J 1 j 0 0 0 RG"];
-  const pen = (m: { stroke_mm: number; dashed?: boolean }) =>
-    `${n(m.stroke_mm * PT)} w ${m.dashed ? `[${n(2 * PT)} ${n(1 * PT)}] 0 d` : "[] 0 d"}`;
+  const pen = (m: Exclude<Mark, { kind: "text" }>) =>
+    `${n(m.stroke_mm * PT)} w ${m.dashed ? `[${dashOf(m).map((d) => n(d * PT)).join(" ")}] 0 d` : "[] 0 d"}`;
   // Colour is set before a path starts, since a path can't change it. A
   // shape with holes fills by the even-odd rule, so its holes stay open.
   const paint = (m: { stroke_mm: number; fill?: string }, path: string, evenOdd = false) => {

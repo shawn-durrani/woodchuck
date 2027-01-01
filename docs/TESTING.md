@@ -111,9 +111,20 @@ hold a joint's tight and loose mortises to sharing their centres.
 
 The rule for a part's face side and face edge is held on invented boxes.
 The drawings tool and the window's tick are held to putting the notes on,
-the same each time they're asked. Every example's part sheets are held to
-no text printed over other text, and to no two narrow gaps side by side
-in a row, except at either end.
+the same each time they're asked. Every example's sheets, with the notes
+and without, are held to no text printed over other text, to nothing
+written past the frame, and to writing at least 2.8 mm high. Their part
+sheets are held to no two narrow gaps side by side in a row, except at
+either end.
+
+An invented sideboard has Dominos on every edge of its panels. Its five
+big panels are held to a scale of 1:10 or larger, its top to every
+mortise's running size from the left end and from the face edge, and its
+notes to one number for each group cut at one setting. Twenty-four more
+invented units mix every kind of joint, screw hole and cable hole on one
+panel, on both papers. No size, name or balloon may cover another, and each
+part keeps its sheet number with the notes on or off.
+
 The views, the drawings and their PDF of every example with no cuts have to
 match fixed digests.
 

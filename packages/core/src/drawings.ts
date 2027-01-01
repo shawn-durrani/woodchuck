@@ -11,7 +11,8 @@
 // The set is a general arrangement (front, plan and left side at one
 // standard scale, with overall sizes and chains across the openings), one
 // drawing per cut-list row with its machining, then the cut list, a drilling
-// list and a hardware list. The arrangement's views are drawn solid, so
+// list and a hardware list. A panel with more joints than its chains can
+// hold gets running sizes from one end and the face edge. The arrangement's views are drawn solid, so
 // hidden edges don't show there yet. A part its cuts shape is drawn as its
 // true outline, with its holes left open, and its sheet sizes the slopes,
 // the ends and the cutouts. A bevel is drawn again at full size, looking
@@ -40,6 +41,8 @@ export const PAPER_MM: Record<Paper, { width_mm: number; height_mm: number }> = 
 };
 /** Standard scales as the n in 1:n, largest first. 1:50 is only for a piece too big for 1:20. */
 export const DRAWING_SCALES = [1, 2, 5, 10, 20, 50] as const;
+/** The scales a view can take: the standard ones and steps between, so a view fills its page. Its own scale bar measures it. */
+const VIEW_SCALES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50] as const;
 
 export type Mark =
   | { kind: "line"; x1_mm: number; y1_mm: number; x2_mm: number; y2_mm: number; stroke_mm: number; dashed?: boolean }
@@ -75,9 +78,10 @@ export interface SheetDim {
    * it in values_mm. The middle of a part laid out symmetrically is its
    * distance from the left end. A bevel's is how far it reaches over its
    * face, with the wood it leaves and takes across the thickness in the
-   * chain beside it.
+   * chain beside it. Running sizes are each place's own distance from the
+   * left end, or from the face edge.
    */
-  kind: "overall" | "chain" | "angle" | "middle" | "bevel";
+  kind: "overall" | "chain" | "running" | "angle" | "middle" | "bevel";
   values_mm: number[];
   /** The gaps between panels in a chain, in order. */
   openings_mm?: number[];
@@ -139,8 +143,13 @@ const TB_H = 26;
 const OUTLINE = 0.35;
 const THIN = 0.25;
 const FINE = 0.18;
-const TEXT = 2.5;
-const GREY = "#666666";
+/** The smallest text on a sheet, in mm, to read from a bench. */
+const TEXT = 3;
+/** How far apart lines of it sit. */
+const LINE = 4.2;
+/** How tall a figure stands, for its size. */
+const CAP = 0.72;
+const GREY = "#555555";
 const CUT_AWAY = "#d4d4d4";
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -283,21 +292,22 @@ function drawingArea(paper: Paper) {
 
 type Side = "below" | "above" | "left" | "right";
 /** The first row of dimensions sits this far off a view, and each next row this much further. */
-const DIM_FIRST = 7;
-const DIM_STEP = 8;
+const DIM_FIRST = 7.5;
+const DIM_STEP = 9;
 
 /** Room a view needs on one side for this many rows of dimensions. */
 function dimMargin(rows: number): number {
-  return rows ? DIM_FIRST + (rows - 1) * DIM_STEP + 4 : 2;
+  return rows ? DIM_FIRST + (rows - 1) * DIM_STEP + 4.5 : 2;
 }
 
 /**
  * One row of dimensions: a line along the run, an oblique tick at each
  * point, extension lines back to the view, and each value written above
  * the line, or to its left reading upwards. A value too wide for its gap is
- * lifted clear of its neighbours.
+ * lifted clear of its neighbours. A sparse row leaves out the numbers that
+ * would print over each other, where another sheet gives them.
  */
-function dimRow(pen: Pen, side: Side, edge_mm: number, line_mm: number, at_mm: number[], values_mm: number[]) {
+function dimRow(pen: Pen, side: Side, edge_mm: number, line_mm: number, at_mm: number[], values_mm: number[], o: { inner?: boolean; sparse?: boolean } = {}) {
   const across = side === "below" || side === "above";
   const away = side === "below" || side === "right" ? 1 : -1;
   const first = at_mm[0]!;
@@ -315,24 +325,84 @@ function dimRow(pen: Pen, side: Side, edge_mm: number, line_mm: number, at_mm: n
       pen.line(line_mm - 1, p + 1, line_mm + 1, p - 1, OUTLINE);
     }
   }
-  const places = numberPlaces(at_mm, values_mm);
+  const places = numberPlaces(at_mm, values_mm, o.inner);
   values_mm.forEach((v, i) => {
     const text = num(v);
-    const { place } = places[i]!;
-    const lift = place === "lift" ? 3 : 0;
+    const { place, crowded } = places[i]!;
+    if (o.sparse && crowded) return;
+    // A lifted number goes past its row, on the side away from the view.
+    const lifted = place === "lift";
     let mid = (at_mm[i]! + at_mm[i + 1]!) / 2;
     if (place === "before" || place === "after") {
       // Written just past the row's end, with the line run out under it.
       const [from, toward] = place === "before" ? [at_mm[0]!, at_mm[1]!] : [at_mm[at_mm.length - 1]!, at_mm[at_mm.length - 2]!];
       const out = from > toward ? 1 : -1;
       const w = textWidth_mm(text, TEXT);
-      mid = from + out * (1.2 + w / 2);
-      const tip = from + out * (1.7 + w);
+      mid = from + out * (1.8 + w / 2);
+      const tip = from + out * (2.3 + w);
       if (across) pen.line(from, line_mm, tip, line_mm);
       else pen.line(line_mm, from, line_mm, tip);
     }
-    if (across) pen.text(mid, line_mm - 1 - lift, text, { anchor: "middle" });
-    else pen.text(line_mm - 1 - lift, mid, text, { anchor: "middle", vertical: true });
+    const base = lifted ? (away > 0 ? line_mm + 2 + TEXT * CAP : line_mm - 2.3 - TEXT * CAP) : line_mm - 1;
+    if (across) pen.text(mid, base, text, { anchor: "middle" });
+    else pen.text(base, mid, text, { anchor: "middle", vertical: true });
+  });
+}
+
+/** Numbers in a running row sit at least this far apart. */
+const RUN_TEXT = 3.5;
+const RUN_PITCH = RUN_TEXT * 1.15;
+/** From the view to where a running row's numbers start. */
+const RUN_LEAD = 8;
+
+/** The space a piece of writing takes, as left, top, right and bottom. */
+function textBox(m: Extract<Mark, { kind: "text" }>): [number, number, number, number] {
+  const w = textWidth_mm(m.text, m.size_mm, m.bold);
+  const back = m.anchor === "middle" ? w / 2 : m.anchor === "end" ? w : 0;
+  const tall = m.size_mm * CAP;
+  return m.vertical ? [m.x_mm - tall, m.y_mm - w + back, m.x_mm, m.y_mm + back] : [m.x_mm - back, m.y_mm - tall, m.x_mm - back + w, m.y_mm];
+}
+
+/** Moves places apart until each is at least a pitch from the next, each group staying centred on where it was. */
+function spread(at: number[], pitch: number): number[] {
+  const groups: { sum: number; n: number }[] = [];
+  const mid = (g: { sum: number; n: number }) => g.sum / g.n;
+  at.forEach((v, i) => {
+    groups.push({ sum: v - i * pitch, n: 1 });
+    while (groups.length > 1 && mid(groups[groups.length - 2]!) > mid(groups[groups.length - 1]!)) {
+      const last = groups.pop()!;
+      groups[groups.length - 1]!.sum += last.sum;
+      groups[groups.length - 1]!.n += last.n;
+    }
+  });
+  return groups.flatMap((g) => Array<number>(g.n).fill(mid(g))).map((v, i) => v + i * pitch);
+}
+
+/** The room a running row takes off a view. */
+const runRoom = (values_mm: number[]) => RUN_LEAD + Math.max(...values_mm.map((v) => textWidth_mm(num(v), RUN_TEXT))) + 1;
+
+/** How far a running row's numbers reach past either end of a view this long. */
+function runPast(at_mm: number[], long_mm: number): { before: number; after: number } {
+  const places = spread([...at_mm].sort((a, b) => a - b), RUN_PITCH);
+  return { before: Math.max(0, RUN_PITCH / 2 - places[0]!), after: Math.max(0, places[places.length - 1]! + RUN_PITCH / 2 - long_mm) };
+}
+
+/**
+ * A row of running sizes: each place's own distance from one end, the way
+ * it's marked out with a tape. Each number has a leader to its place, so
+ * places close together never print over each other.
+ */
+function runRow(pen: Pen, side: "above" | "left", edge_mm: number, at_mm: number[], values_mm: number[]) {
+  const marks = at_mm.map((at, i) => ({ at, text: num(values_mm[i]!) })).sort((a, b) => a.at - b.at);
+  const places = spread(marks.map((m) => m.at), RUN_PITCH);
+  marks.forEach(({ at, text }, i) => {
+    const to = places[i]!;
+    const leg = (out0: number, p0: number, out1: number, p1: number) => (side === "above" ? pen.line(p0, edge_mm - out0, p1, edge_mm - out1, FINE) : pen.line(edge_mm - out0, p0, edge_mm - out1, p1, FINE));
+    leg(1, at, 2.5, at);
+    leg(2.5, at, 6, to);
+    leg(6, to, RUN_LEAD - 0.8, to);
+    if (side === "above") pen.text(to + (RUN_TEXT * CAP) / 2, edge_mm - RUN_LEAD, text, { size_mm: RUN_TEXT, vertical: true });
+    else pen.text(edge_mm - RUN_LEAD, to + (RUN_TEXT * CAP) / 2, text, { size_mm: RUN_TEXT, anchor: "end" });
   });
 }
 
@@ -342,16 +412,17 @@ type NumberPlace = "on" | "lift" | "before" | "after";
 /**
  * Where a row of dimensions puts each number. One too wide for its gap is
  * lifted clear of its neighbours, but never two in a row. When the first
- * or last two gaps are both narrow, the outer one's number goes past the
- * row's end. Two narrow gaps in a row anywhere else are crowded, and their
- * numbers print over each other.
+ * or last gap is narrow, its number goes past the row's end, clear of the
+ * overall size's line. An inner row only does that when the next gap is
+ * narrow too, to keep clear of a row round the corner. Two narrow gaps in a
+ * row anywhere else are crowded, and their numbers print over each other.
  */
-function numberPlaces(at_mm: number[], values_mm: number[]): { place: NumberPlace; crowded: boolean }[] {
+function numberPlaces(at_mm: number[], values_mm: number[], inner = false): { place: NumberPlace; crowded: boolean }[] {
   const n = values_mm.length;
-  const narrow = values_mm.map((v, i) => textWidth_mm(num(v), TEXT) > Math.abs(at_mm[i + 1]! - at_mm[i]!) - 1);
+  const narrow = values_mm.map((v, i) => textWidth_mm(num(v), TEXT) > Math.abs(at_mm[i + 1]! - at_mm[i]!) - 1.6);
   const out = values_mm.map(() => ({ place: "on" as NumberPlace, crowded: false }));
-  if (n > 1 && narrow[0] && narrow[1]) out[0]!.place = "before";
-  if (n > 2 && narrow[n - 1] && narrow[n - 2]) out[n - 1]!.place = "after";
+  if (n > 1 && narrow[0] && (!inner || narrow[1])) out[0]!.place = "before";
+  if (n > 1 && narrow[n - 1] && (!inner || narrow[n - 2])) out[n - 1]!.place = "after";
   let lifted = false;
   for (let i = 0; i < n; i++) {
     if (!narrow[i] || out[i]!.place !== "on") {
@@ -371,9 +442,9 @@ function numberPlaces(at_mm: number[], values_mm: number[]): { place: NumberPlac
   return out;
 }
 
-/** True when a row of dimensions, at these places on paper, prints a number over another. */
-function crowdedRow(at_mm: number[]): boolean {
-  return numberPlaces(at_mm, gapsBetween(at_mm)).some((p) => p.crowded);
+/** True when a row of dimensions through these places, drawn at 1:scale, prints a number over another. */
+function crowdedRow(at: number[], scale: number): boolean {
+  return numberPlaces(at.map((v) => v / scale), gapsBetween(at)).some((p) => p.crowded);
 }
 
 /** Rounded points along a run, each once. */
@@ -502,6 +573,8 @@ interface PlacedView {
 }
 
 const LABEL = 8;
+/** How big a view's name is. */
+const VIEW_NAME = 3.2;
 
 function arrangement(design: Design, d: DeriveResult, paper: Paper): Sheet {
   const drawn = [...d.parts.filter((p) => !p.broken), ...hardwareParts(d)];
@@ -583,13 +656,14 @@ function arrangement(design: Design, d: DeriveResult, paper: Paper): Sheet {
       let line = edge + away * DIM_FIRST;
       const chain = v.chains.get(run.axis);
       if (chain) {
-        dimRow(pen, run.side, edge, line, chain.at.map(toPaper), chain.values);
+        dimRow(pen, run.side, edge, line, chain.at.map(toPaper), chain.values, { inner: run.side === "below", sparse: true });
         sheet.dims.push({ view: v.plan.view, along: run.axis, kind: "chain", values_mm: chain.values, openings_mm: chain.openings });
         line += away * DIM_STEP;
       }
       if (run.overall) {
         const size = roundCut(hi[i] - lo[i]);
-        dimRow(pen, run.side, edge, line, [toPaper(lo[i]), toPaper(hi[i])], [size]);
+        // With a chain between it and the view, its extension lines start past the chain's numbers.
+        dimRow(pen, run.side, chain ? line - away * 4.5 : edge, line, [toPaper(lo[i]), toPaper(hi[i])], [size]);
         sheet.dims.push({ view: v.plan.view, along: run.axis, kind: "overall", values_mm: [size] });
       }
     }
@@ -614,9 +688,9 @@ function corners(b: Box): Vec3[] {
   return out;
 }
 
-/** The largest standard scale that fits, or the smallest when none does. */
+/** The largest scale that fits, or the smallest when none does. */
 function pickScale(fits: (scale: number) => boolean): number {
-  return DRAWING_SCALES.find(fits) ?? DRAWING_SCALES[DRAWING_SCALES.length - 1]!;
+  return VIEW_SCALES.find(fits) ?? VIEW_SCALES[VIEW_SCALES.length - 1]!;
 }
 
 // ---------------------------------------------------------------------------
@@ -717,7 +791,8 @@ function planDetails(L: number, W: number, s: number, items: DetailItem[], chain
 }
 
 /** A detail's caption, under its label. */
-const CAPTION = 2.5;
+const CAPTION = 3;
+const CAPTION_LINE = 3.9;
 
 /** What a detail's label says. */
 const detailLabel = (dt: Detail, ds: number) => `Detail ${dt.letter}, 1:${ds}${dt.starts.length > 1 ? `, ${dt.starts.length} places` : ""}`;
@@ -731,11 +806,11 @@ function detailBox(dt: Detail, ds: number, L: number, W: number) {
   const left = dimMargin(1);
   const face = (w1 - w0) / ds;
   // The label starts at the detail's left edge, clear of its width chain, with what's cut there under it.
-  const room = Math.max(face, 50);
+  const room = Math.max(face, 56);
   const caption = dt.what.flat().flatMap((line) => wrap(line, room, CAPTION));
   const captionW = Math.max(0, ...caption.map((l) => textWidth_mm(l, CAPTION)));
   const w = left + Math.max(face, textWidth_mm(detailLabel(dt, ds), 3, true), captionW) + 4;
-  return { w0, w1, top, left, face, w, caption, h: top + W / ds + LABEL + caption.length * 3.2 };
+  return { w0, w1, top, left, face, w, caption, h: top + W / ds + LABEL + caption.length * CAPTION_LINE };
 }
 
 /**
@@ -753,7 +828,7 @@ function detailRow(details: Detail[], s: number, L: number, W: number, room_w: n
   for (const ds of DRAWING_SCALES.filter((x) => x < s)) {
     const r = rowAt(ds);
     if (r.w > room_w || r.h > room_h) continue;
-    const reads = details.every((dt) => !crowdedRow(dt.along.map((v) => v / ds)) && !crowdedRow(dt.up.map((v) => v / ds)));
+    const reads = details.every((dt) => !crowdedRow(dt.along, ds) && !crowdedRow(dt.up, ds));
     if (reads) return r;
     fallback ??= r;
   }
@@ -948,6 +1023,32 @@ function dominoSetup(f: Frame, m: Machining, b: { min: Vec3; max: Vec3 }) {
   const useLow = Math.abs(fromLow - fromHigh) <= 0.05 ? ref !== high : fromLow < fromHigh;
   const line = l === 0 ? `${num(c(0))} along` : l === 1 ? `${num(fromEdge(f, c(1)))} from the face edge` : `${num(fromSide(f, c(2)))} from the face side`;
   return { fence: sideName(f.part, useLow ? low : high), height: useLow ? fromLow : fromHigh, line, lineAlong: l === 0 };
+}
+
+/**
+ * A part's machining as its sheet numbers it. Domino mortises for one joint,
+ * cut at one setting of the joiner, share a number, since you set the
+ * machine once and plunge at each mark. Everything else has its own.
+ */
+function numbered(f: Frame, d: DeriveResult): Machining[][] {
+  const groups = new Map<string, Machining[]>();
+  f.part.machining.forEach((m, i) => {
+    const set = centred(m) ? dominoSetup(f, m, boxInFrame(f, m.region)) : null;
+    const key = set ? JSON.stringify([m.joint, m.face, set.fence, roundCut(set.height), roundCut(m.depth_mm), m.play_mm ?? null, dominoTenon(m, d), lineFrom(set.line)]) : String(i);
+    const g = groups.get(key);
+    if (g) g.push(m);
+    else groups.set(key, [m]);
+  });
+  return [...groups.values()];
+}
+
+/** What a centre line is measured from, in its own words, such as "from the face edge". */
+const lineFrom = (line: string) => line.slice(line.indexOf(" ") + 1);
+
+/** Centre lines measured from one place, in order, such as "100, 300, 500 from the face edge". */
+function centreLines(lines: string[]): string {
+  const at = lines.map((l) => parseFloat(l)).sort((a, b) => a - b);
+  return `${[...new Set(at)].map(num).join(", ")} ${lineFrom(lines[0]!)}`;
 }
 
 /**
@@ -1171,7 +1272,7 @@ function bevelRow(f: Frame, sections: BevelSection[], scale: number) {
   const wood = f.size.T / scale;
   const boxes = sections.map((s) => {
     const words = Math.max(textWidth_mm(sectionLabel(f, s, scale), 3, true), ...s.caption.map((l) => textWidth_mm(l, CAPTION)));
-    return { w: Math.max(side * 2 + wood, words + 4), h: dimMargin(1) + s.depth_mm / scale + LABEL + s.caption.length * 3.2 };
+    return { w: Math.max(side * 2 + wood, words + 4), h: dimMargin(1) + s.depth_mm / scale + LABEL + s.caption.length * CAPTION_LINE };
   });
   return { scale, boxes, side, w: boxes.reduce((t, b) => t + b.w, 0) + 10 * (boxes.length - 1), h: Math.max(...boxes.map((b) => b.h)) };
 }
@@ -1339,7 +1440,8 @@ function seenLines(s: FrameShape, look: 0 | 1): number[] {
 }
 
 /** What to cut, in the cut list's words, and where it runs on this drawing, from one side to the other on each axis. */
-function noteText(f: Frame, m: Machining, d: DeriveResult): string {
+function noteText(f: Frame, group: Machining[], d: DeriveResult): string {
+  const m = group[0]!;
   const what = machiningText({ ...m, with: machiningWith(m) }, f.part, { at: false });
   if (FASTENER_LABELS.has(m.label)) {
     const drill = frameAxis(f, FACE_AXIS[m.face]);
@@ -1348,9 +1450,10 @@ function noteText(f: Frame, m: Machining, d: DeriveResult): string {
   }
   const b = boxInFrame(f, m.region);
   if (centred(m)) {
-    // How to set the joiner up for it: the fence's face and height, then the pencil centre line.
-    const set = dominoSetup(f, m, b);
-    return `${what}. Fence on the ${set.fence} at ${num(set.height)}, centre line at ${set.line}.`;
+    // How to set the joiner up for them: the fence's face and height, then each pencil centre line.
+    const sets = group.map((g) => dominoSetup(f, g, boxInFrame(f, g.region)));
+    const many = group.length > 1;
+    return `${many ? `${group.length} × ` : ""}${what}. Fence on the ${sets[0]!.fence} at ${num(sets[0]!.height)}, centre ${many ? "lines" : "line"} at ${centreLines(sets.map((x) => x.line))}.`;
   }
   // A cut into a broad face says which in its words. Any other says how far through it sits.
   const onFace = b.max[2] >= f.size.T - EPS || b.min[2] <= EPS;
@@ -1371,7 +1474,7 @@ export interface PartSheetText {
   material: string;
   /** The side of the piece each view shows, such as "bottom face", "front edge" and "right end". */
   views: { face: string; edge: string; end: string };
-  /** One line per piece of machining, then one for each slope, hole, recess and bevel, numbered as on the sheet. */
+  /** One line per piece of machining, with mortises cut at one setting together, then one for each slope, hole, recess and bevel, numbered as on the sheet. */
   notes: string[];
   /** The face side and face edge to mark on the part. */
   reference: string;
@@ -1395,7 +1498,7 @@ function sheetWords(row: CutRow, d: DeriveResult, sheet: number): PartSheetText 
     cut: `Cut to ${fmt(row.length_mm)} long × ${fmt(row.width_mm)} wide × ${fmt(row.thickness_mm)} thick`,
     material: `${row.material_name}${row.grain ? ", grain along the length" : ""}`,
     views: { face: sideName(part, looks.face), edge: sideName(part, looks.edge), end: sideName(part, looks.end) },
-    notes: [...part.machining.map((m) => noteText(f, m, d)), ...(shape ? shapeNotes(f, shape).map((x) => x.text) : []), ...recessNotes(f, recessesInFrame(f)).map((x) => x.text), ...(bevels ? bevelNotes(f, bevels.all).map((x) => x.text) : [])],
+    notes: [...numbered(f, d).map((g) => noteText(f, g, d)), ...(shape ? shapeNotes(f, shape).map((x) => x.text) : []), ...recessNotes(f, recessesInFrame(f)).map((x) => x.text), ...(bevels ? bevelNotes(f, bevels.all).map((x) => x.text) : [])],
     reference: referenceText(f),
     positions: positionsText(f),
   };
@@ -1406,10 +1509,95 @@ function sheetWords(row: CutRow, d: DeriveResult, sheet: number): PartSheetText 
  * chat with no drawing can read what each sheet says.
  */
 export function partSheetTexts(design: Design, d: DeriveResult, list: CutList = cutList(design, d)): PartSheetText[] {
-  return list.rows.map((row, i) => sheetWords(row, d, i + 2));
+  const sheetOf = sheetNumbers(list);
+  return list.rows.map((row) => sheetWords(row, d, sheetOf.get(row.row)!));
 }
 
-function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false): Sheet {
+/** The sheet each row's drawing is on, after the general arrangement: the same on either paper, with the notes or without. */
+const sheetNumbers = (list: CutList) => new Map(list.rows.map((row, i) => [row.row, i + 2]));
+
+/** Every row's drawing, in the cut list's order, then any notes that took a sheet of their own. */
+function partSet(list: CutList, d: DeriveResult, paper: Paper, withNotes: boolean): { parts: Sheet[]; sheetOf: Map<number, number> } {
+  const sheetOf = sheetNumbers(list);
+  const sheets = list.rows.map((row) => partSheets(row, d, paper, withNotes, sheetOf.get(row.row)!));
+  return { parts: [...sheets.map(([drawing]) => drawing!), ...sheets.flatMap(([, ...notes]) => notes)], sheetOf };
+}
+
+/**
+ * Where a part sheet's numbered notes go: nowhere, under its views, in a
+ * column beside them, or on a sheet of their own, which leaves the whole
+ * page to the drawing.
+ */
+type NotesAt = "off" | "under" | "beside" | "apart";
+/** How wide a column of notes beside the views is, and how far off them. */
+const NOTES_W = 96;
+const NOTES_TEXT = 3.3;
+const NOTES_LINE = 4.5;
+const NOTES_GAP = 8;
+
+interface DrawnPart {
+  sheet: Sheet;
+  notes: NotesAt;
+  /** The views or the notes run past the room they have. */
+  over: boolean;
+}
+
+/** A cut-list row's sheets: its drawing, and its notes apart when sharing a page would shrink the views. */
+function partSheets(row: CutRow, d: DeriveResult, paper: Paper, withNotes: boolean, sheet: number): Sheet[] {
+  const first = partSheet(row, d, paper, withNotes ? "under" : "off");
+  if (first.notes === "off") return [first.sheet];
+  // The place for the notes that leaves the views largest. A page of their own has to make the views far bigger to be worth turning to.
+  const size = (x: DrawnPart) => (x.over ? Infinity : x.sheet.scale! * (x.notes === "apart" ? 1.7 : 1));
+  const best = (["beside", "apart"] as const).map((at) => partSheet(row, d, paper, at)).reduce((a, b) => (size(b) < size(a) ? b : a), first);
+  return best.notes === "apart" ? [best.sheet, ...notesSheets(row, d, paper, sheet)] : [best.sheet];
+}
+
+/** A part's notes on their own, which follow the last part's drawing. */
+function notesSheets(row: CutRow, d: DeriveResult, paper: Paper, sheet: number): Sheet[] {
+  const words = sheetWords(row, d, sheet);
+  const area = drawingArea(paper);
+  const size = 3.6;
+  const sheets: Sheet[] = [];
+  let pen = new Pen();
+  let y = 0;
+  const start = () => {
+    const sheet = blankSheet("part", `Part ${row.row}: ${row.name}, notes`, paper, null);
+    sheet.row = row.row;
+    sheets.push(sheet);
+    pen = new Pen();
+    sheet.marks = pen.marks;
+    y = area.y + 5;
+    pen.text(area.x, y, clip(`${row.row}. ${row.name}, notes`, area.w, 5, true), { size_mm: 5, bold: true });
+    y += 6.5;
+    for (const line of wrap(`The numbers are on this part's drawing, sheet ${words.sheet}. ${words.reference} ${words.positions}`, area.w, TEXT)) {
+      pen.text(area.x, y, line);
+      y += LINE;
+    }
+    y += 5;
+  };
+  start();
+  words.notes.forEach((note, k) => {
+    const lines = wrap(note, area.w - 10, size);
+    if (y + lines.length * 5 > area.y + area.h) start();
+    balloon(pen, area.x + 2.6, y - 1.2, k + 1);
+    for (const line of lines) {
+      pen.text(area.x + 9, y, line, { size_mm: size });
+      y += 5;
+    }
+    y += 2.5;
+  });
+  return sheets;
+}
+
+/** How big a numbered balloon is. */
+const BALLOON = 2.5;
+function balloon(pen: Pen, x: number, y: number, n: number) {
+  pen.circle(x, y, BALLOON, { stroke_mm: THIN, fill: "#ffffff" });
+  pen.text(x, y + (TEXT * CAP) / 2, String(n), { anchor: "middle", bold: true });
+}
+
+function partSheet(row: CutRow, d: DeriveResult, paper: Paper, notesAt: NotesAt = "off"): DrawnPart {
+  const withNotes = notesAt !== "off";
   const part = d.byId.get(row.parts[0]!)!;
   const f = frameOf(part, d);
   const words = sheetWords(row, d, 0);
@@ -1424,35 +1612,36 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   let hy = area.y + 5;
   pen.text(hx, hy, clip(`${row.row}. ${row.name}`, area.w - 40, 5, true), { size_mm: 5, bold: true });
   pen.text(area.x + area.w, hy, `Make ${row.qty}`, { size_mm: 5, bold: true, anchor: "end" });
-  hy += 6.5;
-  // The cut list's own numbers, so the two can't disagree.
-  pen.text(hx, hy, words.cut, { size_mm: 3.5 });
+  hy += 7;
+  // The cut list's own numbers, so the two can't disagree, beside the two faces to mark on the wood, which every size across and through it is measured from.
+  pen.text(hx, hy, words.cut, { size_mm: 3.8, bold: true });
+  pen.text(area.x + area.w, hy, words.reference, { size_mm: 3.2, bold: true, anchor: "end" });
   hy += 5;
-  // The two faces to mark on the wood, which every size across and through it is measured from, beside the material.
-  const refW = textWidth_mm(words.reference, 3, true);
-  pen.text(hx, hy, clip(words.material, area.w - refW - 6, 3), { size_mm: 3 });
-  pen.text(area.x + area.w, hy, words.reference, { size_mm: 3, bold: true, anchor: "end" });
-  hy += 4.5;
-  pen.text(hx, hy, clip(`Parts: ${row.parts.join(", ")}`, area.w, TEXT), { colour: GREY });
-  const top = hy + 4;
+  const materialW = Math.min(area.w * 0.6, textWidth_mm(words.material, TEXT));
+  pen.text(hx, hy, clip(words.material, materialW + 1, TEXT));
+  pen.text(area.x + area.w, hy, clip(`Parts: ${row.parts.join(", ")}`, area.w - materialW - 8, TEXT), { colour: GREY, anchor: "end" });
+  const top = hy + 3;
 
   // The notes: one numbered line per piece of machining, then one for each
   // slope, hole, recess and bevel the part's cuts make, under the views.
   const shape = shapeInFrame(f);
   const recesses = recessesInFrame(f);
   // No view shows how deep a recess goes in figures, so its sheet always has its notes.
-  if (recesses.length && !withNotes) return partSheet(row, d, paper, true);
+  if (recesses.length && !withNotes) return partSheet(row, d, paper, "under");
   const bevels = bevelsInFrame(f);
   const shaped = [...(shape ? shapeNotes(f, shape) : []), ...recessNotes(f, recesses), ...(bevels ? bevelNotes(f, bevels.all) : [])];
   // They're left off unless asked, which leaves their room to the details. A part with nothing to cut still says so.
-  const notes = withNotes ? words.notes : [];
+  const notes = notesAt === "under" || notesAt === "beside" ? words.notes : [];
   const plain = !words.notes.length;
-  const noteW = area.w - 8;
-  const noteLines = notes.map((n) => wrap(n, noteW, TEXT));
+  const beside = notesAt === "beside";
+  const noteLines = notes.map((n) => wrap(n, (beside ? NOTES_W : area.w) - 8, NOTES_TEXT));
+  const listH = notes.length ? 5.5 + noteLines.reduce((t, l) => t + l.length * NOTES_LINE + 1.6, 0) : 0;
   const standing = part.machining.some((m) => LEFT_STANDING.has(m.label)) ? " An outline at an end is a tenon or tongue." : "";
-  const legend = wrap(`Grey is cut away and dashed is out of sight.${standing} ${words.positions} A V marks the face edge.`, area.w, TEXT);
-  const notesH = (notes.length ? 5 + noteLines.reduce((s, l) => s + l.length * 3.6 + 0.8, 0) : plain ? 5 : 0) + legend.length * 3.6 + 2;
+  const legend = wrap(`Grey is cut away and dashed is out of sight.${standing} ${words.positions} A V marks the face edge.${notesAt === "apart" ? " The numbered notes are on a sheet of their own, after the last part." : ""}`, area.w, TEXT);
+  const notesH = (beside ? 0 : listH) + (plain ? 5 : 0) + legend.length * LINE + 2;
   const bottom = area.y + area.h - notesH;
+  // The views have the page's width, less a column of notes beside them.
+  const room = { x: area.x, w: area.w - (beside ? NOTES_W + NOTES_GAP : 0) };
 
   // Chains of machining along the length and up the width, on the face view.
   const regions = part.machining.filter((m) => !FASTENER_LABELS.has(m.label)).map((m) => ({ m, b: boxInFrame(f, m.region) }));
@@ -1471,6 +1660,8 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     });
     return [...(shape?.corners ?? []).filter(keep).map((q) => q[k]), ...holeAt];
   };
+  // Where each rounded place really is, so a size from the other edge rounds as its note does.
+  const exact: [Map<number, number>, Map<number, number>] = [new Map(), new Map()];
   const chainOf = (k: 0 | 1, full: number, more: number[] = [], of: "all" | "cuts" | "holes" = "all") => {
     const pts = [0, full, ...more];
     for (const { m, b } of of === "holes" ? [] : regions) {
@@ -1480,6 +1671,7 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     }
     for (const h of of === "cuts" ? [] : holes) if (h.drill === 2) for (const c of h.at) pts.push(c[k]);
     const at = uniqueSorted(pts.filter((v) => v >= -EPS && v <= full + EPS).map(roundCut));
+    for (const v of pts) if (!exact[k].has(roundCut(v))) exact[k].set(roundCut(v), v);
     return at.length > 2 ? at : null;
   };
   const firstX = chainOf(0, L, shapeAt(0));
@@ -1505,8 +1697,15 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   const chainRight = rightEnd.length > 2 ? rightEnd : null;
 
   const GAP = 10;
-  // The right end's chain sits between the face view and the end view.
-  const gapRight = chainRight ? dimMargin(1) + 3 : GAP;
+  const looks = viewSides(f);
+  // Each view is named for the side of the piece it shows, so a part rolled over can't be read the wrong way round.
+  const viewName = (side: Face) => {
+    const text = sideName(part, side) + (side === f.ref.side ? ", face side" : side === f.ref.edge ? ", face edge" : "");
+    return text[0]!.toUpperCase() + text.slice(1);
+  };
+  const nameW = (side: Face) => textWidth_mm(viewName(side), VIEW_NAME, true);
+  // The right end's chain sits between the face view and the end view, and their names stay clear of each other under them.
+  const gapAt = (s: number) => Math.max(chainRight ? dimMargin(1) + 3 : GAP, (nameW(looks.face) + nameW(looks.end)) / 2 + 4 - (L + T) / s / 2);
   // Machining on the face view, for the details of spots too small to read.
   const items: DetailItem[] = [
     ...regions.map(({ m, b }) => {
@@ -1537,66 +1736,88 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     const drilled = chainOf(1, W, [], "holes");
     return cuts && drilled && reads(cuts) && reads(drilled) ? { cuts, drilled } : null;
   };
-  const layoutAt = (s: number, details: boolean, mid: boolean, split = false) => {
+  // Where sizes would print over each other, or a Domino's setup is only in the notes, each place is given from one end instead.
+  const fromLeft = (chainX ?? []).filter((v) => v > EPS && v < L - EPS);
+  const upFace = (chainY ?? []).filter((v) => v > EPS && v < W - EPS);
+  const layoutAt = (s: number, details: boolean, mid: boolean, split = false, running = false) => {
     const plan = details && !shape && !recesses.length ? planDetails(L, W, s, items, chainX, chainY) : null;
     const cX = mid ? throughMiddle(plan ? plan.mainX : chainX, s) : plan ? plan.mainX : chainX;
-    const own = split ? ownRow(s) : null;
+    const runX = running && fromLeft.length > 0;
+    const runY = running && upFace.length > 0;
+    // Running sizes have the holes' places in them already.
+    const own = split && !runY ? ownRow(s) : null;
+    const pastX = runX ? runPast(fromLeft.map((v) => v / s), L / s) : { before: 0, after: 0 };
+    const pastY = runY ? runPast(upFace.map((v) => (W - v) / s), W / s) : { before: 0, after: 0 };
     const cY = own ? own.cuts : plan ? plan.mainY : chainY;
-    const marginTop = dimMargin((cX ? 1 : 0) + (mid ? 1 : 0) + 1);
-    const marginLeft = Math.max(dimMargin((cY ? 1 : 0) + (own ? 1 : 0) + 1), dimMargin(1));
-    return { s, plan, mid, holesY: own?.drilled ?? null, chainX: cX, chainY: cY, marginTop, marginLeft, w: marginLeft + L / s + gapRight + T / s + 2, h: marginTop + W / s + GAP + T / s + LABEL };
+    const marginTop = Math.max(pastY.before, runX ? runRoom(fromLeft) + 8 : dimMargin((cX ? 1 : 0) + (mid ? 1 : 0) + 1));
+    // Numbers that reach past the bottom of the face view stay clear of the thickness.
+    const gapDown = Math.max(GAP, pastY.after + 3);
+    const marginLeft = runY ? runRoom(upFace.map((v) => fromEdge(f, v))) + 8 : Math.max(dimMargin((cY ? 1 : 0) + (own ? 1 : 0) + 1), dimMargin(1));
+    const gapRight = gapAt(s);
+    // A name wider than its view takes its room too.
+    const left = Math.max(marginLeft, pastX.before, (Math.max(nameW(looks.face), nameW(looks.edge)) - L / s) / 2);
+    const right = Math.max(T / s + 2, (T / s + nameW(looks.end)) / 2, pastX.after - gapRight);
+    return { s, plan, mid, runX, runY, holesY: own?.drilled ?? null, chainX: cX, chainY: cY, marginTop, marginLeft: left, gapRight, gapDown, w: left + L / s + gapRight + right, h: marginTop + W / s + gapDown + T / s + LABEL };
   };
   // Each bevel is drawn larger under the views, full size where there's room, since a sheet's own scale hides it.
   // It shares its row with any details of spots too small to read.
   const sections = bevels ? bevelSections(f, bevels.all) : [];
-  // A sheet with a recess always carries its notes, so there the bevel's drawing goes when it would shrink the views by more than one scale. The notes have its sizes.
-  const scaleOver = (h: number) => DRAWING_SCALES.findIndex((x) => ((z) => z.w <= area.w && z.h <= bottom - top - h)(layoutAt(x, false, false)));
-  const keepsViews = (r: { h: number }) => !recesses.length || (scaleOver(GAP + r.h) >= 0 && scaleOver(GAP + r.h) <= scaleOver(0) + 1);
-  const profiles = sections.length ? (DRAWING_SCALES.map((x) => bevelRow(f, sections, x)).find((r) => r.w <= area.w && r.h <= (bottom - top) * 0.45 && keepsViews(r)) ?? null) : null;
-  const under = profiles ? GAP + profiles.h : 0;
-  const fits = (z: { w: number; h: number }) => z.w <= area.w && z.h <= bottom - top - under;
+  const scaleIn = (w: number, h: number) => VIEW_SCALES.find((x) => ((z) => z.w <= w && z.h <= h)(layoutAt(x, false, false)));
+  // It goes under the views or beside them, whichever leaves them larger.
+  const placeProfile = (place: "under" | "side") => {
+    const row = DRAWING_SCALES.map((x) => bevelRow(f, sections, x)).find((r) => (place === "under" ? r.w <= room.w && r.h <= (bottom - top) * 0.45 : r.w <= room.w * 0.5 && r.h <= bottom - top));
+    const scale = row && (place === "under" ? scaleIn(room.w, bottom - top - GAP - row.h) : scaleIn(room.w - GAP - row.w, bottom - top));
+    return row && scale ? { ...row, place, views: scale } : null;
+  };
+  const placed = sections.length ? [placeProfile("under"), placeProfile("side")].filter((x) => x !== null).sort((a, b) => a.views - b.views)[0] ?? null : null;
+  // A sheet with a recess always carries its notes, so there the bevel's drawing goes when it would halve the views. The notes have its sizes.
+  const profiles = placed && (!recesses.length || placed.views <= 2 * (scaleIn(room.w, bottom - top) ?? 0)) ? placed : null;
+  const below = profiles?.place === "under" ? profiles : null;
+  const sideW = profiles?.place === "side" ? GAP + profiles.w : 0;
+  const under = below ? GAP + below.h : 0;
+  const fits = (z: { w: number; h: number }) => z.w <= room.w - sideW && z.h <= bottom - top - under;
   // The largest scale that fits, with a row of details under the views
   // where numbers would print over each other, at the largest scale that
   // leaves room for them.
+  const crowded = (scale: number) => [chainX, chainY].some((at) => at && crowdedRow(at, scale));
   let chosen: ReturnType<typeof layoutAt> | undefined;
   let shelf: ReturnType<typeof detailRow> = null;
-  // The main view keeps the scale it would have, or goes one step smaller to make room.
-  const natural = DRAWING_SCALES.findIndex((scale) => fits(layoutAt(scale, false, false)));
+  // The main view keeps the scale it would have, or goes down to half of it to make room.
+  const natural = VIEW_SCALES.find((scale) => fits(layoutAt(scale, false, false)));
   // The middle's row is drawn only where it fits without making the sheet smaller.
-  const mid = middle !== null && natural >= 0 && fits(layoutAt(DRAWING_SCALES[natural]!, false, true));
-  for (const scale of natural < 0 ? [] : DRAWING_SCALES.slice(natural, natural + 2)) {
+  const mid = middle !== null && natural !== undefined && fits(layoutAt(natural, false, true));
+  for (const scale of natural === undefined ? [] : VIEW_SCALES.filter((x) => x >= natural && x <= natural * 2)) {
     const z = layoutAt(scale, true, mid);
-    if (!fits(z)) continue;
+    // A part with a cutout, a slope or a recess has no details, so a crowded one gets running sizes.
+    if (!fits(z) || (!z.plan && (shape || recesses.length) && crowded(scale))) continue;
     if (!z.plan) {
       chosen = z;
       break;
     }
-    shelf = detailRow(z.plan.details, scale, L, W, area.w - (profiles ? profiles.w + GAP : 0), bottom - top - z.h - GAP);
+    shelf = detailRow(z.plan.details, scale, L, W, room.w - sideW - (below ? below.w + GAP : 0), bottom - top - z.h - GAP);
     if (shelf) {
       chosen = z;
       break;
     }
   }
-  chosen ??= layoutAt(
-    pickScale((scale) => fits(layoutAt(scale, false, false, true))),
-    false,
-    false,
-    true,
-  );
+  // With no room for that, each crowded place is given from one end, in a row that never prints over itself.
+  const lastly = (scale: number) => layoutAt(scale, false, false, true, items.some((i) => i.zoom) || (!ownRow(scale) && crowded(scale)));
+  chosen ??= lastly(pickScale((scale) => fits(lastly(scale))));
   // A Domino's setup is in its detail's caption, so a sheet with no room for its details keeps its notes.
-  if (!withNotes && !shelf && items.some((i) => i.zoom)) return partSheet(row, d, paper, true);
+  if (!withNotes && !shelf && items.some((i) => i.zoom)) return partSheet(row, d, paper, "under");
   // So does one with no room for its bevels, whose sizes are in the notes too.
-  if (!withNotes && sections.length && !profiles) return partSheet(row, d, paper, true);
-  const { s, marginTop, marginLeft } = chosen;
+  if (!withNotes && sections.length && !profiles) return partSheet(row, d, paper, "under");
+  const over = !fits(chosen) || (beside && listH > bottom - top);
+  const { s, marginTop, marginLeft, gapRight } = chosen;
   const mainX = chosen.chainX;
   const mainY = chosen.chainY;
   sheet.scale = s;
-  const groupH = chosen.h + (shelf || profiles ? GAP + Math.max(shelf?.h ?? 0, profiles?.h ?? 0) : 0);
-  const rowW = (shelf?.w ?? 0) + (profiles?.w ?? 0) + (shelf && profiles ? GAP : 0);
-  const fx = area.x + marginLeft + Math.max(0, (area.w - chosen.w) / 2);
+  const groupH = chosen.h + (shelf || below ? GAP + Math.max(shelf?.h ?? 0, below?.h ?? 0) : 0);
+  const rowW = (shelf?.w ?? 0) + (below?.w ?? 0) + (shelf && below ? GAP : 0);
+  const fx = room.x + marginLeft + Math.max(0, (room.w - sideW - chosen.w) / 2);
   const fy = top + marginTop + Math.max(0, (bottom - top - groupH) / 2);
   const ex = fx;
-  const ey = fy + W / s + GAP;
+  const ey = fy + W / s + chosen.gapDown;
   const nx = fx + L / s + gapRight;
   const ny = fy;
 
@@ -1688,7 +1909,6 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     pen.rect(...rectOf(edge(x0, h.z[0]), edge(x1, h.z[1])), { stroke_mm: FINE, dashed: true });
     pen.rect(...rectOf(end(h.z[0], y0), end(h.z[1], y1)), { stroke_mm: FINE, dashed: true });
   }
-  const looks = viewSides(f);
   for (const h of holes) {
     const r = Math.max(0.6, h.m.diameter_mm ?? 4) / 2 / s;
     const shows = h.m.face === (h.drill === 2 ? looks.face : h.drill === 1 ? looks.edge : looks.end);
@@ -1709,36 +1929,33 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     sheet.dims.push({ view: "face", along: sl.side, kind: "angle", values_mm: [roundCut(sl.run_mm), roundCut(sl.rise_mm)], angle_deg: Math.round(sl.angle_deg * 10) / 10 });
   }
 
-  // Balloons tie each piece of machining, and each slope, hole and recess, on the face view to its note.
+  // Balloons tie each piece of machining, and each slope, hole and recess, on the face view to its note. Mortises that share a note each have its number.
+  const groups = numbered(f, d);
+  const centreOnFace = (b: { min: Vec3; max: Vec3 }): P => [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2];
   const anchors = [
-    ...part.machining.map((m): [number, number] => {
-      if (FASTENER_LABELS.has(m.label)) {
-        const c = holes.find((x) => x.m === m)!.at[0]!;
-        return face(c[0], c[1]);
-      }
-      const b = boxInFrame(f, m.region);
-      return face((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2);
-    }),
-    ...shaped.map((x) => face(x.at[0], x.at[1])),
+    ...groups.flatMap((g, k) =>
+      g.map((m) => {
+        const first = holes.find((x) => x.m === m)?.at[0];
+        return { n: k + 1, at: face(...(first ? ([first[0], first[1]] as P) : centreOnFace(boxInFrame(f, m.region)))) };
+      }),
+    ),
+    ...shaped.map((x, k) => ({ n: groups.length + k + 1, at: face(x.at[0], x.at[1]) })),
   ];
-  // A balloon that would land on another steps along to the right, its leader still on its own machining.
-  const placed: [number, number][] = [];
-  if (withNotes) anchors.forEach((anchor, k) => {
-    let bx = anchor[0] + 4;
-    const by = anchor[1] - 4;
-    while (placed.some(([x, y]) => Math.hypot(x - bx, y - by) < 4.4)) bx += 4.4;
-    placed.push([bx, by]);
-    pen.line(anchor[0], anchor[1], bx - 1.4, by + 1.4, FINE);
-    pen.circle(bx, by, 2, { stroke_mm: THIN, fill: "#ffffff" });
-    pen.text(bx, by + 0.8, String(k + 1), { size_mm: 2.2, anchor: "middle", bold: true });
-  });
 
   // Overall sizes, then the machining chains nearer the views.
   const rowAt = (edgeMm: number, side: Side, n: number) => edgeMm + (side === "below" || side === "right" ? 1 : -1) * (DIM_FIRST + n * DIM_STEP);
   const faceTop = fy;
   const faceLeft = fx;
   let n = 0;
-  if (mainX) {
+  // The overall size goes past the running sizes.
+  const pastRun = (edgeMm: number, margin: number) => edgeMm - margin + 4.5;
+  const runAbove = chosen.runX ? runRoom(fromLeft) + 8 : 0;
+  // Its extension lines stop short of them, so they never strike a number out.
+  const shortOf = (line: number) => line + 3.5;
+  if (chosen.runX) {
+    runRow(pen, "above", faceTop, fromLeft.map((x) => face(x, W)[0]), fromLeft);
+    sheet.dims.push({ view: "face", along: "length", kind: "running", values_mm: fromLeft.map(roundCut) });
+  } else if (mainX) {
     const values = gapsBetween(mainX);
     dimRow(pen, "above", faceTop, rowAt(faceTop, "above", n++), mainX.map((x) => face(x, W)[0]), values);
     sheet.dims.push({ view: "face", along: "length", kind: "chain", values_mm: values });
@@ -1750,10 +1967,15 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     const [mx] = face(middle, W);
     pen.line(mx, fy - 1.5, mx, fy + W / s + 1.5, FINE, true);
   }
-  dimRow(pen, "above", faceTop, rowAt(faceTop, "above", n), [face(0, W)[0], face(L, W)[0]], [row.length_mm]);
+  dimRow(pen, "above", chosen.runX ? shortOf(pastRun(faceTop, runAbove)) : faceTop, chosen.runX ? pastRun(faceTop, runAbove) : rowAt(faceTop, "above", n), [face(0, W)[0], face(L, W)[0]], [row.length_mm]);
   sheet.dims.push({ view: "face", along: "length", kind: "overall", values_mm: [row.length_mm] });
   n = 0;
-  if (mainY) {
+  const up = upFace.map((y) => ({ y, from: fromEdge(f, exact[1].get(y) ?? y) })).sort((a, b) => a.from - b.from);
+  const runLeft = chosen.runY ? runRoom(up.map((x) => x.from)) + 8 : 0;
+  if (chosen.runY) {
+    runRow(pen, "left", faceLeft, up.map((x) => face(0, x.y)[1]), up.map((x) => x.from));
+    sheet.dims.push({ view: "face", along: "width", kind: "running", values_mm: up.map((x) => roundCut(x.from)) });
+  } else if (mainY) {
     const values = gapsBetween(mainY);
     dimRow(pen, "left", faceLeft, rowAt(faceLeft, "left", n++), mainY.map((y) => face(0, y)[1]), values);
     sheet.dims.push({ view: "face", along: "width", kind: "chain", values_mm: values });
@@ -1763,7 +1985,7 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
     dimRow(pen, "left", faceLeft, rowAt(faceLeft, "left", n++), chosen.holesY.map((y) => face(0, y)[1]), values);
     sheet.dims.push({ view: "face", along: "width", kind: "chain", values_mm: values });
   }
-  dimRow(pen, "left", faceLeft, rowAt(faceLeft, "left", n), [face(0, 0)[1], face(0, W)[1]], [row.width_mm]);
+  dimRow(pen, "left", chosen.runY ? shortOf(pastRun(faceLeft, runLeft)) : faceLeft, chosen.runY ? pastRun(faceLeft, runLeft) : rowAt(faceLeft, "left", n), [face(0, 0)[1], face(0, W)[1]], [row.width_mm]);
   sheet.dims.push({ view: "face", along: "width", kind: "overall", values_mm: [row.width_mm] });
   if (chainRight) {
     const faceRight = fx + L / s;
@@ -1774,21 +1996,45 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
   dimRow(pen, "left", ex, rowAt(ex, "left", 0), [edge(0, 0)[1], edge(0, T)[1]], [row.thickness_mm]);
   sheet.dims.push({ view: "edge", along: "thickness", kind: "overall", values_mm: [row.thickness_mm] });
 
-  // Each view is named for the side of the piece it shows, so a part rolled over can't be read the wrong way round.
-  const label = (x: number, y: number, face: Face) => {
-    const text = sideName(part, face) + (face === f.ref.side ? ", face side" : face === f.ref.edge ? ", face edge" : "");
-    pen.text(x, y, text[0]!.toUpperCase() + text.slice(1), { size_mm: 3, anchor: "middle", bold: true });
-  };
+  const label = (x: number, y: number, side: Face) => pen.text(x, y, viewName(side), { size_mm: VIEW_NAME, anchor: "middle", bold: true });
   label(fx + L / s / 2, fy + W / s + 5.5, looks.face);
   label(ex + L / s / 2, ey + T / s + 5.5, looks.edge);
   label(nx + T / s / 2, ny + W / s + 5.5, looks.end);
+
+  // Each goes beside its own machining, clear of the others, their leaders and the cuts, and inside the wood where it can. None covers a size, a name or the details.
+  const written = pen.marks.flatMap((m) => (m.kind === "text" ? [textBox(m)] : []));
+  const rowsEnd = shelf || below ? fy - marginTop + chosen.h : bottom;
+  const spots: [number, number][] = [];
+  const leaders: [[number, number], [number, number]][] = [];
+  if (withNotes)
+    for (const { n, at } of anchors) {
+      const cost = ([x, y]: [number, number]) => {
+        const near = (q: [number, number], far: number) => Math.max(0, far - Math.hypot(q[0] - x, q[1] - y));
+        const outside = x - BALLOON < fx || x + BALLOON > fx + L / s || y - BALLOON < fy || y + BALLOON > fy + W / s;
+        return (
+          spots.reduce((t, q) => t + near(q, 2 * BALLOON + 0.6) * 20, 0) +
+          anchors.reduce((t, q) => t + near(q.at, BALLOON + 1.2) * 8, 0) +
+          leaders.reduce((t, [p, q]) => t + (segmentDistance([x, y], [x, y], p, q) < BALLOON + 0.3 || segmentDistance(at, [x, y], p, q) < 0.3 ? 15 : 0), 0) +
+          spots.reduce((t, q) => t + (segmentDistance(q, q, at, [x, y]) < BALLOON + 0.3 ? 15 : 0), 0) +
+          (outside ? 30 : 0) +
+          (x - BALLOON < room.x || x + BALLOON > room.x + room.w || y - BALLOON < top || y + BALLOON > rowsEnd ? 200 : 0) +
+          (written.some(([x0, y0, x1, y1]) => x + BALLOON + 0.3 > x0 && x - BALLOON - 0.3 < x1 && y + BALLOON + 0.3 > y0 && y - BALLOON - 0.3 < y1) ? 200 : 0) +
+          Math.hypot(x - at[0], y - at[1]) * 0.3
+        );
+      };
+      const tries = [6, 8, 11, 15, 20].flatMap((r) => Array.from({ length: 16 }, (_, k): [number, number] => [at[0] + r * Math.cos((k * Math.PI) / 8 - Math.PI / 4), at[1] + r * Math.sin((k * Math.PI) / 8 - Math.PI / 4)]));
+      const spot = tries.reduce((a, b) => (cost(b) < cost(a) - 1e-6 ? b : a));
+      spots.push(spot);
+      leaders.push([at, spot]);
+    }
+  leaders.forEach(([p, q]) => pen.line(...p, ...q, FINE));
 
   // Each detail: the spot drawn larger in a row under the views, with all
   // its sizes, and a dashed circle and its letter round each place on the
   // face view it shows.
   if (chosen.plan && shelf) {
     const ds = shelf.ds;
-    let x = area.x + Math.max(0, (area.w - rowW) / 2);
+    let x = room.x + Math.max(0, (room.w - sideW - rowW) / 2);
     const rowTop = fy - marginTop + chosen.h + GAP;
     chosen.plan.details.forEach((dt, i) => {
       const box = shelf!.boxes[i]!;
@@ -1841,7 +2087,7 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
       sheet.dims.push({ view: `detail ${dt.letter}`, along: "width", kind: "chain", values_mm: ups, scale: ds });
       pen.text(x0, y1 + 5.5, detailLabel(dt, ds), { size_mm: 3, bold: true });
       // The settings to dial in, in full ink.
-      box.caption.forEach((line, k) => pen.text(x0, y1 + 9 + k * 3.2, line, { size_mm: CAPTION }));
+      box.caption.forEach((line, k) => pen.text(x0, y1 + 9.5 + k * CAPTION_LINE, line, { size_mm: CAPTION }));
       // The face edge's V, so the detail's numbers can be read from it.
       const edgeLow = frameFace(f, 1, false) === f.ref.edge;
       faceEdgeMark(pen, x0 + Math.min(4, box.face / 3), edgeLow ? y1 : y0, edgeLow ? 1 : -1);
@@ -1851,17 +2097,23 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
         const [cx, cy] = face((a0 + a1) / 2, W / 2);
         const r = Math.max(3, Math.hypot((a1 - a0) / s, W / s) / 2 + 1.5);
         pen.circle(cx, cy, r, { stroke_mm: FINE, dashed: true });
-        pen.text(cx + r + 0.8, cy + 1, dt.letter, { size_mm: 3, bold: true });
+        // Its letter goes beside it, on whichever side is clear of the balloons.
+        const letterAt = [0, 180, 90, 270, 45, 135, 225, 315].map((a): [number, number] => [cx + (r + 2) * Math.cos((a * Math.PI) / 180), cy + (r + 2) * Math.sin((a * Math.PI) / 180)]);
+        const clear = (q: [number, number]) => Math.min(BALLOON + 2, ...spots.map((b) => Math.hypot(b[0] - q[0], b[1] - q[1])));
+        const [tx, ty] = letterAt.reduce((a, b) => (clear(b) > clear(a) + 0.01 ? b : a));
+        pen.text(tx, ty + 1, dt.letter, { size_mm: 3, bold: true, anchor: "middle" });
       }
       x += box.w + GAP;
     });
   }
+  // Over the details' circles, so none runs through a number.
+  spots.forEach((q, i) => balloon(pen, ...q, anchors[i]!.n));
 
   // Each bevel at its own scale, looking along its edge with the edge at the top.
   if (profiles) {
     const { scale: bs, side } = profiles;
-    let x = area.x + Math.max(0, (area.w - rowW) / 2) + (shelf ? shelf.w + GAP : 0);
-    const rowTop = fy - marginTop + chosen.h + GAP;
+    let x = below ? room.x + Math.max(0, (room.w - rowW) / 2) + (shelf ? shelf.w + GAP : 0) : fx - marginLeft + chosen.w + GAP;
+    const rowTop = below ? fy - marginTop + chosen.h + GAP : top + (bottom - top - profiles.h) / 2;
     sections.forEach((sec, i) => {
       const box = profiles.boxes[i]!;
       const x0 = x + Math.max(side, (box.w - T / bs) / 2);
@@ -1900,41 +2152,45 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, withNotes = false
       }
       const words = y0 + foot / bs;
       pen.text(x + box.w / 2, words + 5.5, sectionLabel(f, sec, bs), { size_mm: 3, bold: true, anchor: "middle" });
-      sec.caption.forEach((line, n) => pen.text(x + box.w / 2, words + 9 + n * 3.2, line, { size_mm: CAPTION, anchor: "middle" }));
+      sec.caption.forEach((line, n) => pen.text(x + box.w / 2, words + 9.5 + n * CAPTION_LINE, line, { size_mm: CAPTION, anchor: "middle" }));
       x += box.w + 10;
     });
   }
 
   // The face edge's V on the face view, the way it's marked on the wood.
   const edgeLow = frameFace(f, 1, false) === f.ref.edge;
-  faceEdgeMark(pen, fx + Math.min(6, L / s / 4), edgeLow ? fy + W / s : fy, edgeLow ? 1 : -1);
+    // Clear of the running sizes' leaders, when they share its side.
+  const markAt = chosen.runX && !edgeLow ? [...Array(40).keys()].map((k) => 4 + (k / 39) * (L / s - 8)).reduce((a, b) => ((gap) => (gap(b) > gap(a) + 0.01 && gap(a) < 5 ? b : a))((x: number) => Math.min(...fromLeft.map((v) => Math.abs(v / s - x))))) : Math.min(6, L / s / 4);
+  faceEdgeMark(pen, fx + markAt, edgeLow ? fy + W / s : fy, edgeLow ? 1 : -1);
 
   // Notes and the legend.
   let y = bottom + 4;
   if (notes.length) {
+    const nx0 = beside ? area.x + area.w - NOTES_W : area.x;
+    let ny0 = beside ? top + 4 + Math.max(0, (bottom - top - listH) / 2) : y;
     const heading = !shaped.length ? "Machining" : part.machining.length ? "Machining and shape" : "Shape";
-    pen.text(area.x, y, heading, { size_mm: 3, bold: true });
-    y += 5;
+    pen.text(nx0, ny0, heading, { size_mm: 3.5, bold: true });
+    ny0 += 5.5;
     noteLines.forEach((lines, k) => {
-      pen.circle(area.x + 2, y - 0.9, 2, { stroke_mm: THIN, fill: "#ffffff" });
-      pen.text(area.x + 2, y - 0.1, String(k + 1), { size_mm: 2.2, anchor: "middle", bold: true });
+      balloon(pen, nx0 + BALLOON, ny0 - 1, k + 1);
       for (const line of lines) {
-        pen.text(area.x + 6, y, line);
-        y += 3.6;
+        pen.text(nx0 + 7, ny0, line, { size_mm: NOTES_TEXT });
+        ny0 += NOTES_LINE;
       }
-      y += 0.8;
+      ny0 += 1.6;
     });
+    if (!beside) y = ny0;
   } else if (plain) {
-    pen.text(area.x, y, "No machining. Cut it to size.", { size_mm: 3 });
+    pen.text(area.x, y, "No machining. Cut it to size.", { size_mm: 3.5 });
     y += 5;
   }
   for (const line of legend) {
     pen.text(area.x, y, line, { colour: GREY });
-    y += 3.6;
+    y += LINE;
   }
 
   sheet.marks = pen.marks;
-  return sheet;
+  return { sheet, notes: notesAt, over };
 }
 
 // ---------------------------------------------------------------------------
@@ -1948,7 +2204,7 @@ interface Column {
   align?: "start" | "end";
 }
 
-const ROW_LINE = 3.6;
+const ROW_LINE = LINE;
 
 /** A table across as many sheets as it needs, its header on each. */
 function tableSheets(kind: Sheet["kind"], title: string, intro: string[], cols: Column[], rows: string[][], paper: Paper): Sheet[] {
@@ -1994,7 +2250,7 @@ function tableSheets(kind: Sheet["kind"], title: string, intro: string[], cols: 
     cells.forEach((lines, i) => {
       const w = widths[i]!;
       lines.forEach((line, k) => {
-        const ly = y + 1.2 + 2.6 + k * ROW_LINE;
+        const ly = y + 1.4 + 2.6 + k * ROW_LINE;
         if (cols[i]!.align === "end") pen.text(x + w - 3, ly, line, { anchor: "end" });
         else pen.text(x + 1, ly, line);
       });
@@ -2143,7 +2399,7 @@ export function dominoList(design: Design, d: DeriveResult, list: CutList = cutL
       if (m.label !== DOMINO_MORTISE) continue;
       const set = dominoSetup(f, m, boxInFrame(f, m.region));
       const base = { tenon: dominoTenon(m, d), depth_mm: roundCut(m.depth_mm), width: dominoWidth(m.play_mm), fence: set.fence, height_mm: roundCut(set.height) };
-      const key = JSON.stringify([base, set.lineAlong ? "" : set.line]);
+      const key = JSON.stringify([base, lineFrom(set.line)]);
       const g = groups.get(key);
       if (g) {
         g.count++;
@@ -2151,10 +2407,7 @@ export function dominoList(design: Design, d: DeriveResult, list: CutList = cutL
       } else groups.set(key, { row: row.row, part: row.name, qty: row.qty, count: 1, ...base, centres: "", at: [set.line] });
     }
     for (const { at, ...g } of groups.values()) {
-      // Places along are listed in order; one across the part is the same for each.
-      const along = at.every((x) => x.endsWith(" along"));
-      const sorted = along ? at.map((x) => parseFloat(x)).sort((a, b) => a - b).map((x) => num(x)) : [];
-      out.push({ ...g, centres: along ? `${sorted.join(", ")} along` : at[0]! });
+      out.push({ ...g, centres: centreLines(at) });
     }
   }
   return out;
@@ -2249,8 +2502,8 @@ function hardwareSheets(list: CutList, paper: Paper): Sheet[] {
       { head: "Item", weight: 40 },
       { head: "Kind", weight: 18 },
       { head: "Qty", weight: 7, align: "end" },
-      { head: "Spec", weight: 60 },
-      { head: "Library part", weight: 22 },
+      { head: "Spec", weight: 84 },
+      { head: "Library part", weight: 20 },
     ],
     list.hardware.map((h) => [h.name, h.kind.replace(/_/g, " "), String(h.qty), h.spec, h.library_part ?? ""]),
     paper,
@@ -2267,8 +2520,17 @@ function scaleBar(scale: number): { length_mm: number; parts: number } {
     1: { length_mm: 50, parts: 5 },
     2: { length_mm: 100, parts: 5 },
     5: { length_mm: 200, parts: 4 },
+    3: { length_mm: 150, parts: 3 },
+    4: { length_mm: 200, parts: 4 },
+    6: { length_mm: 300, parts: 3 },
+    8: { length_mm: 400, parts: 4 },
     10: { length_mm: 500, parts: 5 },
+    12: { length_mm: 600, parts: 3 },
+    15: { length_mm: 750, parts: 3 },
     20: { length_mm: 1000, parts: 5 },
+    30: { length_mm: 1500, parts: 5 },
+    40: { length_mm: 2000, parts: 4 },
+    25: { length_mm: 1000, parts: 4 },
     50: { length_mm: 2000, parts: 4 },
   };
   return bars[scale] ?? { length_mm: 50 * scale, parts: 5 };
@@ -2287,7 +2549,7 @@ function frame(sheet: Sheet, name: string, date: string, n: number, total: numbe
   pen.line(x0, y0 + 10, x0 + TB_W, y0 + 10);
   pen.line(x0, y0 + 17, x0 + TB_W, y0 + 17);
   pen.text(x0 + 3, y0 + 7, clip(name, TB_W - 30, 4.5, true), { size_mm: 4.5, bold: true });
-  pen.text(x0 + TB_W - 3, y0 + 4.5, "Woodchuck", { size_mm: 2, colour: GREY, anchor: "end" });
+  pen.text(x0 + TB_W - 3, y0 + 4.5, "Woodchuck", { size_mm: 2.8, colour: GREY, anchor: "end" });
   pen.text(x0 + 3, y0 + 14.8, clip(sheet.title, TB_W - 6, 3.2), { size_mm: 3.2 });
   const cells: [number, string][] = [
     [32, sheet.scale ? `Scale 1:${sheet.scale}` : "Not to scale"],
@@ -2313,8 +2575,8 @@ function frame(sheet: Sheet, name: string, date: string, n: number, total: numbe
     const w = len / bar.parts;
     pen.rect(bx + k * w, by, w, 2, { stroke_mm: FINE, fill: k % 2 ? "#ffffff" : "#000000" });
   }
-  pen.text(bx, by + 5.5, "0", { size_mm: 2.2, anchor: "middle" });
-  pen.text(bx + len, by + 5.5, `${fmt(bar.length_mm)} mm`, { size_mm: 2.2, anchor: "middle" });
+  pen.text(bx, by + 5.5, "0", { size_mm: 2.8, anchor: "middle" });
+  pen.text(bx + len, by + 5.5, `${fmt(bar.length_mm)} mm`, { size_mm: 2.8, anchor: "middle" });
   pen.text(bx, y0 + 19, "Print at 100%, actual size, not fit to page.", { size_mm: TEXT, bold: true });
   pen.text(bx, y0 + 23.5, "Measure the scale bar before you cut. Sizes are in mm.", { size_mm: TEXT });
   sheet.marks.push(...pen.marks);
@@ -2330,19 +2592,57 @@ function longDate(d: Date): string {
 // ---------------------------------------------------------------------------
 
 /** Room on the left of each board for its letter and size. */
-const PLAN_KEY = 30;
+const PLAN_KEY = 22;
 /**
  * How deep boards and sheets are drawn, from roomiest to tightest: a board
  * at least so deep that its labels can be read, and a sheet at most so
- * deep. The roomiest that fits one page is used.
+ * deep. The roomiest that fits one page is used, unless that leaves a part
+ * on a sheet without its name and size. Then the sheets are drawn at one of
+ * PLAN_ROOMY's depths, each material's at a scale of its own: the one that
+ * names the most parts, on the fewest pages.
  */
-const PLAN_DEPTHS: { board: [number, number]; sheet: number }[] = [
+const PLAN_DEPTHS: { board: [number, number]; sheet: number; own?: boolean }[] = [
   { board: [9, 16], sheet: 46 },
   { board: [9, 12], sheet: 34 },
   { board: [8, 10], sheet: 26 },
   { board: [7, 8], sheet: 20 },
   { board: [6, 6], sheet: 15 },
 ];
+const PLAN_ROOMY = [112, 92, 76, 62].map((sheet) => ({ board: [9, 16] as [number, number], sheet, own: true }));
+
+/** A label inside a part on the cutting plan: one or two lines, along it or up it. */
+interface PlanLabel {
+  lines: string[];
+  vertical: boolean;
+  whole: boolean;
+}
+
+/** A sheet part's label: its name over its row and size, or the most of that which fits. */
+function sheetLabel(p: StockPiece["parts"][number], w: number, h: number): PlanLabel {
+  const size = `#${p.row} · ${num(p.length_mm)} × ${num(p.width_mm)}`;
+  // One line needs only its figures' height.
+  const fit = (lines: string[], along: number, up: number) => (lines.length > 1 ? lines.length * LINE <= up + 0.8 : TEXT * CAP + 0.4 <= up) && lines.every((t, i) => textWidth_mm(t, TEXT, lines.length > 1 && i < lines.length - 1) <= along - 2);
+  const one = `#${p.row} ${p.name} · ${num(p.length_mm)} × ${num(p.width_mm)}`;
+  // Its whole name, over two lines when it's long, turned up the part when that's the way it fits.
+  const named = (along: number) => [[p.name, size], [one], [...wrap(p.name, along - 2, TEXT, true), size]];
+  for (const vertical of [false, true]) {
+    const [along, up] = vertical ? [h, w] : [w, h];
+    const lines = named(along).find((l) => l.length <= 4 && fit(l, along, up));
+    if (lines) return { lines, vertical, whole: true };
+  }
+  for (const vertical of [false, true]) if (fit([size], vertical ? h : w, vertical ? w : h)) return { lines: [size], vertical, whole: false };
+  return { lines: fit([`#${p.row}`], w, h) ? [`#${p.row}`] : [], vertical: false, whole: false };
+}
+
+/** Writes a label in the middle of a part. */
+function writeLabel(pen: Pen, label: PlanLabel, x: number, y: number, colour?: string) {
+  label.lines.forEach((text, i) => {
+    const off = (i - (label.lines.length - 1) / 2) * LINE + (TEXT * CAP) / 2;
+    const o = { anchor: "middle" as const, ...(colour ? { colour } : {}), ...(i < label.lines.length - 1 ? { bold: true } : {}) };
+    if (label.vertical) pen.text(x + off, y, text, { ...o, vertical: true });
+    else pen.text(x, y + off, text, o);
+  });
+}
 
 /**
  * A placed part's label, the longest of these that fits inside it, and
@@ -2353,7 +2653,7 @@ function partLabel(piece: StockPiece, p: StockPiece["parts"][number], kind: "she
   const glued = p.board ? ` · board ${p.board[0]} of ${p.board[1]}` : "";
   const rip = kind === "sheet" ? ` × ${num(p.width_mm)}` : ripped(piece, p, kind) ? ` · rip ${num(p.width_mm)}` : "";
   const whole = [`#${p.row} · ${num(p.length_mm)}${rip}${glued}`, `#${p.row} · ${num(p.length_mm)}${rip}`];
-  const text = depth_mm < 2.6 ? "" : ([...whole, `#${p.row} · ${num(p.length_mm)}`, `#${p.row}`].find((t) => textWidth_mm(t, 2.2) <= room_mm) ?? "");
+  const text = depth_mm < 2.6 ? "" : ([...whole, `#${p.row} · ${num(p.length_mm)}`, `#${p.row}`].find((t) => textWidth_mm(t, TEXT) <= room_mm) ?? "");
   return { text, whole: whole.includes(text) };
 }
 
@@ -2368,20 +2668,26 @@ const partWords = (piece: StockPiece, p: StockPiece["parts"][number], kind: "she
  * drawn deeper than true so its labels can be read.
  */
 function cuttingPlanSheets(layout: CutLayout, paper: Paper): Sheet[] {
-  let sheets: Sheet[] = [];
-  for (const depth of PLAN_DEPTHS) {
-    sheets = drawCuttingPlan(layout, paper, depth);
-    if (sheets.length === 1) break;
+  const drawn = PLAN_DEPTHS.map((depth) => drawCuttingPlan(layout, paper, depth));
+  const onePage = drawn.find((x) => x.sheets.length === 1);
+  if (onePage?.unnamed === 0) return onePage.sheets;
+  if (layout.materials.some((m) => m.kind === "sheet" && m.stock.length)) {
+    const roomy = PLAN_ROOMY.map((depth) => drawCuttingPlan(layout, paper, depth));
+    return roomy.reduce((a, b) => (b.unnamed < a.unnamed || (b.unnamed === a.unnamed && b.sheets.length < a.sheets.length) ? b : a)).sheets;
   }
-  return sheets;
+  return (onePage ?? drawn[drawn.length - 1]!).sheets;
 }
 
-function drawCuttingPlan(layout: CutLayout, paper: Paper, depth: (typeof PLAN_DEPTHS)[number]): Sheet[] {
+function drawCuttingPlan(layout: CutLayout, paper: Paper, depth: (typeof PLAN_DEPTHS)[number]): { sheets: Sheet[]; unnamed: number } {
   const area = drawingArea(paper);
   const pieces = layout.materials.flatMap((m) => m.stock);
   const longest = Math.max(1, ...pieces.map((s) => s.length_mm));
   const barW = area.w - PLAN_KEY;
-  const sx = barW / longest;
+  // Sheets are drawn in proportion, all at one scale or each material at its own, the largest the page's width and their depth allow.
+  const ply = layout.materials.filter((m) => m.kind === "sheet").flatMap((m) => m.stock);
+  const scaleOf = (on: StockPiece[]) => Math.min(barW / Math.max(1, ...on.map((x) => x.length_mm)), depth.sheet / Math.max(1, ...on.map((x) => x.width_mm)));
+  /** How many parts on sheets have no name in them. */
+  let unnamed = 0;
   const sheets: Sheet[] = [];
   let pen = new Pen();
   let y = 0;
@@ -2413,21 +2719,31 @@ function drawCuttingPlan(layout: CutLayout, paper: Paper, depth: (typeof PLAN_DE
   if (!pieces.length) say("Nothing to cut yet.");
   for (const m of layout.materials) {
     if (!m.stock.length && !m.unplaced.length) continue;
+    const sx = m.kind === "sheet" ? scaleOf(depth.own ? m.stock : ply) : barW / longest;
     const drawn = m.stock.map((piece) => {
-      const h = m.kind === "sheet" ? Math.min(depth.sheet, piece.width_mm * sx) : Math.max(depth.board[0], Math.min(depth.board[1], piece.width_mm * sx));
+      const h = m.kind === "sheet" ? piece.width_mm * sx : Math.max(depth.board[0], Math.min(depth.board[1], piece.width_mm * sx));
       const sy = h / piece.width_mm;
-      const labels = piece.parts.map((p) => partLabel(piece, p, m.kind, (p.rotated ? p.width_mm : p.length_mm) * sx - 1, (p.rotated ? p.length_mm : p.width_mm) * sy));
-      const offcuts = piece.offcuts.map((o) => {
-        const text = `offcut ${num(o.length_mm)} × ${num(o.width_mm)}`;
-        return o.width_mm * sy >= 2.6 && textWidth_mm(text, 2.2) <= o.length_mm * sx - 1 ? text : "";
+      const labels = piece.parts.map((p): PlanLabel => {
+        const [w, ph] = [(p.rotated ? p.width_mm : p.length_mm) * sx, (p.rotated ? p.length_mm : p.width_mm) * sy];
+        if (m.kind === "sheet") return sheetLabel(p, w, ph);
+        const { text, whole } = partLabel(piece, p, m.kind, w - 1, ph);
+        return { lines: text ? [text] : [], vertical: false, whole };
+      });
+      if (m.kind === "sheet") unnamed += labels.filter((l) => !l.whole).length;
+      const offcuts = piece.offcuts.map((o): PlanLabel | null => {
+        const size = `${num(o.length_mm)} × ${num(o.width_mm)}`;
+        const [w, oh] = [o.length_mm * sx - 1, o.width_mm * sy];
+        const fits = (lines: string[], along: number, up: number) => lines.length * LINE <= up + 0.8 && lines.every((t) => textWidth_mm(t, TEXT) <= along);
+        for (const lines of [[`offcut ${size}`], ["offcut", size]]) for (const vertical of [false, true]) if (fits(lines, vertical ? oh : w, vertical ? w : oh)) return { lines, vertical, whole: true };
+        return null;
       });
       // Anything the drawing can't say in full is said in a line under it.
-      const said = [
+      const said = [...new Set([
         ...piece.parts.flatMap((p, i) => (labels[i]!.whole ? [] : [partWords(piece, p, m.kind)])),
         ...piece.offcuts.flatMap((o, i) => (offcuts[i] ? [] : [`offcut ${num(o.length_mm)} × ${num(o.width_mm)}`])),
-      ];
-      const words = said.length ? wrap(said.join("; "), barW, 2.2) : [];
-      return { piece, h, sy, labels, offcuts, words, need: Math.max(h, 7) + words.length * 3 + 4.5 };
+      ])];
+      const words = said.length ? wrap(said.join("; "), barW, TEXT) : [];
+      return { piece, h, sy, labels, offcuts, words, need: Math.max(h, 12) + words.length * LINE + 5 };
     });
     // The material's name stays with its first board.
     if (y + 1.5 + 4.5 + (drawn[0]?.need ?? 0) > bottom) start();
@@ -2440,13 +2756,14 @@ function drawCuttingPlan(layout: CutLayout, paper: Paper, depth: (typeof PLAN_DE
       }
       const x0 = area.x + PLAN_KEY;
       pen.text(area.x, y + 4.5, piece.label, { size_mm: 5, bold: true });
-      pen.text(area.x + 9, y + 2.6, `${num(piece.length_mm)} × ${num(piece.width_mm)}`, { size_mm: 2.2 });
-      pen.text(area.x + 9, y + 5.6, piece.owned ? "yours" : "to buy", { size_mm: 2.2, bold: !!piece.owned });
+      pen.text(area.x + 9, y + 2.8, `${num(piece.length_mm)} ×`);
+      pen.text(area.x + 9, y + 7, num(piece.width_mm));
+      pen.text(area.x, y + 11.5, piece.owned ? "yours" : "to buy", { bold: !!piece.owned });
       pen.rect(x0, y, piece.length_mm * sx, h, { stroke_mm: OUTLINE, fill: CUT_AWAY });
       piece.offcuts.forEach((o, i) => {
         const [ox, oy, ow, oh] = [x0 + o.x_mm * sx, y + o.y_mm * sy, o.length_mm * sx, o.width_mm * sy];
         pen.rect(ox, oy, ow, oh, { stroke_mm: FINE, fill: "#ffffff", dashed: true });
-        if (offcuts[i]) pen.text(ox + ow / 2, oy + oh / 2 + 0.8, offcuts[i]!, { size_mm: 2.2, anchor: "middle", colour: GREY });
+        if (offcuts[i]) writeLabel(pen, offcuts[i]!, ox + ow / 2, oy + oh / 2, GREY);
       });
       piece.parts.forEach((p, i) => {
         const w = (p.rotated ? p.width_mm : p.length_mm) * sx;
@@ -2454,18 +2771,18 @@ function drawCuttingPlan(layout: CutLayout, paper: Paper, depth: (typeof PLAN_DE
         const px = x0 + p.x_mm * sx;
         const py = y + p.y_mm * sy;
         pen.rect(px, py, w, ph, { stroke_mm: THIN, fill: "#ffffff" });
-        if (labels[i]!.text) pen.text(px + w / 2, py + ph / 2 + 0.8, labels[i]!.text, { size_mm: 2.2, anchor: "middle" });
+        writeLabel(pen, labels[i]!, px + w / 2, py + ph / 2);
       });
-      y += Math.max(h, 7) + 1.5;
+      y += Math.max(h, 12) + 1.5;
       for (const line of words) {
-        y += 3;
-        pen.text(x0, y, line, { size_mm: 2.2, colour: GREY });
+        y += LINE;
+        pen.text(x0, y, line, { colour: GREY });
       }
       y += 3;
     }
     if (m.unplaced.length) say(`Not on any board: ${m.unplaced.map((u) => `#${u.row} ${u.name}, ${u.reason}`).join("; ")}.`);
   }
-  return sheets;
+  return { sheets, unnamed };
 }
 
 /** The cutting plan alone, framed, to print and take to the saw. */
@@ -2488,8 +2805,7 @@ export function workshopDrawings(design: Design, d: DeriveResult, opts: DrawingO
   const date = opts.date ?? longDate(new Date());
   const paper = opts.paper ?? "A4";
   const ga = arrangement(design, d, paper);
-  const parts = list.rows.map((row) => partSheet(row, d, paper, opts.notes === true));
-  const sheetOf = new Map(list.rows.map((r, i) => [r.row, i + 2]));
+  const { parts, sheetOf } = partSet(list, d, paper, opts.notes === true);
   const layout = cutLayout(design, list);
   const tables = [...cutListSheets(list, d, paper, sheetOf, layout), ...(layout.materials.length ? cuttingPlanSheets(layout, paper) : []), ...drillingSheets(drillingList(design, d, list), paper, sheetOf), ...dominoSheets(dominoList(design, d, list), paper, sheetOf), ...hardwareSheets(list, paper)];
   const sheets = [ga, ...parts, ...tables];
@@ -2507,14 +2823,20 @@ function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+/** A dashed line's dash and gap, in mm. A small outline gets short ones, so its corners still show. */
+export function dashOf(m: Mark): [number, number] {
+  const across = m.kind === "shape" ? Math.max(...[0, 1].map((k) => Math.max(...m.points_mm.map((q) => q[k]!)) - Math.min(...m.points_mm.map((q) => q[k]!)))) : Infinity;
+  return across < 6 ? [0.7, 0.5] : [2, 1];
+}
+
 /** One sheet as SVG at true size, in millimetres. */
 export function sheetSvg(sheet: Sheet): string {
   const out = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${sheet.width_mm}mm" height="${sheet.height_mm}mm" viewBox="0 0 ${sheet.width_mm} ${sheet.height_mm}" font-family="Helvetica, Arial, sans-serif">`,
     `<rect width="${sheet.width_mm}" height="${sheet.height_mm}" fill="#ffffff"/>`,
   ];
-  const stroke = (m: { stroke_mm: number; dashed?: boolean }) =>
-    m.stroke_mm > 0 ? ` stroke="#000000" stroke-width="${n2(m.stroke_mm)}" stroke-linecap="round" stroke-linejoin="round"${m.dashed ? ' stroke-dasharray="2 1"' : ""}` : "";
+  const stroke = (m: Exclude<Mark, { kind: "text" }>) =>
+    m.stroke_mm > 0 ? ` stroke="#000000" stroke-width="${n2(m.stroke_mm)}" stroke-linecap="round" stroke-linejoin="round"${m.dashed ? ` stroke-dasharray="${dashOf(m).join(" ")}"` : ""}` : "";
   for (const m of sheet.marks) {
     switch (m.kind) {
       case "line":
@@ -2704,7 +3026,9 @@ export function jointSection(d: { parts: readonly SectionPart[]; joints: readonl
   }
   const title = `${JOINT_LIBRARY[j.type].name}: ${guest.id} into ${host.id}`;
   pen.text(PAD, 6, title, { size_mm: 3, bold: true });
-  const width = Math.max(right, PAD + textWidth_mm(title, 3, true)) + PAD;
+  // A narrow gap at the end of a row has its number past the view.
+  const rows = Math.max(...pen.marks.flatMap((m) => (m.kind === "line" ? [m.x1_mm, m.x2_mm] : [])));
+  const width = Math.max(right, rows, PAD + textWidth_mm(title, 3, true)) + PAD;
   return { title, scales, width_mm: Math.ceil(width), height_mm: Math.ceil(y - 6 + PAD), marks: pen.marks, dims };
 }
 

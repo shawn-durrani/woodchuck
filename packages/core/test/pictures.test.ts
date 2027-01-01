@@ -221,16 +221,14 @@ describe("the workshop drawings of a shaped part", () => {
     const panel = sheet("Divider panel");
     const face = shapes(panel).find((m) => m.holes_mm)!;
     expect(face.holes_mm).toHaveLength(2);
-    expect(panel.dims).toContainEqual({ view: "face", along: "length", kind: "chain", values_mm: [50, 250, 20, 16, 84] });
-    expect(panel.dims).toContainEqual({ view: "face", along: "width", kind: "chain", values_mm: [290, 70] });
+    // The cable hole's centre sits 16 from the slot's end, too close for a chain, so each place is given from one end.
+    expect(panel.dims).toContainEqual({ view: "face", along: "length", kind: "running", values_mm: [50, 300, 320, 336] });
+    expect(panel.dims).toContainEqual({ view: "face", along: "width", kind: "running", values_mm: [70] });
     expect(panel.dims).toContainEqual({ view: "face", along: "right end", kind: "chain", values_mm: [60, 140, 70, 90] });
-    expect(texts(panel)).toEqual(
-      expect.arrayContaining([
-        "Shape",
-        "Ø40 hole right through, centre 320 along, 90 from the face edge.",
-        "36 × 140 cutout right through, corners rounded to 18, at 300 to 336 along, 160 to 300 from the face edge.",
-      ]),
-    );
+    expect(texts(panel)).toContain("Shape");
+    const notes = texts(panel).join(" ");
+    expect(notes).toContain("Ø40 hole right through, centre 320 along, 90 from the face edge.");
+    expect(notes).toContain("36 × 140 cutout right through, corners rounded to 18, at 300 to 336 along, 160 to 300 from the face edge.");
     expect(sheetSvg(panel)).toMatch(/<path d="M[^"]+ZM[^"]+ZM[^"]+Z" fill-rule="evenodd" fill="#ffffff"/);
   });
 
@@ -256,25 +254,26 @@ describe("the workshop drawings of a shaped part", () => {
 // example's drawings name its settings in Festool's words and list them on
 // a sheet of their own. Since #128 the record console's drawer fronts are
 // screwed on from inside the box, near the corners. Since #183 a part
-// that was drawn as a mirror image is turned the right way round.
+// that was drawn as a mirror image is turned the right way round. Since #182
+// the sheets are laid out to read at the bench.
 const BEFORE_SHAPES: Record<string, [string, string]> = {
-  "record console": ["cfde13a57e142d8c201a8797ad9267db3e04ab6af1dddc516c711cf696445979", "5bb221900771cc296a6ff692a623cbb880f4827bac573457bfcadf2cdb63b397"],
-  butt: ["7247cd9ea1ca5482186c13ba2922a186ed4b2fb8b483748ea28cd347965d83b0", "66cad40e10c2f78fafccb5da2a0c8830057c0746c5125bc7cf9f5cc897bc0ac0"],
-  screws: ["80c80001aeb814d1522da28ab2a6f58e1810c3ea5a3f9dceb6184aaa2067e5bf", "c30f02fd8f365435ccd722d054f538293c69f27f633be88fa71000ded6b2a6cc"],
-  pocket_screws: ["579504124c9069ea76bce798f33c7192bbd38abad4673dd8ae8dd4a2f860309b", "1efd3879a0fd5731e61cde204de51b88341000b19151872bbbb6c8df7a2049c2"],
-  dowels: ["0c0a4b4f4380a39ccb0d1ba2415ecbebd90393c8b99710c345159e1fde911fba", "a787ff7870e63ee0e9fef591f8d6d7c824e38f20bc7b20393aebe8ce0b373967"],
+  "record console": ["cfde13a57e142d8c201a8797ad9267db3e04ab6af1dddc516c711cf696445979", "6fd0a5efda51af02d07d23ea07c7f7186732f0d8e923cc43d789addf59ca7b0e"],
+  butt: ["7247cd9ea1ca5482186c13ba2922a186ed4b2fb8b483748ea28cd347965d83b0", "c42f4b50977eb8ca24025f105bd62a98673b3757bf09a447d7f4a3c09ed402a8"],
+  screws: ["80c80001aeb814d1522da28ab2a6f58e1810c3ea5a3f9dceb6184aaa2067e5bf", "908c77dabaf5da65f9a71c249f464f111313996c5d9edb6781fee227b0d84739"],
+  pocket_screws: ["579504124c9069ea76bce798f33c7192bbd38abad4673dd8ae8dd4a2f860309b", "5e6725cd8fe3359ad1190eaafe92ee14396f4317dc877daf76ea90326a60ad77"],
+  dowels: ["0c0a4b4f4380a39ccb0d1ba2415ecbebd90393c8b99710c345159e1fde911fba", "3030e0c015004701ef677974edf3e7a178c97e3971562bbdc25d4870131c2372"],
   // Added with the joint, after shapes were drawn.
-  domino: ["c3ceb112931e849d0b2cf7b662ca9325e9c6ba6c928214105e0f62b684cb9ac2", "f64a1dfd4ac03b874c6a156c416be6346571d9a861397e473d83e0f34a325a3a"],
-  dado: ["68d3800fbe2b97ccd10fa5144e851a6f9a799b760a3f5027cf81869fd55af310", "cb60d965902a68f36981580b410bff32014495f32f50964eff47501ec58b6845"],
-  groove: ["5f4bbabe437e152dbd4b6fe2ad2854ac202ab14231be19a2bf57dc4e97d773ec", "f111306ef4c43dcc9370074914ff0aefc85d43d1a91091820404e39f99efc39d"],
-  rabbet: ["8166246aaa16084cfd00e3aa7010ec809511d0d5ba1224800eeb4571e130e593", "38d008b53c8d82eab614cc10c1d224b285d95c62e5cecc82835e33c731c44f36"],
-  tongue: ["b21ea74097ee2200876f66074e78786ef80440a202aeacd27bda7c44b5543054", "8f844e8fa0b17587b7ad59b70d174d590d211abe1d2c03c3ae9de9b674157066"],
+  domino: ["c3ceb112931e849d0b2cf7b662ca9325e9c6ba6c928214105e0f62b684cb9ac2", "d57e38db805c035735f1bc13762f47135b044a47f53db0c9c5b37c375f93b378"],
+  dado: ["68d3800fbe2b97ccd10fa5144e851a6f9a799b760a3f5027cf81869fd55af310", "3d8a17da1bb37c63eb8033ca8e1449e5b65006ce995b39fb345bb6c8e924f135"],
+  groove: ["5f4bbabe437e152dbd4b6fe2ad2854ac202ab14231be19a2bf57dc4e97d773ec", "f9c5aeef065fac2bb497f58dc5b84f14658c57c972aa9ea7c2bcc09f20c415a3"],
+  rabbet: ["8166246aaa16084cfd00e3aa7010ec809511d0d5ba1224800eeb4571e130e593", "b51046bcaaae2044186706df0e758fcd7d8640f84f69d5de6ea89ce19e052f95"],
+  tongue: ["b21ea74097ee2200876f66074e78786ef80440a202aeacd27bda7c44b5543054", "7f7a7a5653f19c29130301f92cf565dadaa0ff9116843e4a947258bcc45ca2f7"],
   // Added with the joint, after shapes were drawn.
-  dado_rabbet: ["94dde0ba7aebd3eb1c63ae186c10183b72e6e8fd61dec69978c736fd73c6d595", "a26d1178aba8da1a34940094dd4dd66ae8ca96b70fea753a6535539e2877a597"],
-  mortise_tenon: ["6db2fca2304fd851370cedb9f100cfda9f1d4ed0e588259609cd951a83408a77", "c02c7e121dba2d4e69b220013fb111df2b5e3032499d7360133a0ad8d02785c3"],
-  half_lap: ["a5d3209d053cd81ff12af550185b21751a687d67f5a739f79d5ae256eed3d388", "4929d9f76b9ea998b6f082a6edc9b7c0b122e0779cf36ec53fdc40d6ed84ffe0"],
-  box_joint: ["fec73086083b6fa9e781d5588388d310c88ab815d9e5e4ddf4586fdbd464ee34", "d5e4437873fa592a14a114ec8038ebbd27d29a8312c08cbaa76244dd1fbd365c"],
-  through_slot: ["c76c7ef6bbb6a76a811e341b39cf52ac606bf7d67e16c5286afa0a490c77b536", "3a53c3fb57e8fd2f8d0f75acb0784f33eef593b41dafa5d53e46c8549a89cdae"],
+  dado_rabbet: ["94dde0ba7aebd3eb1c63ae186c10183b72e6e8fd61dec69978c736fd73c6d595", "f49ca59feabb4569e150a49d82c73128e35f311b17d0e361c366b4d513e62e7e"],
+  mortise_tenon: ["6db2fca2304fd851370cedb9f100cfda9f1d4ed0e588259609cd951a83408a77", "0192cfc0fcabc2c74ac5beb4833a4a192f0c45eaa7f1e809d6680c573069aed8"],
+  half_lap: ["a5d3209d053cd81ff12af550185b21751a687d67f5a739f79d5ae256eed3d388", "3f591f21a3e2e07cff60867e9365990b1ace2bf77c4636021fac87436eadd67d"],
+  box_joint: ["fec73086083b6fa9e781d5588388d310c88ab815d9e5e4ddf4586fdbd464ee34", "9e7fc712f3d6389370b5fdfd0acc56d858f30fc774474f33a494dc6283b69dbe"],
+  through_slot: ["c76c7ef6bbb6a76a811e341b39cf52ac606bf7d67e16c5286afa0a490c77b536", "824dbcbd6beac1d311e7be4a42672e173b841d8f781af9bed86e4fcda0c1a5b0"],
 };
 
 describe("designs with no cuts", () => {

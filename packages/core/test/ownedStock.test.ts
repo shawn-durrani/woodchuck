@@ -201,7 +201,7 @@ describe("the printed cutting plan", () => {
     expect(written).toContain("Sheet 1 of 1");
     expect(written.join(" ")).toContain("From your stock: 1 of your 92 × 21 pine board at 1300.");
     expect(written.join(" ")).toContain("To buy: 1 length of 44 × 21 pine at 2400, 1 sheet of 18 mm birch ply 2400 × 1200.");
-    expect(written).toEqual(expect.arrayContaining(["A", "B", "C", "yours", "to buy", "1300 × 92"]));
+    expect(written).toEqual(expect.arrayContaining(["A", "B", "C", "yours", "to buy", "1300 ×", "92"]));
     // The stiles on your board are ripped from it, and say so.
     const stile = cutList(d, derive(d)).rows.find((r) => r.name === "stile")!.row;
     expect(written).toContain(`#${stile} · 600 · rip 44`);

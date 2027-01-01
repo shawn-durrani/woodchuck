@@ -309,8 +309,8 @@ A part's sheet draws the whole part at one scale. On a long, narrow part
 that scale can leave a few millimetres of paper for a size whose number
 needs more. A number too wide for its gap is lifted clear of its
 neighbours, but two lifted in a row would print over each other. When
-the first two or last two gaps in a row are narrow, the outer number goes
-just past the end of the row instead.
+the first or last gap in a row is narrow, its number goes just past the
+end of the row instead.
 
 Narrow gaps side by side anywhere else make a crowded spot, and so do
 three or more in a row anywhere, since their ticks crowd even with the
@@ -324,8 +324,14 @@ main view then keeps the overall sizes and where each spot starts.
 A detail takes the largest standard scale at which its numbers read and
 the row of details fits. The main view can go one scale smaller to make
 room. Every Domino mortise gets a detail too, crowded or not, so its
-machine setup is always on the sheet. A sheet with neither is drawn as
-it was.
+machine setup is on the sheet. A sheet with neither is drawn whole.
+
+A carcass panel can have Dominos along every edge, which leaves no room
+for a detail of each. Its sheet then gives every place as a running size,
+its own distance from the left end or from the face edge, with a leader to
+it. A crowded part with a cutout, a slope or a recess gets the same. You
+hook a tape on once and mark them all off, and numbers close
+together spread apart on their leaders, never over each other.
 
 Under each detail's label, a short line says what's cut there, such as a
 housing's width and depth. A Domino's detail has a line for each setting
@@ -347,6 +353,15 @@ unless asked, which leaves their room to the details. The With notes tick
 beside the drawings download asks for them, and so does `notes` on the
 PDF's address or on the drawings tool another chat calls. The part sheets
 another chat reads in words always have their notes.
+
+Domino mortises for one joint, cut at one setting, share a number and a
+note, such as "3 × Domino mortise", with every centre line in it. The
+notes go under the views or beside them, whichever leaves the views
+larger. They go on a sheet of their own only when that makes the views far
+bigger, since turning a page at the bench costs something too. Those
+sheets follow the last part's drawing, which keeps a part's sheet number
+the same on either paper, with the notes or without. Writing on
+a sheet is about 3 mm high or more, to read at arm's length.
 
 ## A Domino mortise is set out by its centre
 
@@ -611,8 +626,9 @@ own width, as before.
 
 Every board and sheet gets a letter, your own first. The cut list names
 each row's boards by letter, and the cutting plan draws them on one page
-when they fit. It shrinks the drawings until they do, and only a big
-piece goes on to a second page. Claude, the window and another chat over
+when that leaves every sheet part's name and size readable inside it.
+A plan that needs it takes more pages and draws the sheets larger, each
+material at its own scale and in true proportion. Claude, the window and another chat over
 MCP all set the stock through one operation, `set_stock`, which replaces
 the whole list for a material, so the same list sent twice changes
 nothing.

@@ -34,9 +34,9 @@ describe("workshop drawings", () => {
   const d = derive(design);
   const sheets = workshopDrawings(design, d, { date: "3 October 2026", notes: true });
 
-  it("draws the general arrangement on A4 at 1:20, with 2040 overall and five 372 openings", () => {
+  it("draws the general arrangement on A4 at 1:12, with 2040 overall and five 372 openings", () => {
     const ga = sheets[0]!;
-    expect(ga).toMatchObject({ kind: "arrangement", paper: "A4", scale: 20, width_mm: 297, height_mm: 210 });
+    expect(ga).toMatchObject({ kind: "arrangement", paper: "A4", scale: 12, width_mm: 297, height_mm: 210 });
     expect(dim(ga, "front", "x", "overall")!.values_mm).toEqual([2040]);
     expect(dim(ga, "front", "x", "chain")).toMatchObject({
       values_mm: [30, 372, 30, 372, 30, 372, 30, 372, 30, 372, 30],
@@ -66,7 +66,7 @@ describe("workshop drawings", () => {
   });
 
   it("makes a sheet for each cut-list row, then the cut list, the cutting plan, and the drilling and hardware lists", () => {
-    expect(sheets.map((s) => s.kind)).toEqual(["arrangement", ...Array(12).fill("part"), "cut list", "cutting plan", "cutting plan", "drilling", "hardware"]);
+    expect(sheets.map((s) => s.kind)).toEqual(["arrangement", ...Array(12).fill("part"), "cut list", ...Array(6).fill("cutting plan"), "drilling", "hardware"]);
     expect(sheets.every((s) => s.paper === "A4")).toBe(true);
   });
 
@@ -75,7 +75,7 @@ describe("workshop drawings", () => {
       const written = texts(s);
       expect(written).toContain("Record console");
       expect(written).toContain("3 October 2026");
-      expect(written).toContain(`Sheet ${i + 1} of 18`);
+      expect(written).toContain(`Sheet ${i + 1} of ${sheets.length}`);
       expect(written).toContain(s.scale ? `Scale 1:${s.scale}` : "Not to scale");
       expect(written).toContain("Print at 100%, actual size, not fit to page.");
       expect(written.some((t) => / mm$/.test(t))).toBe(true);
@@ -95,8 +95,11 @@ describe("workshop drawings", () => {
     expect(written).toContain("dado 30 wide × 10 deep × 511 long in the top face for partition. At 382 to 412 along, 0 to 511 from the face edge.");
     expect(dim(bottom, "face", "length", "overall")!.values_mm).toEqual([2000]);
     // The partitions sit evenly about the middle, so the chain runs through it, and the sheet gives the end to the middle.
-    expect(dim(bottom, "face", "length", "chain")!.values_mm).toEqual([382, 30, 372, 30, 186, 186, 30, 372, 30, 382]);
-    expect(bottom.dims).toContainEqual({ view: "face", along: "length", kind: "middle", values_mm: [1000] });
+    // The notes take its row's room on this sheet.
+    const plain = workshopDrawings(design, d).find((s) => s.title === "Part 1: Bottom")!;
+    expect(dim(bottom, "face", "length", "chain")!.values_mm).toEqual([382, 30, 372, 30, 372, 30, 372, 30, 382]);
+    expect(dim(plain, "face", "length", "chain")!.values_mm).toEqual([382, 30, 372, 30, 186, 186, 30, 372, 30, 382]);
+    expect(plain.dims).toContainEqual({ view: "face", along: "length", kind: "middle", values_mm: [1000] });
     expect(dim(bottom, "face", "width", "overall")!.values_mm).toEqual([520]);
     expect(dim(bottom, "edge", "thickness", "overall")!.values_mm).toEqual([30]);
   });
@@ -119,11 +122,10 @@ describe("workshop drawings", () => {
     const front = sheets.find((s) => s.title === "Part 8: Drawer box front")!;
     expect(texts(front)).toContain("Cut to 326.6 long × 340 wide × 15 thick");
     expect(texts(front)).toContain("326.6");
-    // Hole positions round first, so the gaps between them add up to the width.
+    // The top's holes are too close to give gap by gap, so each is given from the face edge, rounded as its note is.
     const top = sheets.find((s) => s.title === "Part 12: Top")!;
-    const chain = dim(top, "face", "width", "chain")!.values_mm;
-    expect(chain).toEqual([86.7, 41.1, 132.2, 123.3, 50, 86.7]);
-    expect(chain.reduce((a, b) => a + b, 0)).toBeCloseTo(520, 6);
+    const running = top.dims.find((x) => x.along === "width" && x.kind === "running")!.values_mm;
+    expect(running).toEqual([86.7, 127.8, 260, 383.3, 433.3]);
   });
 
   it("turns a part over so its machining faces up, as with the right side", () => {
@@ -190,7 +192,7 @@ describe("workshop drawings", () => {
 
   it("comes on A3 when asked, at the largest scale that fits there", () => {
     const a3 = workshopDrawings(design, d, { date: "3 October 2026", paper: "A3" });
-    expect(a3[0]).toMatchObject({ paper: "A3", scale: 10, width_mm: 420, height_mm: 297 });
+    expect(a3[0]).toMatchObject({ paper: "A3", scale: 8, width_mm: 420, height_mm: 297 });
     expect(a3.every((s) => s.paper === "A3")).toBe(true);
     expect(dim(a3[0]!, "front", "x", "overall")!.values_mm).toEqual([2040]);
   });
