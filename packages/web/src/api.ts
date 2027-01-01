@@ -115,6 +115,8 @@ export interface ServerState {
   build: string;
   /** The room photo kept with this design, as a reference file name. */
   backdrop: string | null;
+  /** The space you chose between pieces side by side, in millimetres, or null for the usual one. */
+  spacing_mm: number | null;
   tool_requests: ToolRequest[];
   /** The GitHub repository missing tools and approved parts go to, as owner/name, or null while GitHub is off. */
   repo: string | null;

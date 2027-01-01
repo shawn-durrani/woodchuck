@@ -2,6 +2,7 @@
 // add, name and delete them, and the bar over the model while they stand
 // side by side. Both pick the one you're colouring.
 
+import type { ReactNode } from "react";
 import { MAX_VARIATIONS, MAX_VARIATION_NAME } from "@woodchuck/core";
 import { NameChip } from "./NameChip";
 
@@ -73,7 +74,7 @@ export function VariationList({
 }
 
 /** The bar over the model while they stand side by side. */
-export function CompareBar({ onClose, ...a }: { names: string[]; on: string | null; onClose: () => void } & VariationActions) {
+export function CompareBar({ onClose, children, ...a }: { names: string[]; on: string | null; onClose: () => void; children?: ReactNode } & VariationActions) {
   return (
     <div className="explode-bar open-bar" role="group" aria-label="Compare">
       <div className="explode-head">
@@ -85,6 +86,7 @@ export function CompareBar({ onClose, ...a }: { names: string[]; on: string | nu
         </button>
       </div>
       <Chips {...a} />
+      {children}
     </div>
   );
 }

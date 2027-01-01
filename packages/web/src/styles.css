@@ -1625,7 +1625,7 @@ input[aria-invalid="true"] {
   bottom: 170px;
 }
 .centre:has(.bars > .explode-bar + .explode-bar) .toast {
-  bottom: 230px;
+  bottom: 262px;
 }
 .topbar button.working-button:disabled {
   opacity: 1;
@@ -2477,6 +2477,11 @@ a.primary-link:hover {
 .explode-slider input[type="range"] {
   flex: 1 1 auto;
   min-width: 0;
+}
+.spacing-size {
+  min-width: 58px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 /* Open and side by side can show at once, one above the other. */
 .bars {
@@ -3755,7 +3760,7 @@ a.primary-link:hover {
     top: 138px;
   }
   .app.phone .centre:has(.bars > .explode-bar + .explode-bar) .toast {
-    top: 190px;
+    top: 240px;
     bottom: auto;
   }
   .app.phone .plan-head {

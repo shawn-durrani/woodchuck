@@ -933,6 +933,13 @@ Opening the drawers and doors opens the one you're on and leaves the rest in
 view. Move to another and the same ones open there, while the last piece
 shuts. Exploding and see-through show one piece, so each puts the row away.
 
+The space between pieces is a third of the widest one, within reason, until
+you drag the slider in the row's bar. It runs from touching to two metres.
+The space is kept in the design's `settings.json`, not in the design, since
+it changes only the picture, and there's nothing to undo. Every window and
+every picture reads it from there, so they match. Named versions stand the
+same distance apart. A copy of the design starts with the usual space.
+
 A name is changed where you read it. Click a variation to move to it, and
 click its name again to type a new one, in the row's bar or the Finish tab.
 

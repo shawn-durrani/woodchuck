@@ -24,21 +24,22 @@ export interface Row {
   others: RowPiece[];
   /** The one you're on, by name. */
   name: string;
+  /** The space between one piece and the next, in millimetres. */
+  gap: number;
   /** How far along the row the one you're on stands, so the view can hold still when you move to another. */
   along: number;
   /** Changes when the row is another row, so the view doesn't slide between the two. */
   id: string;
 }
 
-/** The room between two pieces: a quarter of the widest, within reason. */
-export const rowGap = (boxes: readonly Box[]) => Math.min(500, Math.max(150, Math.max(...boxes.map((b) => b.max[0] - b.min[0])) / 4));
+/** The usual space between two pieces: a third of the widest, within reason. */
+export const rowGap = (boxes: readonly Box[]) => Math.round(Math.min(700, Math.max(200, Math.max(...boxes.map((b) => b.max[0] - b.min[0])) / 3)));
 
 /**
  * Where each piece stands from the one you're on, left to right, with their
  * backs in line. Along is how far the one you're on is from the row's start.
  */
-export function lineUp(boxes: readonly Box[], on: number): { at: Vec3[]; along: number } {
-  const gap = rowGap(boxes);
+export function lineUp(boxes: readonly Box[], on: number, gap = rowGap(boxes)): { at: Vec3[]; along: number } {
   let x = 0;
   const starts = boxes.map((b) => {
     const start = x - b.min[0];
@@ -62,20 +63,21 @@ export interface RowEntry {
   design: Pick<Design, "materials" | "finishes">;
 }
 
-/** The row for these pieces, or null when there's nothing to stand beside the one you're on. */
-export function makeRow(id: string, entries: readonly RowEntry[], on: string): Row | null {
+/** The row for these pieces, or null when there's nothing to stand beside the one you're on. The space is the one chosen, or the usual one. */
+export function makeRow(id: string, entries: readonly RowEntry[], on: string, spacing: number | null = null): Row | null {
   const drawn = entries.flatMap((e) => {
     const box = boxOfAll(e.parts.filter((p) => !p.broken).map((p) => p.nominal));
     return box ? [{ e, box }] : [];
   });
   const i = drawn.findIndex((d) => d.e.key === on);
   if (i < 0 || drawn.length < 2) return null;
-  const { at, along } = lineUp(
-    drawn.map((d) => d.box),
-    i,
-  );
+  const boxes = drawn.map((d) => d.box);
+  const gap = spacing ?? rowGap(boxes);
+  const { at, along } = lineUp(boxes, i, gap);
   return {
-    id,
+    // Spreading the row out is no move along it, so the camera holds still.
+    id: `${id}:${gap}`,
+    gap,
     along,
     name: drawn[i]!.e.name,
     others: drawn.flatMap(({ e, box }, k) => (k === i ? [] : [{ ...e, at: at[k]!, box: shift(box, at[k]!) }])),

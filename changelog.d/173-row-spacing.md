@@ -1,0 +1,1 @@
+- Pieces standing side by side have a little more space between them, and a slider sets it, from touching to two metres apart. The space stays with the design, and pictures of it match. (#173)

@@ -129,6 +129,11 @@ their names. `open` opens the one the design is on and leaves the rest
 beside it, shut. `compare` can't go with `explode`, `focus_joint`,
 `see_through`, the photo or the plan views.
 
+`spacing_mm` in `woodchuck_view` sets the space between pieces, from `0`,
+touching, to `2000`. `usual` goes back to one that suits their size. The
+design keeps the space, so it's set even with no window open, and
+`woodchuck_picture` draws the row with it.
+
 ## Naming a version to come back to
 
 `woodchuck_history` with `name` names the design as it is, or an older

@@ -12,7 +12,7 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
-import { applyOps, emptyDesign, type Design, type JointType, type LibraryPart, type Op, type Plan } from "@woodchuck/core";
+import { applyOps, emptyDesign, ROW_SPACING, type Design, type JointType, type LibraryPart, type Op, type Plan } from "@woodchuck/core";
 import type { TurnInput } from "./agent.js";
 import type { Effort, RouteReason } from "./route.js";
 import type { ToolRequest } from "./tools.js";
@@ -282,6 +282,8 @@ export class Project {
   model: string | undefined;
   /** A photo of the room to place the design in, kept with its references. */
   backdrop: string | undefined;
+  /** The space chosen between pieces side by side, in millimetres. */
+  spacing_mm: number | undefined;
   /** Marked to find again: starred designs come first in the list. */
   starred = false;
   /** Named versions, oldest first. */
@@ -316,9 +318,11 @@ export class Project {
     this.pending = readJson<Pending | null>(path.join(dir, "pending.json"), null);
     this.notes = readJson<string[]>(path.join(dir, "notes.json"), []);
     this.news = readJson<string[]>(path.join(dir, "news.json"), []);
-    const settings = readJson<{ model?: string; backdrop?: string; starred?: boolean; example?: string }>(path.join(dir, "settings.json"), {});
+    const settings = readJson<{ model?: string; backdrop?: string; spacing_mm?: unknown; starred?: boolean; example?: string }>(path.join(dir, "settings.json"), {});
     this.model = settings.model;
     this.backdrop = settings.backdrop;
+    const space = settings.spacing_mm;
+    this.spacing_mm = typeof space === "number" && space >= ROW_SPACING.min && space <= ROW_SPACING.max ? space : undefined;
     this.starred = settings.starred === true;
     this.example = settings.example === "record_console" ? "record_console" : undefined;
     // Only names, so a damaged file loses them rather than keeping the design from opening.
@@ -341,11 +345,17 @@ export class Project {
     writePrivate(path.join(this.dir, "pending.json"), JSON.stringify(this.pending));
     writePrivate(path.join(this.dir, "notes.json"), JSON.stringify(this.notes));
     writePrivate(path.join(this.dir, "news.json"), JSON.stringify(this.news));
+    this.saveSettings();
+  }
+
+  /** Writes only the settings, for one that leaves the design and its chat as they were. */
+  saveSettings() {
     writePrivate(
       path.join(this.dir, "settings.json"),
       JSON.stringify({
         ...(this.model ? { model: this.model } : {}),
         ...(this.backdrop ? { backdrop: this.backdrop } : {}),
+        ...(this.spacing_mm !== undefined ? { spacing_mm: this.spacing_mm } : {}),
         ...(this.starred ? { starred: true } : {}),
         ...(this.example ? { example: this.example } : {}),
       }),

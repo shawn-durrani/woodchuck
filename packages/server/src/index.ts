@@ -253,6 +253,7 @@ export function createApp(opts: {
       // Whether the AI blend can run. Only whether a key is set, never the key.
       has_openai_key: opts.blend !== undefined || !!process.env.OPENAI_API_KEY,
       backdrop: p.backdrop ?? null,
+      spacing_mm: p.spacing_mm ?? null,
       build,
       tool_requests: store.toolRequests(),
       // The repository GitHub acts in, or null while it's off.
@@ -404,6 +405,14 @@ export function createApp(opts: {
       return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     };
     const project = store.project;
+    /** Keeps the space between pieces side by side with the design. The same one again writes nothing. */
+    const space = (mm: number | "usual") => {
+      const next = mm === "usual" ? undefined : mm;
+      if (next === project.spacing_mm) return;
+      project.spacing_mm = next;
+      project.saveSettings();
+      broadcastState();
+    };
     const route = `${req.method} ${url.pathname}`;
 
     try {
@@ -485,6 +494,8 @@ export function createApp(opts: {
             const waiting = [...store.project.chat].reverse().find((c) => c.kind === "preview" && c.status === "proposed");
             if (!waiting) return fail(400, "There's no preview waiting to show");
           }
+          // Kept with the design, so every window and picture of it shows the same space.
+          if (view.spacingMm !== undefined) space(view.spacingMm);
           return json(200, { ok: true, windows: showInWindows(view), shown: describeView(view, (id) => items.find((i) => i.id === id)?.label ?? id) });
         }
         // Another chat's tools, such as Crossband's, get every answer here.
@@ -983,6 +994,20 @@ export function createApp(opts: {
           delete project.backdrop;
           project.save();
           broadcastState();
+          return json(200, { ok: true });
+        }
+        // The space between pieces side by side, from the slider. It's how they're shown, so it's no change to the design.
+        case "POST /api/spacing": {
+          const b = await body();
+          // A drag let go just as the design changes isn't for the new one.
+          if (b.slug !== project.slug) return fail(409, "That design isn't open any more");
+          let mm: number | "usual";
+          try {
+            mm = readViewCommand({ spacingMm: b.spacing_mm }).spacingMm!;
+          } catch (e) {
+            return fail(400, (e as Error).message);
+          }
+          space(mm);
           return json(200, { ok: true });
         }
         case "POST /api/projects/star": {

@@ -24,6 +24,7 @@ import type { Lighting } from "./lighting";
 import { Viewport, type CameraView, type ExplodeView, type Look, type OpenView, type Pin, type PointMode, type ViewportApi } from "./components/Viewport";
 import { ExplodeBar } from "./components/ExplodeBar";
 import { OpenBar } from "./components/OpenBar";
+import { SpacingSlider } from "./components/SpacingSlider";
 import { CompareBar, VariationList } from "./components/Variations";
 import { NamedVersionList, VersionBar } from "./components/NamedVersions";
 import { NOW, useNamedVersions, versionEntries } from "./namedVersions";
@@ -286,6 +287,8 @@ export function App() {
   const [openGlide, setOpenGlide] = useState(true);
   /** What stands side by side: the colour variations, or the named versions. */
   const [compare, setCompare] = useState<Comparing | null>(null);
+  /** The space between pieces while its slider moves, until the server has kept it. */
+  const [spacingNow, setSpacingNow] = useState<number | null>(null);
   /** The named version clicked in the row, to go back to. */
   const [chosenVersion, setChosenVersion] = useState<string | null>(null);
   const [pointMode, setPointMode] = useState<PointMode>("pick");
@@ -651,18 +654,30 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [versionsOn, past, milestones, state?.design, state?.derived, state?.milestone_now],
   );
+  const spacing = spacingNow ?? state?.spacing_mm ?? null;
+  /** The slider is moving, or its last move is still being saved, so an older save coming back doesn't move the row. */
+  const spacingBusy = useRef({ moving: false, saving: 0 });
+  useEffect(() => {
+    const { moving, saving } = spacingBusy.current;
+    setSpacingNow((mm) => (mm === state?.spacing_mm || (!moving && !saving) ? null : mm));
+  }, [state?.spacing_mm]);
+  useEffect(() => {
+    spacingBusy.current.moving = false;
+    setSpacingNow(null);
+  }, [state?.project.slug]);
   const row = useMemo(() => {
     if (!state) return null;
-    if (versionRow) return makeRow(`${state.project.slug}:versions:${versionRow.map((e) => e.key).join("/")}`, versionRow, NOW);
+    if (versionRow) return makeRow(`${state.project.slug}:versions:${versionRow.map((e) => e.key).join("/")}`, versionRow, NOW, spacing);
     if (!rowOn || !variation) return null;
     const { parts, joints, hardware } = state.derived;
     return makeRow(
       `${state.project.slug}:${variations.map((v) => v.name).join("/")}`,
       variations.map((v) => ({ key: v.name, name: v.name, parts, joints, hardware, design: { materials: state.design.materials, finishes: v.finishes } })),
       variation,
+      spacing,
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rowOn, versionRow, state?.design, state?.derived]);
+  }, [rowOn, versionRow, state?.design, state?.derived, spacing]);
   // What opens, and how far open each one should be. A drawer or a door the design loses drops out, and the rest stay open.
   // With a named version picked in the row, they're that one's.
   const aside = (versionRow && chosenVersion && row?.others.find((o) => o.key === chosenVersion)) || null;
@@ -692,7 +707,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, openables, drawn, aside?.key, versionRow, asked, alongside]);
   // The row comes into view as it's made, or as it gets longer or shorter, from where you're looking.
-  const rowKey = row ? `${state!.project.slug}:${compare}:${row.others.length}` : "";
+  const rowKey = row ? `${state!.project.slug}:${compare}:${row.others.length}:${state!.spacing_mm}` : "";
   // Put away for a drawing or a suggestion, it comes back as you left it.
   const framedRow = useRef("");
   useEffect(() => {
@@ -1021,8 +1036,8 @@ export function App() {
       row: !row
         ? null
         : versionRow
-          ? { what: "versions", names: versionRow.filter((e) => e.key === NOW || row.others.some((o) => o.key === e.key)).map((e) => e.name), on: row.name, picked: aside?.name ?? null }
-          : { what: "colours", names: variations.map((v) => v.name), on: row.name, picked: null },
+          ? { what: "versions", names: versionRow.filter((e) => e.key === NOW || row.others.some((o) => o.key === e.key)).map((e) => e.name), on: row.name, picked: aside?.name ?? null, gap_mm: row.gap }
+          : { what: "colours", names: variations.map((v) => v.name), on: row.name, picked: null, gap_mm: row.gap },
       joint: focusJoint,
       section: section ? slots.section : null,
       picked: selection,
@@ -1108,6 +1123,34 @@ export function App() {
     const box = wholeBox();
     if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
   };
+  /** Keeps the space between pieces with the design, so its pictures and other windows have it too. */
+  const keepSpacing = async (mm: number | "usual") => {
+    const busy = spacingBusy.current;
+    busy.moving = false;
+    busy.saving++;
+    if (mm === "usual") setSpacingNow(null);
+    const r = await post("/api/spacing", { slug: state.project.slug, spacing_mm: mm }).catch(() => ({ ok: false, error: "Woodchuck didn't answer, so the space wasn't kept" }));
+    busy.saving--;
+    say("view", r);
+    const settle = () => {
+      if (!busy.moving && !busy.saving) setSpacingNow(null);
+    };
+    // The server's own word for it follows in a moment. Until then the row stays where you left it.
+    if (r.ok) setTimeout(settle, 800);
+    else settle();
+  };
+  const spacer = row ? (
+    <SpacingSlider
+      key={state.project.slug}
+      gap={row.gap}
+      chosen={state.spacing_mm !== null}
+      onMove={(mm) => {
+        spacingBusy.current.moving = true;
+        setSpacingNow(mm);
+      }}
+      onKeep={(mm) => void keepSpacing(mm)}
+    />
+  ) : null;
   const vary = async (op: Record<string, unknown>, label: string) => {
     if (varying) return false;
     setVarying(variationKey);
@@ -1565,7 +1608,7 @@ export function App() {
                 onClose={toggleOpen}
               />
             )}
-            {row && !versionRow && <CompareBar busy={!!varying} names={variations.map((v) => v.name)} on={variation} onPick={pickVariation} onAdd={() => void addVariation()} onRename={renameVariation} onClose={() => toggleCompare("colours")} />}
+            {row && !versionRow && <CompareBar busy={!!varying} names={variations.map((v) => v.name)} on={variation} onPick={pickVariation} onAdd={() => void addVariation()} onRename={renameVariation} onClose={() => toggleCompare("colours")}>{spacer}</CompareBar>}
             {versionsOn && (
               <VersionBar
                 entries={versionRow ?? []}
@@ -1578,7 +1621,9 @@ export function App() {
                 onChoose={chooseVersion}
                 onError={(e) => fail("view", e)}
                 onClose={() => toggleCompare("versions")}
-              />
+              >
+                {spacer}
+              </VersionBar>
             )}
           </div>
           {live && mode === "3d" && !draft && (

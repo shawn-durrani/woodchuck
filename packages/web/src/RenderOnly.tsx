@@ -63,11 +63,11 @@ export function RenderOnly({ params }: { params: URLSearchParams }) {
 
   const row = useMemo(() => {
     if (!compare || !shown) return null;
-    if (compare === "versions") return makeRow("render", versionEntries(state!.milestones, versions.loaded, shown, previewId ? null : state!.milestone_now), NOW);
+    if (compare === "versions") return makeRow("render", versionEntries(state!.milestones, versions.loaded, shown, previewId ? null : state!.milestone_now), NOW, state!.spacing_mm);
     const { parts, joints, hardware } = shown.derived;
     const all = variationsOf(shown.design);
-    return makeRow("render", all.map((v) => ({ key: v.name, name: v.name, parts, joints, hardware, design: { materials: shown.design.materials, finishes: v.finishes } })), all.find((v) => v.on)?.name ?? "");
-  }, [compare, shown, versions]);
+    return makeRow("render", all.map((v) => ({ key: v.name, name: v.name, parts, joints, hardware, design: { materials: shown.design.materials, finishes: v.finishes } })), all.find((v) => v.on)?.name ?? "", state!.spacing_mm);
+  }, [compare, shown, versions, state?.spacing_mm]);
 
   // The camera frames what's there when the view opens, so the whole row has to be.
   if (!state || !shown || !drawable) return null;
