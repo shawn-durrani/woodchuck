@@ -231,7 +231,7 @@ describe("the plan in words", () => {
   it("says each board in cutting order, with its rips, what's yours and what to buy", () => {
     const d = stand(own("pine", [{ length_mm: 1800, width_mm: 92, qty: 2 }]));
     const lines = cuttingPlanText(layoutOf(d));
-    expect(lines[0]).toBe("Saw kerf 3 mm, sheet trim 10 mm. Parts are named by cut-list row.");
+    expect(lines[0]).toBe("Saw kerf 3 mm, sheet trim 10 mm. Parts are named by cut-list row. A sheet to buy loses its trim at every edge first. Each size in the cuts is what to leave, measured from the edge before that cut.");
     expect(lines).toContain("From your stock: 1 of your 92 × 21 pine board at 1800.");
     expect(lines).toContain("To buy: 1 sheet of 18 mm birch ply 2400 × 1200.");
     expect(lines.find((l) => l.startsWith("A: yours, 21 mm pine 1800 × 92."))).toMatch(/stile 600, rip to 44/);

@@ -579,7 +579,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_cut_list",
     description:
-      "The cut list: identical parts grouped, with cut sizes that include joinery, plus the hardware list, and the cutting plan: each board and sheet by letter, the woodworker's own stock first, with its parts in cutting order, the rips, and what's left to buy.",
+      "The cut list: identical parts grouped, with cut sizes that include joinery, plus the hardware list, and the cutting plan: each board and sheet by letter, the woodworker's own stock first, with its parts, its saw cuts in the order to make them, and what's left to buy.",
     input_schema: obj({}, []),
   },
   {

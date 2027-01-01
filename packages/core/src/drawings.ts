@@ -25,7 +25,7 @@ import { AXIS_INDEX, DOMINO_MORTISE, type Box, type DeriveResult, type DerivedJo
 import { JOINT_LIBRARY } from "./joints.js";
 import { cutList, dominoWidth, machiningText, machiningWith, roundCut, sideName, type CutList, type CutRow } from "./cutlist.js";
 import { fmt } from "./expr.js";
-import { cutLayout, ripped, rowBoards, type CutLayout, type StockPiece } from "./layout.js";
+import { cutLayout, NO_ORDER, ripped, rowBoards, sawSteps, type CutLayout, type SawStep, type StockPiece } from "./layout.js";
 import { bevelAngle, bevelledBody, bevelReach, type SolvedBevel } from "./bevel.js";
 import { cutOutline, keepsOutline } from "./profile.js";
 import type { SolvedRecess } from "./recess.js";
@@ -2657,6 +2657,100 @@ function partLabel(piece: StockPiece, p: StockPiece["parts"][number], kind: "she
   return { text, whole: whole.includes(text) };
 }
 
+/** What to set the saw to for each cut in a step, such as "600, 600" or "4 × 150". */
+function setsOf(step: SawStep): string {
+  const runs: { size: number; n: number }[] = [];
+  for (const { size_mm } of step.cuts) {
+    const last = runs[runs.length - 1];
+    if (last?.size === size_mm) last.n++;
+    else runs.push({ size: size_mm, n: 1 });
+  }
+  return runs.map((q) => (q.n > 1 ? `${num(q.size)} (${q.n} times)` : num(q.size))).join(", ");
+}
+
+/**
+ * Draws each cut across its piece with its step's number on it. A number with
+ * no room on its cut, clear of the writing, goes beside it with a leader to a
+ * dot on the cut. Returns the steps that got no number anywhere. Only marks
+ * from `from` on, the piece's own, are kept clear of.
+ */
+function numberCuts(pen: Pen, steps: SawStep[], at: (x: number, y: number) => [number, number], kerf_mm: number, from: number, piece: [number, number, number, number]): number[] {
+  const R = 1.9;
+  const CLEAR = R + 0.2;
+  const taken = pen.marks.slice(from).flatMap((m) => {
+    if (m.kind !== "text") return [];
+    const w = textWidth_mm(m.text, m.size_mm, m.bold);
+    const x = m.anchor === "middle" ? -w / 2 : 0;
+    return [m.vertical ? [m.x_mm - m.size_mm * CAP, m.y_mm - w - x, m.x_mm, m.y_mm - x] : [m.x_mm + x, m.y_mm - m.size_mm * CAP, m.x_mm + x + w, m.y_mm]];
+  });
+  const free = (b: number[]) => !taken.some((t) => b[0]! < t[2]! && t[0]! < b[2]! && b[1]! < t[3]! && t[1]! < b[3]!);
+  const disc = (x: number, y: number) => [x - CLEAR, y - CLEAR, x + CLEAR, y + CLEAR];
+  const inside = (b: number[]) => b[0]! >= piece[0] && b[1]! >= piece[1] && b[2]! <= piece[2] && b[3]! <= piece[3];
+  const lines = steps.flatMap((step, i) =>
+    step.cuts.map((c) => {
+      const half = kerf_mm / 2;
+      const [[x1, y1], [x2, y2]] = step.way === "rip" ? [at(c.x1_mm, c.y1_mm + half), at(c.x2_mm, c.y2_mm + half)] : [at(c.x1_mm + half, c.y1_mm), at(c.x2_mm + half, c.y2_mm)];
+      return { i, x1, y1, x2, y2, long: Math.hypot(x2 - x1, y2 - y1) };
+    }),
+  );
+  // Every line first, so none runs through a number.
+  for (const l of lines) pen.line(l.x1, l.y1, l.x2, l.y2);
+  const numbered = new Set<number>();
+  const write = (i: number, x: number, y: number) => {
+    taken.push(disc(x, y));
+    numbered.add(i);
+    pen.circle(x, y, R, { stroke_mm: FINE, fill: "#ffffff" });
+    pen.text(x, y + (TEXT * CAP) / 2, String(i + 1), { anchor: "middle", bold: true });
+  };
+  const left = lines.filter((l) => {
+    const [ux, uy] = [(l.x2 - l.x1) / l.long, (l.y2 - l.y1) / l.long];
+    for (let d = R + 0.6; d <= l.long - R - 0.3; d += R) {
+      const [x, y] = [l.x1 + ux * d, l.y1 + uy * d];
+      if (!free(disc(x, y))) continue;
+      write(l.i, x, y);
+      return false;
+    }
+    return true;
+  });
+  for (const l of left) {
+    // A step already numbered on another of its cuts needs no leader.
+    if (numbered.has(l.i)) continue;
+    const [ux, uy] = [(l.x2 - l.x1) / l.long, (l.y2 - l.y1) / l.long];
+    search: for (let off = R + 1; off <= 30; off += 1) {
+      for (let d = Math.min(1, l.long / 2); d <= l.long; d += 1) {
+        for (const side of [1, -1]) {
+          const [px, py] = [l.x1 + ux * d, l.y1 + uy * d];
+          const [x, y] = [px - uy * off * side, py + ux * off * side];
+          const [ex, ey] = [x + uy * R * side, y - ux * R * side];
+          const leader = [Math.min(px, ex) - 0.4, Math.min(py, ey) - 0.4, Math.max(px, ex) + 0.4, Math.max(py, ey) + 0.4];
+          if (!inside(disc(x, y)) || !free(disc(x, y)) || !free(leader)) continue;
+          taken.push(leader);
+          pen.line(px, py, ex, ey, FINE);
+          pen.circle(px, py, 0.45, { stroke_mm: FINE, fill: "#000000" });
+          write(l.i, x, y);
+          break search;
+        }
+      }
+    }
+  }
+  return steps.flatMap((_, i) => (numbered.has(i) ? [] : [i]));
+}
+
+/** The cut-list rows of the parts a step's cuts run beside, such as "#8, #9". */
+function rowsBeside(piece: StockPiece, step: SawStep, kerf_mm: number): string {
+  const rip = step.way === "rip";
+  const near = (a: number, b: number) => Math.abs(a - b) <= 0.1;
+  const on = piece.parts.filter((p) => {
+    const [w, h] = p.rotated ? [p.width_mm, p.length_mm] : [p.length_mm, p.width_mm];
+    return step.cuts.some((c) => {
+      const [line, lo, hi] = rip ? [c.y1_mm, c.x1_mm, c.x2_mm] : [c.x1_mm, c.y1_mm, c.y2_mm];
+      const [a, b, s, t] = rip ? [p.y_mm, p.y_mm + h, p.x_mm, p.x_mm + w] : [p.x_mm, p.x_mm + w, p.y_mm, p.y_mm + h];
+      return (near(b, line) || near(a, line + kerf_mm)) && s >= lo - 0.1 && t <= hi + 0.1;
+    });
+  });
+  return [...new Set(on.map((p) => `#${p.row}`))].join(", ");
+}
+
 /** A part in words, for the line under its board when its label doesn't say it all. */
 const partWords = (piece: StockPiece, p: StockPiece["parts"][number], kind: "sheet" | "solid") =>
   `#${p.row} ${p.name} ${num(p.length_mm)}${kind === "sheet" ? ` × ${num(p.width_mm)}` : ripped(piece, p, kind) ? `, rip to ${num(p.width_mm)}` : ""}`;
@@ -2668,7 +2762,7 @@ const partWords = (piece: StockPiece, p: StockPiece["parts"][number], kind: "she
  * drawn deeper than true so its labels can be read.
  */
 function cuttingPlanSheets(layout: CutLayout, paper: Paper): Sheet[] {
-  const drawn = PLAN_DEPTHS.map((depth) => drawCuttingPlan(layout, paper, depth));
+  const drawn = [...PLAN_ROOMY, ...PLAN_DEPTHS].map((depth) => drawCuttingPlan(layout, paper, depth));
   const onePage = drawn.find((x) => x.sheets.length === 1);
   if (onePage?.unnamed === 0) return onePage.sheets;
   if (layout.materials.some((m) => m.kind === "sheet" && m.stock.length)) {
@@ -2711,7 +2805,7 @@ function drawCuttingPlan(layout: CutLayout, paper: Paper, depth: (typeof PLAN_DE
   };
   start();
   say(
-    `Each part is marked with its cut-list row and length. Cut each board from the left, crosscutting to length, then rip to width. Grey is waste, and a dashed outline is an offcut worth keeping. Saw kerf ${num(layout.kerf_mm)} mm. Sheets lose ${num(layout.trim_mm)} mm trim at every edge, and your own pieces lose none.`,
+    `Each part is marked with its cut-list row and size. Make the cuts in the order they're numbered, each right across the piece it's in. The sizes beside a number are what to leave, measured from the edge before each cut. A board with no numbers is cut to length from the left. Grey is waste, and a dashed outline is an offcut worth keeping. Saw kerf ${num(layout.kerf_mm)} mm. Sheets lose ${num(layout.trim_mm)} mm trim at every edge first, and your own pieces lose none.`,
   );
   if (layout.from_stock.length) say(`From your stock: ${layout.from_stock.map((b) => b.text).join(", ")}.`);
   say(layout.buy.length ? `To buy: ${layout.buy.map((b) => b.text).join(", ")}.` : "Nothing to buy.");
@@ -2719,7 +2813,29 @@ function drawCuttingPlan(layout: CutLayout, paper: Paper, depth: (typeof PLAN_DE
   if (!pieces.length) say("Nothing to cut yet.");
   for (const m of layout.materials) {
     if (!m.stock.length && !m.unplaced.length) continue;
-    const sx = m.kind === "sheet" ? scaleOf(depth.own ? m.stock : ply) : barW / longest;
+    // A lone sheet gives up a little of its size to start on the page it's on, rather than leave most of that page empty.
+    const room = bottom - y - 6 - 3 * LINE - 5;
+    const shrink = depth.own && m.stock.length === 1 && room < depth.sheet && room > depth.sheet * 0.8 ? room / m.stock[0]!.width_mm : Infinity;
+    const sx = m.kind === "sheet" ? Math.min(shrink, scaleOf(depth.own ? m.stock : ply)) : barW / longest;
+    /** Draws a board or sheet with its parts, offcuts and cuts, and returns the steps with no number on it. */
+    const drawPiece = (pen: Pen, x0: number, y: number, { piece, h, sy, labels, offcuts, steps }: { piece: StockPiece; h: number; sy: number; labels: PlanLabel[]; offcuts: (PlanLabel | null)[]; steps: SawStep[] }) => {
+      const from = pen.marks.length;
+      pen.rect(x0, y, piece.length_mm * sx, h, { stroke_mm: OUTLINE, fill: CUT_AWAY });
+      piece.offcuts.forEach((o, i) => {
+        const [ox, oy, ow, oh] = [x0 + o.x_mm * sx, y + o.y_mm * sy, o.length_mm * sx, o.width_mm * sy];
+        pen.rect(ox, oy, ow, oh, { stroke_mm: FINE, fill: "#ffffff", dashed: true });
+        if (offcuts[i]) writeLabel(pen, offcuts[i]!, ox + ow / 2, oy + oh / 2, GREY);
+      });
+      piece.parts.forEach((p, i) => {
+        const w = (p.rotated ? p.width_mm : p.length_mm) * sx;
+        const ph = (p.rotated ? p.length_mm : p.width_mm) * sy;
+        const px = x0 + p.x_mm * sx;
+        const py = y + p.y_mm * sy;
+        pen.rect(px, py, w, ph, { stroke_mm: THIN, fill: "#ffffff" });
+        writeLabel(pen, labels[i]!, px + w / 2, py + ph / 2);
+      });
+      return numberCuts(pen, steps, (x, v) => [x0 + x * sx, y + v * sy], layout.kerf_mm, from, [x0, y, x0 + piece.length_mm * sx, y + h]);
+    };
     const drawn = m.stock.map((piece) => {
       const h = m.kind === "sheet" ? piece.width_mm * sx : Math.max(depth.board[0], Math.min(depth.board[1], piece.width_mm * sx));
       const sy = h / piece.width_mm;
@@ -2743,13 +2859,22 @@ function drawCuttingPlan(layout: CutLayout, paper: Paper, depth: (typeof PLAN_DE
         ...piece.offcuts.flatMap((o, i) => (offcuts[i] ? [] : [`offcut ${num(o.length_mm)} × ${num(o.width_mm)}`])),
       ])];
       const words = said.length ? wrap(said.join("; "), barW, TEXT) : [];
-      return { piece, h, sy, labels, offcuts, words, need: Math.max(h, 12) + words.length * LINE + 5 };
+      // A plain board is only cut to length, which its parts say. Anything else gets its cuts numbered.
+      const all = sawSteps(piece, m.kind, layout.kerf_mm, layout.trim_mm);
+      const steps = !all || (m.kind === "solid" && all.length === 1 && all[0]!.way === "crosscut") ? [] : all;
+      const place = { piece, h, sy, labels, offcuts, steps };
+      // Drawn once to see which numbers find no room. Their steps name the parts they run beside.
+      const unmarked = new Set(drawPiece(new Pen(), 0, 0, place));
+      const inWords = steps.map((st, i) => `${i + 1} ${st.way} ${setsOf(st)}${unmarked.has(i) ? ` beside ${rowsBeside(piece, st, layout.kerf_mm)}` : ""}`);
+      const cuts = !all ? wrap(`Stop: ${NO_ORDER}.`, barW, TEXT, true) : steps.length ? wrap(inWords.join(";  "), barW, TEXT) : [];
+      return { ...place, words, cuts, need: Math.max(h, 12) + (words.length + cuts.length) * LINE + 5 };
     });
     // The material's name stays with its first board.
     if (y + 1.5 + 4.5 + (drawn[0]?.need ?? 0) > bottom) start();
     y += 1.5;
     say(m.name, { bold: true });
-    for (const { piece, h, sy, labels, offcuts, words, need } of drawn) {
+    for (const { words, cuts, need, ...place } of drawn) {
+      const { piece, h } = place;
       if (y + need > bottom) {
         start();
         say(`${m.name}, continued`, { bold: true });
@@ -2759,21 +2884,12 @@ function drawCuttingPlan(layout: CutLayout, paper: Paper, depth: (typeof PLAN_DE
       pen.text(area.x + 9, y + 2.8, `${num(piece.length_mm)} ×`);
       pen.text(area.x + 9, y + 7, num(piece.width_mm));
       pen.text(area.x, y + 11.5, piece.owned ? "yours" : "to buy", { bold: !!piece.owned });
-      pen.rect(x0, y, piece.length_mm * sx, h, { stroke_mm: OUTLINE, fill: CUT_AWAY });
-      piece.offcuts.forEach((o, i) => {
-        const [ox, oy, ow, oh] = [x0 + o.x_mm * sx, y + o.y_mm * sy, o.length_mm * sx, o.width_mm * sy];
-        pen.rect(ox, oy, ow, oh, { stroke_mm: FINE, fill: "#ffffff", dashed: true });
-        if (offcuts[i]) writeLabel(pen, offcuts[i]!, ox + ow / 2, oy + oh / 2, GREY);
-      });
-      piece.parts.forEach((p, i) => {
-        const w = (p.rotated ? p.width_mm : p.length_mm) * sx;
-        const ph = (p.rotated ? p.length_mm : p.width_mm) * sy;
-        const px = x0 + p.x_mm * sx;
-        const py = y + p.y_mm * sy;
-        pen.rect(px, py, w, ph, { stroke_mm: THIN, fill: "#ffffff" });
-        writeLabel(pen, labels[i]!, px + w / 2, py + ph / 2);
-      });
+      drawPiece(pen, x0, y, place);
       y += Math.max(h, 12) + 1.5;
+      for (const line of cuts) {
+        y += LINE;
+        pen.text(x0, y, line);
+      }
       for (const line of words) {
         y += LINE;
         pen.text(x0, y, line, { colour: GREY });

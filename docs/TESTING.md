@@ -552,6 +552,12 @@ part takes the narrowest that holds it. The tests also hold the letters,
 the cut list's Board column, the plan in words, and `set_stock` merging
 sizes and clearing with null.
 
+The order of cuts is held by a pretend saw. It makes each cut in turn on
+forty made-up mixes of parts and two hundred with sizes a few millimetres
+apart. Every cut has to run from edge to edge of one piece and leave the
+size it gives, and every part has to be free at the end. Each step's number
+has to be on the drawing, or its words name the parts beside it.
+
 The printed plan fits one page for the stand, says what's yours and what
 to buy, and labels each ripped part with its rip. Thirty long slats go on
 to a second page. The server tests hold the plan's PDF route, Claude's

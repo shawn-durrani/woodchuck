@@ -668,7 +668,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
     {
       title: "Woodchuck's cutting plan and the wood you have",
       description:
-        "Read the open design's cutting plan: each board and sheet by letter, the woodworker's own first, with its parts in cutting order, the rips, offcuts, and what's left to buy. Or set what a material is cut from, then read the new plan. owned replaces the list of boards or sheets they already have, which are cut first, narrower parts ripped from wider boards. widths_mm are the widths the yard sells solid timber in, lengths_mm its lengths, and kerf_mm the saw's cut. Give only what changes; null or [] clears it. Material ids come from woodchuck_design. A setting already in place changes nothing, so sending a call twice is safe. Each change is one undo step.",
+        "Read the open design's cutting plan: each board and sheet by letter, the woodworker's own first, with its parts, its saw cuts in the order to make them, offcuts, and what's left to buy. Or set what a material is cut from, then read the new plan. owned replaces the list of boards or sheets they already have, which are cut first, narrower parts ripped from wider boards. widths_mm are the widths the yard sells solid timber in, lengths_mm its lengths, and kerf_mm the saw's cut. Give only what changes; null or [] clears it. Material ids come from woodchuck_design. A setting already in place changes nothing, so sending a call twice is safe. Each change is one undo step.",
       inputSchema: {
         material: z.string().min(1).optional().describe("The material id, for owned, widths_mm and lengths_mm"),
         owned: z

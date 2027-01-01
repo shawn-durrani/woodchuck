@@ -628,7 +628,21 @@ Every board and sheet gets a letter, your own first. The cut list names
 each row's boards by letter, and the cutting plan draws them on one page
 when that leaves every sheet part's name and size readable inside it.
 A plan that needs it takes more pages and draws the sheets larger, each
-material at its own scale and in true proportion. Claude, the window and another chat over
+material at its own scale and in true proportion.
+
+A panel saw or a track saw cuts right across the piece in front of it, so
+the plan gives its cuts in an order where every one can. `sawSteps` works
+back from where the parts sit. It makes every cut that runs clear one way,
+then every cut the other way in each piece that leaves, until each part is
+free. Sheets try rips first and boards try crosscuts first, and the fewest
+cuts win. The plan numbers each step on the drawing and gives the sizes to
+set the saw to, and the plan in words says the same. A number with no room
+on its cut sits beside it with a leader, and a step that still has none
+names the parts it runs beside. Offcuts worth keeping stay whole where they
+can. If no order is ever found, the plan says to stop and plan that board
+yourself, since a wrong order cuts through a part.
+
+Claude, the window and another chat over
 MCP all set the stock through one operation, `set_stock`, which replaces
 the whole list for a material, so the same list sent twice changes
 nothing.

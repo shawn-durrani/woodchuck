@@ -127,8 +127,8 @@ would be lost.
   already have, and it cuts from those first, ripping narrower parts from
   wider boards, and buys only the rest. It places every part a saw kerf
   apart and lists the offcuts worth keeping. The cutting plan prints it
-  to take to the saw, on one page when it reads well there, each board by letter with its parts in
-  cutting order and its rips.
+  to take to the saw, on one page when it reads well there, each board by letter with its cuts
+  numbered in an order that works.
 - **Finishes look like timber.** Pick a species and a Linolie Satin Wood
   Oil or Osmo Polyx-Oil colour for the whole piece, a material, a part or a face, and
   the Finished look draws its grain in a room lit by a window, an evening
