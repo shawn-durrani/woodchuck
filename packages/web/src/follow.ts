@@ -80,6 +80,7 @@ export const PLACES: Record<string, Where> = {
   verify_against_plan: "none",
   preview_change: "ghost",
   show_joint: "drawer",
+  open_print: "none",
   ask_user: "chat",
   request_tool: "chat",
 };

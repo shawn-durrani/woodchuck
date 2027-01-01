@@ -16,6 +16,8 @@ import {
   cutLayout,
   cuttingPlanText,
   derive,
+  DRAWING_PARTS,
+  type DrawingPart,
   describeJoints,
   JOINT_TYPES,
   LOOSE_PIECES,
@@ -176,6 +178,13 @@ const FINISH_HELP =
       p.colours.map((c) => `${c.number ?? "-"} ${c.id}${p.photographed_on && c.swatch ? ` ${c.swatch}` : ""}${c.note ? ` (${c.note.toLowerCase()})` : ""}`).join(", ") +
       ".",
   ).join(" ");
+
+/** What each tick in the Print window prints. */
+const PRINTS: Record<DrawingPart, string> = {
+  plan: "the cutting plan",
+  parts: "the part drawings",
+  lists: "the cut, drilling and hardware lists",
+};
 
 export const TOOLS: Tool[] = [
   {
@@ -729,6 +738,17 @@ export const TOOLS: Tool[] = [
     ),
   },
   {
+    name: "open_print",
+    description:
+      "Open the Print window in front of the woodworker with the sheets they want ticked, when they ask to print, or for drawings, plans, a cut list or a PDF to take to the workshop. They choose the paper there and press Open PDF. The PDF is made from the design as it is now. This is the only way you can help with a PDF: you can't make, attach or send files. It doesn't change the design or end your turn.",
+    input_schema: obj(
+      {
+        sheets: { type: "array", items: { type: "string", enum: [...DRAWING_PARTS] }, description: `What to tick: ${DRAWING_PARTS.map((p) => `${p} (${PRINTS[p]})`).join(", ")}. Leave it out for everything` },
+      },
+      [],
+    ),
+  },
+  {
     name: "ask_user",
     description: "Ask the woodworker one question, then end your turn and wait. Only ask when the answer changes what you'd build now; otherwise assume and say so. Offer short options when you can.",
     input_schema: obj(
@@ -812,6 +832,8 @@ export interface ToolContext {
   renderPng(views: ViewName[], opts: RenderOptions): Buffer;
   /** The design's whole chat, as saved, for recall_chat. */
   chat?(): ChatItem[];
+  /** Opens the Print window with these sheets ticked, and says how many Woodchuck windows showed it. */
+  openPrint?(sheets: DrawingPart[]): number;
 }
 
 export type ToolContent = string | Anthropic.Beta.BetaToolResultBlockParam["content"];
@@ -1180,6 +1202,17 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
           content: `The worked example of a ${stopped ? "stopped " : ""}${JOINT_LIBRARY[type].name.toLowerCase()} is open beside the model. Say a sentence about it; the drawer shows the rest.`,
           example: { joint: type, ...(note ? { note } : {}), ...(stopped ? { stopped: true as const } : {}) },
         };
+      }
+      case "open_print": {
+        const named = Array.isArray(input.sheets) ? input.sheets.map(String) : typeof input.sheets === "string" && input.sheets ? [input.sheets] : [];
+        const asked = named.length ? named : [...DRAWING_PARTS];
+        const unknown = asked.filter((p) => !(DRAWING_PARTS as readonly string[]).includes(p));
+        if (unknown.length) throw new QueryError(`There's nothing to print called ${unknown.join(" or ")}. Pick from ${DRAWING_PARTS.join(", ")}`);
+        if (!d.parts.some((p) => !p.broken)) throw new QueryError("There's nothing to print yet, since the design has no parts");
+        const sheets = DRAWING_PARTS.filter((p) => asked.includes(p));
+        const ticked = sheets.map((p) => PRINTS[p]).join(", ");
+        if (!ctx.openPrint?.(sheets)) return { content: `No Woodchuck window is open, so nothing was shown and no PDF was made. Tell the woodworker to press Print in the Make tab and tick: ${ticked}.` };
+        return { content: `The Print window is open with these ticked: ${ticked}. No PDF is made until they press Open PDF there, so say that, and don't say you made or attached one.` };
       }
       case "ask_user": {
         const question = String(input.question ?? "").trim();

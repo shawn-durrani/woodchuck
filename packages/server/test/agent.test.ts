@@ -516,6 +516,7 @@ describe("the tool list", () => {
         "list_joints",
         "list_library_parts",
         "measure",
+        "open_print",
         "preview_change",
         "propose_library_part",
         "recall_chat",

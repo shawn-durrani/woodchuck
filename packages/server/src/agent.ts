@@ -26,7 +26,7 @@
 // sends a copy of the next one, so the two always match.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { AXIS_INDEX, derive, FACE_AXIS, FACE_IS_MAX, insideConvex, isRecess, segmentDistance, type Axis, type AxisSpec, type Bound, type DeriveResult, type Design, type Face, type PanelCut, type ProfileCut, type Pt, type ViewName } from "@woodchuck/core";
+import { AXIS_INDEX, derive, FACE_AXIS, FACE_IS_MAX, insideConvex, isRecess, readViewCommand, segmentDistance, type Axis, type AxisSpec, type Bound, type DeriveResult, type Design, type Face, type PanelCut, type ProfileCut, type Pt, type ViewCommand, type ViewName } from "@woodchuck/core";
 import { cacheControl, cacheTtl, systemPrompt, type CacheTtl } from "./prompt.js";
 import { mendInterrupted } from "./interrupted.js";
 import type { RenderOptions } from "./render.js";
@@ -443,10 +443,19 @@ export interface TurnEvents {
   chat(item: ChatItem): void;
   delta(id: string, text: string): void;
   changed(): void;
+  /** Changes what the open windows show, and says how many there are. */
+  view?(view: ViewCommand): number;
 }
 
 export type ImageType = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
 export type AttachmentType = ImageType | "application/pdf";
+
+/**
+ * Claude calls the web tools itself and never from code it runs. Called from
+ * code, they'd come with a computer on Anthropic's side, and Claude would
+ * make files there, such as a PDF, that nobody using Woodchuck can open.
+ */
+const DIRECT = { allowed_callers: ["direct"] as ["direct"] };
 
 /**
  * Anthropic's own web tools. They run on Anthropic's servers and only read
@@ -457,8 +466,8 @@ export type AttachmentType = ImageType | "application/pdf";
  */
 export function webTools(country: string | null) {
   return [
-    { type: "web_search_20260209", name: "web_search", max_uses: 5, ...(country ? { user_location: { type: "approximate", country } } : {}) },
-    { type: "web_fetch_20260209", name: "web_fetch", max_uses: 6, max_content_tokens: 30000 },
+    { type: "web_search_20260209", name: "web_search", max_uses: 5, ...DIRECT, ...(country ? { user_location: { type: "approximate", country } } : {}) },
+    { type: "web_fetch_20260209", name: "web_fetch", max_uses: 6, max_content_tokens: 30000, ...DIRECT },
   ] as const;
 }
 
@@ -1091,6 +1100,7 @@ export class Turn {
       },
       renderPng: (views, opts) => this.renderPng(project, views, opts),
       chat: () => project.chat,
+      openPrint: (sheets) => this.events.view?.(readViewCommand({ from: "Claude", tab: "make", print: sheets })) ?? 0,
     };
 
     let usage = { input: 0, cached: 0, written: 0, output: 0 };
@@ -1196,7 +1206,7 @@ export class Turn {
         for (const b of message.content) {
           if (b.type !== "server_tool_use") continue;
           const inp = (b.input ?? {}) as { query?: string; url?: string };
-          // The web tools filter what they find by running code on Anthropic's side.
+          // Chats from before the web tools were called directly can still hold code Claude ran.
           const summary =
             b.name === "web_search"
               ? `search the web for "${inp.query ?? ""}"`
