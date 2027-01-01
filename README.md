@@ -140,7 +140,7 @@ would be lost.
   between. A finish can cover every surface you'll see, and you tap off any
   you want bare. The model changes as you drag, and a drag is one undo.
 - **Compare colours side by side.** Copy the piece's colours, change the
-  copy, and stand them in a row. Name each one, and open any one's drawers
+  copy, and stand them in a row, touching or spread out. Name each one, and open any one's drawers
   and doors with the rest in view. They share every size, so a change to
   the piece shows on them all.
 - **Compare it with how it was.** Name the piece at any point, keep working,

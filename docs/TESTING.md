@@ -201,7 +201,9 @@ boxes: moving along it mustn't shift any piece. The row is drawn in the 3D
 view, so check it by hand after a change there. Stand three side by side,
 click each in turn, and nothing should jump. Then press Open. Only the one
 you're on should open, and it should shut as the next one opens. Do the same
-with named versions that have different drawers.
+with named versions that have different drawers. Then drag the space between
+them from one end to the other. The piece you're on should hold still while
+the rest move, and the row should come back into view when you let go.
 
 Named versions are tested for what they mustn't do: change the design, add
 to its history, or take a name that's in use. A name has to last through a

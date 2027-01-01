@@ -37,6 +37,9 @@ export const ORBIT_SPEED = { default: 12, min: 1, max: 60 } as const;
 export const PHOTO_LENS = { min: 20, max: 80 } as const;
 export const PHOTO_SHADOW_MAX = 0.8;
 
+/** The space between pieces side by side, in millimetres, from touching to well apart. */
+export const ROW_SPACING = { min: 0, max: 2000 } as const;
+
 /** A joint's id, or one array copy's, such as shelf_dado#2. */
 const JOINT_ID = /^[a-z][a-z0-9_]*(#[0-9]+)?$/;
 
@@ -70,6 +73,8 @@ export interface ViewCommand {
   compare?: boolean;
   /** Stand the named versions beside the piece as it is (true), or show just the piece (false). */
   compareVersions?: boolean;
+  /** The space between pieces side by side, in millimetres, or "usual" for one that suits their size. The design keeps it. */
+  spacingMm?: number | "usual";
   /** Which named version the row has picked, by name, or "now" for the piece as it is. Open works on that one. */
   version?: string;
   /** Place the design in its room photo, or take it out. */
@@ -170,6 +175,12 @@ export function readViewCommand(input: unknown): ViewCommand {
   }
   if (typeof o.compare === "boolean") c.compare = o.compare;
   if (typeof o.compareVersions === "boolean") c.compareVersions = o.compareVersions;
+  if (o.spacingMm === "usual") c.spacingMm = "usual";
+  else if (o.spacingMm !== undefined && o.spacingMm !== null) {
+    const v = o.spacingMm;
+    if (typeof v !== "number" || !(v >= ROW_SPACING.min && v <= ROW_SPACING.max)) throw new Error(`spacingMm must be between ${ROW_SPACING.min}, touching, and ${ROW_SPACING.max} mm, or "usual"`);
+    c.spacingMm = Math.round(v);
+  }
   if (o.version !== undefined && o.version !== null) {
     if (typeof o.version !== "string" || !o.version.trim()) throw new Error('version must be a named version, or "now" for the piece as it is');
     if (c.compareVersions === false) throw new Error("version picks one of the named versions side by side, so it can't go with compareVersions false");
@@ -217,7 +228,7 @@ export function readViewCommand(input: unknown): ViewCommand {
   if (typeof o.from === "string" && o.from.trim()) c.from = o.from.trim().slice(0, 40);
   if (typeof o.note === "string" && o.note.trim()) c.note = o.note.trim().slice(0, 160);
   if (Object.keys(c).filter((k) => k !== "from").length === 0) {
-    throw new Error("Say what to change: mode, look, lighting, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, version, photo, photoLens, photoShadow, blend, fill, select, drawer, tab or render");
+    throw new Error("Say what to change: mode, look, lighting, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, version, spacingMm, photo, photoLens, photoShadow, blend, fill, select, drawer, tab or render");
   }
   return c;
 }
@@ -243,6 +254,7 @@ export function describeView(c: ViewCommand, nameOf: (id: string) => string = (i
   else if (c.explode !== undefined) parts.push(`the piece ${apart(c.explode)}`);
   if (c.compare !== undefined) parts.push(c.compare ? "the colour variations side by side" : "just the one variation");
   if (c.compareVersions !== undefined) parts.push(c.compareVersions ? `the named versions side by side${c.version ? `, with ${c.version === "now" ? "the piece as it is" : `"${c.version}"`} picked` : ""}` : "just the piece as it is");
+  if (c.spacingMm !== undefined) parts.push(c.spacingMm === "usual" ? "the usual space between pieces side by side" : c.spacingMm === 0 ? "pieces side by side touching" : `${c.spacingMm} mm between pieces side by side`);
   if (c.open !== undefined) {
     const names = c.openParts?.map(nameOf) ?? ["every drawer and door"];
     parts.push(`${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]} ${c.open === 0 ? "closed" : c.open === 1 ? "open" : "partly open"}`);

@@ -200,7 +200,7 @@ group("the MCP server only relays", () => {
   it("runs none of Woodchuck's woodworking code, beyond its tools' fixed inputs", () => {
     const own = imports(source("mcp.ts"));
     // A chat app reads a tool's inputs once, when it connects, so they're the one thing this server keeps.
-    expect(own.find((i) => i.from === "@woodchuck/core")?.names.sort()).toEqual(["JOINT_TYPES", "MAX_FADE_COLOURS", "MAX_VARIATION_NAME", "ORBIT_SPEED", "SIDE_TABS"]);
+    expect(own.find((i) => i.from === "@woodchuck/core")?.names.sort()).toEqual(["JOINT_TYPES", "MAX_FADE_COLOURS", "MAX_VARIATION_NAME", "ORBIT_SPEED", "ROW_SPACING", "SIDE_TABS"]);
     const local = own.filter((i) => i.from.startsWith("./")).map((i) => i.from).sort();
     expect(local).toEqual(["./progress.js", "./reads.js"]);
     for (const file of local) expect(imports(source(file.replace(/\.js$/, ".ts")))).toEqual([]);

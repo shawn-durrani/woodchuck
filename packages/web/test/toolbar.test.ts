@@ -242,7 +242,7 @@ describe("view commands reach the toolbar", () => {
     const orbit = readViewCommand({ orbit: "start", orbitSpeed: 10 });
     const tab = readViewCommand({ tab: "make" });
     // Neither can the variations side by side.
-    const row = readViewCommand({ compare: true });
+    const row = readViewCommand({ compare: true, spacingMm: 300 });
     const versions = readViewCommand({ version: "Long top" });
     expect(versions).toEqual({ compareVersions: true, version: "Long top" });
     // Pulling the piece apart can't go with the photo either.
@@ -332,6 +332,12 @@ describe("view commands reach the toolbar", () => {
     expect(versions.controls.get("compare.colours")!.on).toBe(false);
     expect(after({ compareVersions: false }, versions.state).state.compare).toBeNull();
     expect(() => readViewCommand({ compare: true, compareVersions: true })).toThrow(/not both/);
+
+    // The space between them goes with either, and a row that's up stays up.
+    expect(after({ spacingMm: 300 }, versions.state).state).toEqual(versions.state);
+    expect(readViewCommand({ spacingMm: 0 })).toEqual({ spacingMm: 0 });
+    expect(readViewCommand({ spacingMm: "usual" })).toEqual({ spacingMm: "usual" });
+    for (const spacingMm of [-1, 2001, NaN, "300", {}]) expect(() => readViewCommand({ spacingMm })).toThrow(/between 0, touching, and 2000 mm/);
   });
 
   it("puts the design in its room photo for a blend, and pulls nothing apart there (#69)", () => {

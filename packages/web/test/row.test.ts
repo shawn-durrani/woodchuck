@@ -15,6 +15,16 @@ describe("the Compare row", () => {
     expect(lineUp([b, b, b], 1).at).toEqual([[-(800 + gap), 0, 0], [0, 0, 0], [800 + gap, 0, 0]]);
   });
 
+  it("stands them as far apart as you say, from touching up, and the one you're on never moves", () => {
+    const entries = ["a", "b", "c"].map((k) => entry(k, box(0, 800)));
+    const at = (mm: number | null) => makeRow("r", entries, "b", mm)!;
+    expect(at(0).others.map((o) => o.at[0])).toEqual([-800, 800]);
+    expect(at(500).others.map((o) => o.at[0])).toEqual([-1300, 1300]);
+    expect(at(null).gap).toBe(rowGap([box(0, 800)]));
+    // Spread out, it's another row to the camera, which only slides as you move along one.
+    expect(at(0).id).not.toBe(at(500).id);
+  });
+
   it("moves along by one place when you move to the next piece, and holds the rest still", () => {
     const boxes = [box(0, 800), box(10, 600), box(0, 1000)];
     const [a, b] = [lineUp(boxes, 0), lineUp(boxes, 2)];

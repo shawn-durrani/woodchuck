@@ -338,6 +338,7 @@ export const ROUTES: Record<Exclude<keyof ViewCommand, "from" | "note">, string>
   compare: "compare.colours",
   compareVersions: "compare.versions",
   version: "compare.versions",
+  spacingMm: "compare",
   photo: "share.photo",
   photoLens: "share.photo",
   photoShadow: "share.photo",

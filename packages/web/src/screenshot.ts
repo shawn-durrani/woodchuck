@@ -24,8 +24,8 @@ export interface WindowView {
   explode: number | null;
   /** The drawers and doors that are open, by name, and how far, or null with Open off. */
   open: { names: string[]; amount: number } | null;
-  /** The names in the Compare row, left to right, with the one it's on, and any named version picked beside it, or null with it off. */
-  row: { what: "colours" | "versions"; names: string[]; on: string; picked?: string | null } | null;
+  /** The names in the Compare row, left to right, with the one it's on, any named version picked beside it, and the space between them, or null with it off. */
+  row: { what: "colours" | "versions"; names: string[]; on: string; picked?: string | null; gap_mm?: number } | null;
   /** A joint pulled apart on its own, by id. */
   joint: string | null;
   /** A joint's section and sizes, open beside the model. */
@@ -47,7 +47,7 @@ export function describeWindow(w: WindowView): string {
     const said = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
     bits.push(!said || amount <= 0 ? "every drawer and door closed, with Open on" : `${said} ${amount >= 1 ? "open" : "partly open"}`);
   }
-  if (w.row) bits.push(`${w.row.names.length} ${w.row.what === "colours" ? "colour variations" : "versions of the piece"} side by side, from the front's left to right ${w.row.names.map((n) => (n === w.row!.on ? `"${n}", ${w.row!.what === "colours" ? "the one being coloured" : "the piece as it is"}` : `"${n}"`)).join(", ")}${w.open && w.open.names.length && w.open.amount > 0 ? `, with only "${w.row.picked ?? w.row.on}" open` : w.row.picked ? `, with "${w.row.picked}" picked` : ""}`);
+  if (w.row) bits.push(`${w.row.names.length} ${w.row.what === "colours" ? "colour variations" : "versions of the piece"} side by side${w.row.gap_mm === undefined ? "" : w.row.gap_mm === 0 ? ", touching" : `, ${w.row.gap_mm} mm apart`}, from the front's left to right ${w.row.names.map((n) => (n === w.row!.on ? `"${n}", ${w.row!.what === "colours" ? "the one being coloured" : "the piece as it is"}` : `"${n}"`)).join(", ")}${w.open && w.open.names.length && w.open.amount > 0 ? `, with only "${w.row.picked ?? w.row.on}" open` : w.row.picked ? `, with "${w.row.picked}" picked` : ""}`);
   if (w.seeThrough) bits.push("see-through on");
   if (w.picked.length) bits.push(`${w.picked.length > 3 ? `${w.picked.slice(0, 3).join(", ")} and ${w.picked.length - 3} more` : w.picked.join(", ")} picked`);
   if (w.inPhoto) bits.push(w.withPhoto ? "placed in the room photo" : "placed in the room photo, which is left out of the picture");

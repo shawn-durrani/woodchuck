@@ -384,6 +384,9 @@ describe("woodchuck_view", () => {
     for (let i = 0; i < 2; i++) expect((await tool("woodchuck_view", { compare: true, open: 1 })).text).toBe("The Woodchuck window now shows the colour variations side by side and every drawer and door open.");
     await win.got(12);
     expect(win.views.slice(10).map(({ from: _, ...v }) => v)).toEqual([{ open: 1, compare: true }, { open: 1, compare: true }]);
+    for (let i = 0; i < 2; i++) expect((await tool("woodchuck_view", { compare: true, spacing_mm: 0 })).text).toBe("The Woodchuck window now shows the colour variations side by side and pieces side by side touching.");
+    await win.got(14);
+    expect(win.views.splice(12).map(({ from: _, ...v }) => v)).toEqual(Array(2).fill({ compare: true, spacingMm: 0 }));
     expect((await tool("woodchuck_view", { compare: true, explode: 1 })).text).toMatch(/can't go with explode/);
     // So can a named version, picked by its name. What opens is that version's own.
     expect((await tool("woodchuck_history", { action: "name", name: "With a tray" })).text).toContain("With a tray");
@@ -870,6 +873,37 @@ describe("woodchuck_stock", () => {
     expect((await tool("woodchuck_stock", { owned: [{ length_mm: 2400, width_mm: 90, qty: 1 }] })).text).toBe("Nothing changed. Say which material the stock is for, with material");
     expect((await tool("woodchuck_stock", { material: sheet.id, widths_mm: [90] })).text).toMatch(/^Nothing changed\. .+ is sheet goods/);
     expect((await state()).design.stock).toBeUndefined();
+  });
+});
+
+describe("the space between pieces side by side", () => {
+  const url = () => process.env.WOODCHUCK_URL!;
+  const state = async () => (await (await fetch(`${url()}/api/state`)).json()) as { project: { slug: string }; spacing_mm: number | null; history: unknown[]; design: unknown };
+  const slide = async (body: unknown) => (await fetch(`${url()}/api/spacing`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status;
+
+  it("is kept with the design, sent twice or once, and changes nothing else", async () => {
+    const before = await state();
+    expect(before.spacing_mm).toBeNull();
+    for (const [spacing_mm, kept, said] of [
+      [600, 600, "keeps the space between pieces (600 mm)"],
+      [0, 0, "keeps the space between pieces (0 mm)"],
+      ["usual", null, "keeps the space between pieces (the usual one)"],
+    ] as const) {
+      for (let i = 0; i < 2; i++) {
+        expect((await tool("woodchuck_view", { spacing_mm })).text).toContain(said);
+        expect((await state()).spacing_mm).toBe(kept);
+      }
+    }
+    // The slider keeps it the same way.
+    const { slug } = before.project;
+    for (let i = 0; i < 2; i++) expect(await slide({ slug, spacing_mm: 450 })).toBe(200);
+    expect((await state()).spacing_mm).toBe(450);
+    expect(await slide({ slug: "another", spacing_mm: 900 })).toBe(409);
+    for (const spacing_mm of [-5, 9999, "wide", null]) expect(await slide({ slug, spacing_mm })).toBe(400);
+    const after = await state();
+    expect(after).toMatchObject({ spacing_mm: 450, design: before.design });
+    expect(after.history).toHaveLength(before.history.length);
+    await slide({ slug, spacing_mm: "usual" });
   });
 });
 

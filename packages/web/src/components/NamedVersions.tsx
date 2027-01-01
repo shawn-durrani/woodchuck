@@ -2,7 +2,7 @@
 // it or take its name off, and the bar over the model while they stand
 // beside the piece as it is.
 
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { post, type ServerState } from "../api";
 import type { RowEntry } from "../row";
 import { NameChip } from "./NameChip";
@@ -123,6 +123,7 @@ export function VersionBar({
   onChoose,
   onError,
   onClose,
+  children,
 }: {
   entries: readonly RowEntry[];
   /** The piece as it is, by key. */
@@ -137,6 +138,7 @@ export function VersionBar({
   onChoose: (key: string) => void;
   onError: (error: string) => void;
   onClose: () => void;
+  children?: ReactNode;
 }) {
   const note = failed
     ? `Couldn't get ${failed} of them. Close this and show them again to retry.`
@@ -193,6 +195,7 @@ export function VersionBar({
         ))}
         {note && <span className="small muted version-note">{note}</span>}
       </div>
+      {children}
     </div>
   );
 }

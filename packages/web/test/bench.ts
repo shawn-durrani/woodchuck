@@ -108,6 +108,7 @@ export function stateOf(design: Design, more: Partial<ServerState> = {}): Server
     has_openai_key: false,
     build: "test",
     backdrop: null,
+    spacing_mm: null,
     tool_requests: [],
     repo: null,
     versions: [],

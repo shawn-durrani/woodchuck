@@ -19,7 +19,7 @@ import { pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { MAX_FADE_COLOURS, MAX_VARIATION_NAME, JOINT_TYPES, ORBIT_SPEED, SIDE_TABS, type JointType } from "@woodchuck/core";
+import { MAX_FADE_COLOURS, MAX_VARIATION_NAME, JOINT_TYPES, ORBIT_SPEED, ROW_SPACING, SIDE_TABS, type JointType } from "@woodchuck/core";
 import { background, describe, hasReply, itemsAfter, progressText, type Item, type Progress } from "./progress.js";
 import type { AppState } from "./answers.js";
 import { READ_PARTS } from "./reads.js";
@@ -470,6 +470,10 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         compare: z.boolean().optional().describe("Stand the design's colour variations side by side, or false for just the one it's on"),
         compare_versions: z.boolean().optional().describe("Stand the design's named versions beside the piece as it is, or false for just the piece"),
         version: z.string().optional().describe('Pick one of the named versions side by side, by name, or "now" for the piece as it is. open in the same call then works on that one, and the rest stay shut. open without it is for the piece as it is'),
+        spacing_mm: z
+          .union([z.number().min(ROW_SPACING.min).max(ROW_SPACING.max), z.literal("usual")])
+          .optional()
+          .describe(`The space between pieces side by side, in millimetres, from ${ROW_SPACING.min}, touching, to ${ROW_SPACING.max}, or "usual" for one that suits their size. It stays with the design, and woodchuck_picture uses it too`),
         open: z
           .number()
           .min(0)
@@ -514,6 +518,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         if (a.compare !== undefined) view.compare = a.compare;
         if (a.compare_versions !== undefined) view.compareVersions = a.compare_versions;
         if (a.version !== undefined) view.version = a.version;
+        if (a.spacing_mm !== undefined) view.spacingMm = a.spacing_mm;
         if (a.open_parts !== undefined) view.openParts = a.open_parts;
         if (a.photo !== undefined) view.photo = a.photo;
         if (a.render) view.render = true;
@@ -530,6 +535,9 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         const r = await fetch(`${BASE}/api/view`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(view) });
         const j = (await r.json()) as { windows?: number; shown?: string; error?: string };
         if (!r.ok) return text(`Woodchuck refused that: ${j.error ?? r.status}`);
+        // The space between pieces is kept with the design, window or no window.
+        if (!j.windows && a.spacing_mm !== undefined)
+          return text(`No Woodchuck window is open. The design keeps the space between pieces (${a.spacing_mm === "usual" ? "the usual one" : `${Math.round(a.spacing_mm)} mm`}), so woodchuck_picture shows it, but nothing else changed.`);
         if (!j.windows) return text(`No Woodchuck window is open, so nothing changed. Open ${BASE} in a browser on this computer, then try again.`);
         const orbiting = view.orbit === "start" ? ' It keeps turning until you send orbit "stop", or the woodworker takes the camera.' : "";
         return text(`The Woodchuck window now shows ${j.shown}.${orbiting}`);
@@ -969,7 +977,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         "Draw the open design as a picture, in the Finished look with its real timber and finishes by default, from a fixed camera. The picture comes back with the result, for you to look at, and a chat that shows a tool's pictures shows it to the woodworker too. With preview true, it draws the preview Woodchuck's Claude is showing as if applied, without applying it. For what their window shows right now, use woodchuck_screenshot.",
       inputSchema: {
         preview: z.boolean().optional().describe("Draw the waiting preview's change instead of the design as it is"),
-        compare: z.enum(["colours", "versions"]).optional().describe("Stand the colour variations, or the named versions, side by side, each with its name"),
+        compare: z.enum(["colours", "versions"]).optional().describe("Stand the colour variations, or the named versions, side by side, each with its name and the space between them that the window uses. woodchuck_view changes that with spacing_mm"),
         look: z.enum(["finished", "plain"]).optional(),
         lighting: z.enum(["daylight", "evening", "workshop"]).optional(),
         view: z.enum(["iso", "front", "top", "left", "right", "back"]).optional(),
