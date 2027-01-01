@@ -7,7 +7,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { applyOps, derive, emptyDesign, type Design, type DerivedPart, type Op, type Panel } from "@woodchuck/core";
+import { applyOps, derive, emptyDesign, recordConsoleOps, type Design, type DerivedPart, type Op, type Panel } from "@woodchuck/core";
 import { draftView, previewChange, type PreviewResult } from "../src/ghost.js";
 import {
   cutsNamed,
@@ -576,5 +576,12 @@ describe("the cut list", () => {
     expect(out).toContain('<div class="shape-note small muted">35 mm hole, centre 210 from the bottom and 180 from the left</div>');
     expect(out).toContain("A shaped part is cut from the blank these sizes give");
     expect(renderToStaticMarkup(createElement(CutListPanel, { state: stateOf(cabinet()), onSelect: () => {} }))).not.toContain("shape-note");
+  });
+
+  it("counts the joints' own screws and says what else to have in", () => {
+    const d = applyOps(emptyDesign("test"), recordConsoleOps());
+    const out = renderToStaticMarkup(createElement(CutListPanel, { state: stateOf(d), onSelect: () => {} }));
+    expect(out).toContain("<li>14 × Countersunk screw, 4 × 55 mm</li>");
+    expect(out).toContain("Wood glue, for the glued joints.");
   });
 });

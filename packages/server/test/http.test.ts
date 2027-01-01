@@ -80,9 +80,9 @@ describe("the local server", () => {
     expect(r.headers.get("content-disposition")).toMatch(/^inline; filename=".+-drawings\.pdf"$/);
     const pdf = Buffer.from(await r.arrayBuffer()).toString("latin1");
     expect(pdf.startsWith("%PDF-1.4")).toBe(true);
-    // The arrangement, 12 parts, then the cut list, six pages of cutting plan, and the drilling and hardware lists.
-    expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(22);
-    expect(pdf).toContain("/Count 22");
+    // The arrangement, 12 parts, then the cut list, six pages of cutting plan, the drilling and hardware lists, and three on how it goes together.
+    expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(25);
+    expect(pdf).toContain("/Count 25");
     expect(pdf).toContain("/MediaBox [0 0 841.89 595.276]");
     const a3 = Buffer.from(await (await fetch(`${base}/api/drawings.pdf?paper=A3`)).arrayBuffer()).toString("latin1");
     expect(a3).toContain("/MediaBox [0 0 1190.551 841.89]");
@@ -90,7 +90,7 @@ describe("the local server", () => {
     const sheet = await fetch(`${base}/api/drawings/1.svg`);
     expect(sheet.headers.get("content-type")).toBe("image/svg+xml");
     expect(await sheet.text()).toContain(">2040</text>");
-    expect((await fetch(`${base}/api/drawings/23.svg`)).status).toBe(404);
+    expect((await fetch(`${base}/api/drawings/26.svg`)).status).toBe(404);
   });
 
   it("serves just the parts of the drawings asked for, and refuses one there isn't", async () => {
@@ -99,13 +99,16 @@ describe("the local server", () => {
       const body = Buffer.from(await r.arrayBuffer()).toString("latin1");
       return { status: r.status, name: r.headers.get("content-disposition") ?? "", body, pages: body.match(/\/Type \/Page\b/g)?.length ?? 0 };
     };
-    // The 22 sheets split into 13 drawings, 6 of cutting plan and 3 lists.
+    // The 25 sheets split into 13 drawings, 6 of cutting plan, 3 lists and 3 on assembly.
     for (const [only, pages, name] of [
       ["plan", 6, "-cutting-plan.pdf"],
       ["parts", 13, "-part-drawings.pdf"],
       ["lists", 3, "-lists.pdf"],
+      ["assembly", 3, "-assembly.pdf"],
       ["lists,plan", 9, "-drawings.pdf"],
+      // A link saved before the assembly sheets prints what it always did.
       ["plan,parts,lists", 22, "-drawings.pdf"],
+      ["plan,parts,lists,assembly", 25, "-drawings.pdf"],
     ] as const) {
       const got = await get(only);
       expect(got, only).toMatchObject({ status: 200, pages });
@@ -114,7 +117,7 @@ describe("the local server", () => {
     for (const only of ["cutlist", "plan,cutlist", ""]) {
       const got = await get(only);
       expect(got.status, only).toBe(400);
-      expect(got.body).toContain("only takes plan, parts and lists");
+      expect(got.body).toContain("only takes plan, parts, lists and assembly");
     }
     // The chat apps' own routes say the same.
     for (const route of ["sheets", "sheet.png"]) expect((await fetch(`${base}/api/mcp/${route}?n=1&only=cutlist`)).status, route).toBe(400);

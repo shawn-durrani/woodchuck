@@ -187,6 +187,8 @@ group("woodchuck_read's words", () => {
       "- 12. Top ×1: 3 screw holes each for left_side, Ø4, right through, in the top face. Centres: 15 along, 86.7 from the face edge; 15 along, 260 from the face edge; 15 along, 433.3 from the face edge.",
     );
     expect(lines("hardware")[1]).toBe("- Side-mount slide pair, 450 mm: 5. 5 pairs (10 runners), for 5 drawers. Spec: clearance_per_side_mm 12.7, length_mm 450, load_kg 45");
+    // Then the joints' own screws, and what goes with them.
+    expect(lines("hardware")).toEqual(expect.arrayContaining(["- Countersunk screw, 4 × 30 mm: 20", "- Countersunk screw, 4 × 55 mm: 14", "Screws for the slides: see the maker's sheet. They aren't counted here.", "Wood glue, for the glued joints."]));
     expect(lines("checks")).toEqual([
       "Checks for Record console: 1 error and no warnings, not ready to cut yet:",
       "- Error: 12-inch LPs need at least lp_clear inside each drawer (rule lp_fit)",

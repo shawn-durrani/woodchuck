@@ -61,22 +61,22 @@ export interface JointExplosion extends Explosion {
 
 export const NO_EXPLOSION: Explosion = { moves: [], stages: 0, locked: [] };
 
-type ExplodePart = Pick<DerivedPart, "id" | "box" | "nominal" | "broken" | "thickness_axis">;
+export type ExplodePart = Pick<DerivedPart, "id" | "box" | "nominal" | "broken" | "thickness_axis">;
 type ExplodeJoint = Pick<DerivedJoint, "id" | "type" | "family" | "host" | "guest" | "axis" | "side" | "features">;
 type ExplodeHardware = Pick<DerivedHardware, "kind" | "connects" | "boxes">;
 
 /** One way out along an axis. */
-interface Way {
+export interface Way {
   axis: Axis;
   sign: 1 | -1;
 }
 
 const EPS = 0.01;
-const WAYS: readonly Way[] = AXES.flatMap((axis) => [
+export const WAYS: readonly Way[] = AXES.flatMap((axis) => [
   { axis, sign: 1 as const },
   { axis, sign: -1 as const },
 ]);
-const wayKey = (w: Way) => `${w.axis}${w.sign > 0 ? "+" : "-"}`;
+export const wayKey = (w: Way) => `${w.axis}${w.sign > 0 ? "+" : "-"}`;
 const at = (a: Axis) => AXIS_INDEX[a];
 const span = (b: Box, a: Axis) => b.max[at(a)]! - b.min[at(a)]!;
 const mid = (b: Box, a: Axis) => (b.max[at(a)]! + b.min[at(a)]!) / 2;
@@ -117,7 +117,7 @@ function sweep(b: Box, w: Way): Box {
 const overlaps = (a: Box, b: Box) => AXES.every((x) => Math.min(a.max[at(x)]!, b.max[at(x)]!) - Math.max(a.min[at(x)]!, b.min[at(x)]!) > EPS);
 
 /** True when b stands in a's path going this way. Boxes that already overlap don't count, since a joint or a mistake put them there. */
-function inPath(a: Box, b: Box, w: Way): boolean {
+export function inPath(a: Box, b: Box, w: Way): boolean {
   const k = at(w.axis);
   const ahead = w.sign > 0 ? b.min[k]! >= a.max[k]! - EPS : b.max[k]! <= a.min[k]! + EPS;
   return ahead && across(a, b, w.axis);
@@ -157,7 +157,7 @@ function guestWays(j: ExplodeJoint, host: ExplodePart, guest: ExplodePart): Way[
 }
 
 /** For each part, each part it's joined to and the ways it can slide off that one. Two joints on one pair must both allow a way. */
-function jointRules(parts: Map<string, ExplodePart>, joints: readonly ExplodeJoint[], hardware: readonly ExplodeHardware[]): Map<string, Map<string, Set<string>>> {
+export function jointRules(parts: Map<string, ExplodePart>, joints: readonly ExplodeJoint[], hardware: readonly ExplodeHardware[]): Map<string, Map<string, Set<string>>> {
   const rules = new Map<string, Map<string, Set<string>>>();
   const add = (p: string, q: string, ways: Way[]) => {
     const mine = rules.get(p) ?? new Map<string, Set<string>>();
@@ -198,7 +198,7 @@ function jointRules(parts: Map<string, ExplodePart>, joints: readonly ExplodeJoi
 }
 
 /** One group's way off at one level of the plan, and how far, once worked out. */
-interface Move {
+export interface Move {
   set: string[];
   way: Way;
   round: number;
@@ -207,7 +207,7 @@ interface Move {
 }
 
 /** A group coming apart: what stays put, every move off it in order, and each set of parts that held each other every way. */
-interface Level {
+export interface Level {
   root: string;
   members: string[];
   moves: Move[];
@@ -218,11 +218,11 @@ interface Level {
 /**
  * Works out how one group comes apart, outside in. blocks says which parts
  * stop a part going a way: a joint that doesn't open that way, or an
- * unjoined part in its path.
+ * unjoined part in its path. The largest part stays put unless told which.
  */
-function planLevel(members: string[], parts: Map<string, ExplodePart>, blocks: (id: string, w: Way) => string[]): Level {
+export function planLevel(members: string[], parts: ReadonlyMap<string, Pick<ExplodePart, "box" | "nominal">>, blocks: (id: string, w: Way) => string[], stays?: string): Level {
   const sorted = [...members].sort();
-  const root = sorted.reduce((best, id) => (volume(parts.get(id)!.nominal) > volume(parts.get(best)!.nominal) + EPS ? id : best), sorted[0]!);
+  const root = stays ?? sorted.reduce((best, id) => (volume(parts.get(id)!.nominal) > volume(parts.get(best)!.nominal) + EPS ? id : best), sorted[0]!);
   const remaining = new Set(sorted);
   const moves: Move[] = [];
   const locked: string[][] = [];

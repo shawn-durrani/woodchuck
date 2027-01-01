@@ -29,3 +29,6 @@ export * from "./slides.js";
 export * from "./explode.js";
 export * from "./open.js";
 export * from "./slideCount.js";
+export * from "./fixings.js";
+export * from "./slidePositions.js";
+export * from "./assembly.js";

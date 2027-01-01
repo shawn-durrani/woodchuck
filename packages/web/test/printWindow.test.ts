@@ -26,6 +26,7 @@ describe("the Print window", () => {
     expect(drawingsUrl("A3", true)).toBe("/api/drawings.pdf?paper=A3&notes=1");
     expect(drawingsUrl("A4", true, ["plan"])).toBe("/api/drawings.pdf?paper=A4&only=plan");
     expect(drawingsUrl("A4", true, ["lists", "parts"])).toBe("/api/drawings.pdf?paper=A4&notes=1&only=parts,lists");
+    expect(drawingsUrl("A4", false, ["assembly"])).toBe("/api/drawings.pdf?paper=A4&only=assembly");
   });
 
   it("starts with what it's given ticked, and one link to open it all", () => {
@@ -40,6 +41,16 @@ describe("the Print window", () => {
     expect(plan).toContain('href="/api/drawings.pdf?paper=A4&amp;only=plan"');
     expect(box(plan, "notes")).toContain('disabled=""');
     expect(plan).toContain("Notes go on the part drawings.");
+  });
+
+  it("says in a few words what the notes add, and has a tick for the assembly sheets", () => {
+    const all = html();
+    expect(all).toContain("Adds numbered notes on each cut: where it starts, where it ends and what it fits.");
+    expect(all).toContain("Assembly and slides");
+    // What was ticked before there was an assembly tick still opens as it was.
+    const old = html({ ticked: ["plan", "parts", "lists"] });
+    expect(box(old, "assembly")).not.toContain("checked");
+    expect(old).toContain("only=plan,parts,lists");
   });
 
   it("greys Open PDF out with the reason when there's nothing to print", () => {

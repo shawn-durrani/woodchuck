@@ -81,6 +81,10 @@ describe("open_print", () => {
     expect(JSON.stringify(store.project.design)).toBe(before);
     runTool("open_print", {}, ctx(1, opened));
     expect(opened.at(-1)).toEqual([...DRAWING_PARTS]);
+    const steps = runTool("open_print", { sheets: ["assembly"] }, ctx(1, opened));
+    expect(runTool("open_print", { sheets: ["assembly"] }, ctx(1, opened))).toEqual(steps);
+    expect(opened.slice(-2)).toEqual([["assembly"], ["assembly"]]);
+    expect(steps.content).toContain("ticked: the order to put it together and the drawer slide positions.");
     runTool("open_print", { sheets: "plan" }, ctx(1, opened));
     expect(opened.at(-1)).toEqual(["plan"]);
   });

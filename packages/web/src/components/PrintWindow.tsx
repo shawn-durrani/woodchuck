@@ -1,5 +1,5 @@
-// The Print window: tick the cutting plan, the part drawings, the lists or
-// the lot, choose the paper and the notes, and open one PDF. The Share
+// The Print window: tick the cutting plan, the part drawings, the lists, the
+// assembly sheets or the lot, choose the paper and the notes, and open one PDF. The Share
 // menu, the Make tab, the 2D views, the cut layout and a view command from
 // outside all open this one window.
 
@@ -12,6 +12,7 @@ export const PRINT_CHOICES: { id: DrawingPart; label: string; about: string }[] 
   { id: "plan", label: "Cutting plan", about: "Every board and sheet to cut, with each part placed on it." },
   { id: "parts", label: "Part drawings", about: "Plans of the whole piece, then a sheet for each part." },
   { id: "lists", label: "Cut, drilling and hardware lists", about: "What to cut, where to drill and what to buy." },
+  { id: "assembly", label: "Assembly and slides", about: "The piece pulled apart, the order to put it together, and where the drawer slides go." },
 ];
 
 const NOTHING_YET = "Nothing to draw yet. Ask Claude to build something first.";
@@ -27,7 +28,7 @@ export function drawingsUrl(paper: Paper, notes = false, only: readonly DrawingP
 /** The button that opens the window, on the Make tab and over the 2D views. */
 export function PrintButton({ empty, onPrint }: { empty: boolean; onPrint: () => void }) {
   return (
-    <button type="button" className="primary print-button" disabled={empty} title={empty ? NOTHING_YET : "Print the cutting plan, part drawings or lists"} onClick={onPrint}>
+    <button type="button" className="primary print-button" disabled={empty} title={empty ? NOTHING_YET : "Print the cutting plan, part drawings, lists or assembly sheets"} onClick={onPrint}>
       Print…
     </button>
   );
@@ -66,6 +67,7 @@ export function PrintWindow({ slug, ticked, onTicked, paper, onPaper, notes, onN
   const why = empty ? NOTHING_YET : ticked.length ? null : NOTHING_TICKED;
   const drawings = ticked.includes("parts");
   const notesWhy = drawings ? null : "Notes go on the part drawings.";
+  const notesAbout = "Adds numbered notes on each cut: where it starts, where it ends and what it fits.";
   return (
     <dialog
       ref={ref}
@@ -115,11 +117,11 @@ export function PrintWindow({ slug, ticked, onTicked, paper, onPaper, notes, onN
               <option value="A3">A3</option>
             </select>
           </label>
-          <label title={notesWhy ?? "Each part sheet's numbered notes on what to cut. Left off, the sheet has more room for its details."}>
+          <label title={notesWhy ?? "Cut widths and depths print either way. Left off, the sheet has more room for its details."}>
             <input type="checkbox" name="notes" checked={notes} disabled={!drawings} onChange={(e) => onNotes(e.target.checked)} />
             With notes
           </label>
-          {notesWhy && <span className="small muted">{notesWhy}</span>}
+          <span className="small muted">{notesWhy ?? notesAbout}</span>
         </div>
         <p className="small muted">Print at 100%, actual size, not fit to page.</p>
         <div className="print-actions">

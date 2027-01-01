@@ -7,6 +7,7 @@ import { AXIS_INDEX, DOMINO_MORTISE, stopWords, type DeriveResult, type DerivedJ
 import { fmt } from "./expr.js";
 import { dominoSize, housingWord, type JointParam } from "./joints.js";
 import { cornerName, shapeKey } from "./profile.js";
+import type { FixingsList } from "./fixings.js";
 import { isRunner } from "./runners.js";
 import { hardwareKey, slideNotes, specText } from "./slideCount.js";
 import { FACE_AXIS, FACE_IS_MAX, type Design, type Face } from "./types.js";
@@ -298,7 +299,8 @@ function csvCell(v: string | number | boolean): string {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function cutListCsv(list: CutList): string {
+/** The cut list as a spreadsheet, with the joints' own screws and dowels when it's given them. */
+export function cutListCsv(list: CutList, fixings?: FixingsList): string {
   const lines = [
     ["Row", "Name", "Qty", "Material", "Length mm", "Width mm", "Thickness mm", "Grain along length", "Machining", "Shape", "Parts"].join(","),
   ];
@@ -313,6 +315,12 @@ export function cutListCsv(list: CutList): string {
     lines.push("");
     lines.push(["Hardware", "Kind", "Qty", "Spec", "Note"].join(","));
     for (const h of list.hardware) lines.push([h.name, h.kind, h.qty, h.spec, h.note ?? ""].map(csvCell).join(","));
+  }
+  if (fixings && (fixings.rows.length || fixings.notes.length)) {
+    lines.push("");
+    lines.push(["Fixings", "Kind", "Qty", "Diameter mm", "Length mm"].join(","));
+    for (const f of fixings.rows) lines.push([f.name, f.kind, f.qty, f.diameter_mm, f.length_mm].map(csvCell).join(","));
+    for (const n of fixings.notes) lines.push(csvCell(n));
   }
   if (list.notes?.length) {
     lines.push("");

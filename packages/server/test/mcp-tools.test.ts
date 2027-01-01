@@ -725,6 +725,10 @@ describe("woodchuck_drawings, woodchuck_photo and woodchuck_history", () => {
     expect(lists).not.toContain("cutting-plan.pdf");
     expect(lists).toContain("cutlist.csv");
     expect((await tool("woodchuck_drawings", { only: ["lists"] })).text).toBe(lists);
+    const assembly = (await tool("woodchuck_drawings", { only: ["assembly"] })).text;
+    expect(assembly).toContain("- Sheet 1: Exploded view\n- Sheet 2: Order to put it together");
+    expect(assembly).toContain("/api/drawings.pdf?paper=A4&only=assembly");
+    expect((await tool("woodchuck_drawings", { only: ["assembly"] })).text).toBe(assembly);
     const plan = (await tool("woodchuck_drawings", { only: ["plan"] })).text;
     expect(plan).toContain("- Sheet 1: Cutting plan");
     expect(plan).toContain("/api/drawings.pdf?paper=A4&only=plan");
@@ -743,10 +747,13 @@ describe("woodchuck_drawings, woodchuck_photo and woodchuck_history", () => {
       expect((await tool("woodchuck_view", { print: ["plan"] })).text).toBe("The Woodchuck window now shows the Print window open.");
     }
     for (let i = 0; i < 2; i++) {
+      expect((await tool("woodchuck_view", { print: ["assembly"] })).text).toBe("The Woodchuck window now shows the Print window open.");
+    }
+    for (let i = 0; i < 2; i++) {
       expect((await tool("woodchuck_view", { print: "close" })).text).toBe("The Woodchuck window now shows the Print window closed.");
     }
-    await win.got(4);
-    expect(win.views.map((v) => v.print)).toEqual([["plan"], ["plan"], "close", "close"]);
+    await win.got(6);
+    expect(win.views.map((v) => v.print)).toEqual([["plan"], ["plan"], ["assembly"], ["assembly"], "close", "close"]);
     win.ws.close();
   });
 

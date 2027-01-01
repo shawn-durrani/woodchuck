@@ -20,6 +20,7 @@ import {
   cutLayout,
   cutList,
   cutListCsv,
+  fixingsList,
   cuttingPlanText,
   derive,
   describeView,
@@ -1064,7 +1065,7 @@ export function createApp(opts: {
             "content-type": "text/csv; charset=utf-8",
             "content-disposition": `attachment; filename="${project.slug}-cut-list.csv"`,
           });
-          return res.end(cutListCsv(cutList(project.design, d)));
+          return res.end(cutListCsv(cutList(project.design, d), fixingsList(project.design, d)));
         }
         // The Library tab: every part, merged or pending, with the designs that use it.
         case "GET /api/library": {

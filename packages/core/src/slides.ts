@@ -64,11 +64,14 @@ function makerSays(spec: DerivedHardware["spec"], names: RegExp): MakerSays {
 }
 
 /** The way a slide runs: along its model, or front to back when it has none. */
-function runOf(h: DerivedHardware): Axis {
+export function runOf(h: DerivedHardware): Axis {
   let best: { axis: Axis; mm: number } = { axis: "z", mm: 0 };
   for (const b of h.boxes) for (const axis of AXES) if (span(b, axis) > best.mm + ROUNDING) best = { axis, mm: span(b, axis) };
   return best.axis;
 }
+
+/** Whether a slide can screw to a part's side: a board standing on edge along the way the slide runs. */
+export const standsAlong = (p: DerivedPart, axis: Axis): boolean => p.thickness_axis !== "y" && p.thickness_axis !== axis;
 
 /** How far a side and the parts that carry on from it reach along an axis. */
 function reach(side: DerivedPart, others: DerivedPart[], axis: Axis): number {
@@ -126,7 +129,7 @@ export function slideChecks(d: DeriveResult): DeriveIssue[] {
     const axis = runOf(h);
     const ends = [...new Set(h.connects)].flatMap((id) => byId.get(id) ?? []);
     // A slide screws to a board standing on edge along its run. What else it's recorded against, such as a bottom, gives it no length.
-    const sides = ends.filter((p) => p.thickness_axis !== "y" && p.thickness_axis !== axis);
+    const sides = ends.filter((p) => standsAlong(p, axis));
     const known = ends.some((p) => drawerOf.has(p.id));
     const length = figure(h.spec.length_mm) ?? figure(h.spec.nominal_length_mm);
     const name = `${h.name} (${h.id})`;
