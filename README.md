@@ -130,7 +130,7 @@ would be lost.
   one page to take to the saw, each board by letter with its parts in
   cutting order and its rips.
 - **Finishes look like timber.** Pick a species and a Linolie Satin Wood
-  Oil or Osmo Polyx-Oil colour for a material, a part or a single face, and
+  Oil or Osmo Polyx-Oil colour for the whole piece, a material, a part or a face, and
   the Finished look draws its grain in a room lit by a window, an evening
   lamp or workshop tubes. Hold still and the shadows soften as they would
   in the real room. Stand it by a wall, or free to see from every side.

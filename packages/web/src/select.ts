@@ -40,6 +40,18 @@ export function facesOf(ids: string[]): string[] {
   return ids.flatMap((id) => FACES.map((f) => `${id}.${f}`));
 }
 
+/** What a click on the model picks while you choose colours. */
+export type Clicks = "whole" | "part" | "face";
+
+/**
+ * What opening the Finish tab starts from. One part picked is usually just
+ * the last thing you clicked, so the whole piece comes first and that part is
+ * offered beside it. Several picked are what you mean to colour.
+ */
+export function startFinish(selection: string[]): { clicks: "whole" | "part"; selection: string[]; offer: string | null } {
+  return selection.length > 1 ? { clicks: "part", selection, offer: null } : { clicks: "whole", selection: [], offer: selection[0] ?? null };
+}
+
 /** True for "part.face" rather than a part id. Part ids never contain a dot. */
 export function isFace(s: string): boolean {
   return s.includes(".");
