@@ -225,12 +225,13 @@ describe("the printed cutting plan", () => {
     const opts = { date: "8 October 2026" };
     const set = (only?: readonly DrawingPart[]) => workshopDrawings(d, derive(d), only ? { ...opts, only } : opts);
     const kinds = (only?: readonly DrawingPart[]) => set(only).map((s) => s.kind);
-    expect(set(["lists", "parts", "plan"])).toEqual(set());
+    expect(set(["assembly", "lists", "parts", "plan"])).toEqual(set());
     expect(set(["plan"])).toEqual(cuttingPlan(d, derive(d), opts));
     expect(new Set(kinds(["parts"]))).toEqual(new Set(["arrangement", "part"]));
     expect(kinds(["parts"])).toEqual(kinds().filter((k) => k === "arrangement" || k === "part"));
-    expect(kinds(["lists"])).toEqual(kinds().filter((k) => k !== "arrangement" && k !== "part" && k !== "cutting plan"));
-    expect(kinds(["plan", "lists"])).toEqual(kinds().filter((k) => k !== "arrangement" && k !== "part"));
+    expect(kinds(["lists"])).toEqual(kinds().filter((k) => k !== "arrangement" && k !== "part" && k !== "cutting plan" && k !== "assembly"));
+    expect(kinds(["assembly"])).toEqual(["assembly", "assembly"]);
+    expect(kinds(["plan", "lists"])).toEqual(kinds().filter((k) => k !== "arrangement" && k !== "part" && k !== "assembly"));
     const some = set(["plan", "lists"]);
     some.forEach((s, i) => expect(texts(s)).toContain(`Sheet ${i + 1} of ${some.length}`));
     // The cut list names a part's sheet only when that sheet is printed.
@@ -244,6 +245,7 @@ describe("the printed cutting plan", () => {
     // With nothing to lay out, the plan asked for alone still has its page.
     const bare = emptyDesign("Bare");
     expect(workshopDrawings(bare, derive(bare), { ...opts, only: ["plan"] }).map((s) => s.kind)).toEqual(["cutting plan"]);
+    expect(workshopDrawings(bare, derive(bare), { ...opts, only: ["assembly"] }).map((s) => s.kind)).toEqual(["assembly"]);
   });
 
   it("names the PDF for what's in it", () => {
@@ -251,6 +253,7 @@ describe("the printed cutting plan", () => {
     expect(drawingsFileName("stand", ["plan"])).toBe("stand-cutting-plan.pdf");
     expect(drawingsFileName("stand", ["parts"])).toBe("stand-part-drawings.pdf");
     expect(drawingsFileName("stand", ["lists"])).toBe("stand-lists.pdf");
+    expect(drawingsFileName("stand", ["assembly"])).toBe("stand-assembly.pdf");
     expect(drawingsFileName("stand", ["lists", "plan"])).toBe("stand-drawings.pdf");
   });
 

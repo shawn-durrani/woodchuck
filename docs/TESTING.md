@@ -600,6 +600,22 @@ to a second page. The server tests hold the plan's PDF route, Claude's
 `woodchuck_stock` the same list twice, and the second send changes
 nothing.
 
+The order to put a piece together is checked against the boxes alone. Each
+part slides in from the side its step names, and it can't pass through a
+part that's already there. Three panels that lock each other have to print
+no order. Fifty-four cabinets mix backs, doors, slides and wooden runners. In
+each, every fixed part has to go in before the shelf, the drawers and the
+door, and no runner takes glue. The same cabinets in ply, solid timber and a mix
+give each joined pair one instruction, and so do solid tops on rails and
+drawer bottoms in grooves. No solid board may be fixed hard at places 150 mm
+or more apart across its grain, unless the step flags it. Dowels,
+Dominos and tenons count even when they're dry. Every fixed part has to be held by glue, by
+screws or in grooves on opposite edges. Slide positions are held to sizes worked out by hand, on left and
+right sides and on each arrayed drawer. A slide with no model has to say its
+position isn't set. The screws and dowels on the lists have to match the
+fixings the joints place, and every cut's depth has to print with the notes
+off.
+
 Printing some of the set is held to keeping the order, numbering the sheets
 as printed and naming no sheet that's left out. The Print window is held to
 asking for just what's ticked, and opening it over MCP twice changes nothing

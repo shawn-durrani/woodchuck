@@ -110,24 +110,27 @@ describe("the drawings PDF", () => {
 // plan numbers its cuts. Since #191 the note on a design that is not ready to
 // cut names the Check tab.
 // Since #194 the record console's hardware list says what its slides come to.
+// Since #192 a part sheet gives every cut's depth with the notes off, the
+// hardware list counts the joints' screws and dowels, and the set ends with
+// how the piece goes together.
 const BEFORE_SHAPES: Record<string, string> = {
-  "record console": "12d4528cb10b07980b9de13bad984adc87fcfd0a003280c430369127353ca5d7",
-  butt: "366055ed3cc1f9ca5dfa32b4a5223e51af74413aabe7df6c6956a9ee641ca075",
-  screws: "aa18941a027cb87d3d3475a1bfe46d85542823735c45d78841a30d1ac2e2fde7",
-  pocket_screws: "49e5184e605335f3426373a2ba041d5d262258d6bd188086166cff902b8f10f6",
-  dowels: "d9fe1ac21216907ec3449ccfe7d1f86dd994ef11d1c9b8541b1bc48907dac02f",
+  "record console": "15dab55217cbbc2751475a543bece11f1c2ba9dcff92ac8651b08123d567d494",
+  butt: "62c7fd75f5804da398622bc817d3f3a2124ad03553fae64ddfe23c9d0be8bcc1",
+  screws: "5956579fe6de06d40f8107a94f2da3e46f6125840a5ad010a686997a31e13cf2",
+  pocket_screws: "1a0be99c672623a8d531337a2bb4968fad7c8d65b1bbcccdac88107a53007c8a",
+  dowels: "7cc071cb68cfff537d4a6224cfc5f6b12b28a950758f792e9c6a3f5fd005dd53",
   // Added with the joint, after shapes were drawn.
-  domino: "b5911b4d8ddb367413177a181d70c196395893b8ddfae84109fb68a89a4b7df5",
-  dado: "e54e71d78b30cf92460bada0f7feda84adc887c1319807481bcf6de7c49cc12b",
-  groove: "1ea496b9643fd2841d0bf1ceb480e90debf8e5c0dedf1393fa6c8c2cfb435dd8",
-  rabbet: "896e3a9b8476701e68a2e428b2c22fafbd42ef706dbe8f8e2e91cb5d66261bb9",
-  tongue: "8384acf3b3d62ea8e4550e19d9e5e42d7ab19daadb2de440f137af0fa1534eba",
+  domino: "e0e2ad196fe381c96157bcf867069e6ca04a809474159914e7c947e8973f6f85",
+  dado: "bf02bb616950bdc3b943d87aac418fe5325c8b8a054d1ea91308d3697b8a18ec",
+  groove: "3ac5a999cee1d1efa6fe89c40fbdb52ba9c74c75be9cedf65a1688fb513efd10",
+  rabbet: "8d9731a012dec963761aa503bb1c80e505298a89f544d080eb2a556f99b94037",
+  tongue: "185e3283153d1073fe06a7539ce2765b870b6d426ee2fbb9310aafc97a61755c",
   // Added with the joint, after shapes were drawn.
-  dado_rabbet: "d120838f7f4e5ea09df9503026173e1f7545266816d42770194ab24d5d6e5fde",
-  mortise_tenon: "48c2369e9104eea0bded4cede528c3fb7a1e881eb4f8933ca6c9dfc5749bc792",
-  half_lap: "0d2b2bf81ec2df68d08fbfa6479b8a916c419330987e68a50063ebb5863736e9",
-  box_joint: "81943042fe85bcf01e9c1f5e4f7e5f722bee7e738aa894e814ef68e299a41be2",
-  through_slot: "fefc6191a3bbe3d3816023c19c59602d4449bc8ad6d2bb4ca70ffef721b91c57",
+  dado_rabbet: "f7dca24b751415eeafbd1c73b97b7c903f5d668fd7f7bc8fcf76930187b8b9a6",
+  mortise_tenon: "9373edb012ccf8d5ea7ac30bd8e496af45d9a46c02209888d7371f2c62871f28",
+  half_lap: "b34123bded463a9747d9121f84fd9d2339f4bbb61aa7fe075c7a45b8ad662fc8",
+  box_joint: "6ccdef39aa2dd8b5cd2dbfb660b79b59501f84a2f8c7f4a5f6d3987a1baef518",
+  through_slot: "63d371481ee1705c8c771c2949f63c932ca605f08e2ca175e1dfe63dbcb0c5a8",
 };
 
 describe("drawings of a design with no cuts", () => {

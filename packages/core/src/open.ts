@@ -98,7 +98,7 @@ function ahead(a: Box, b: Box, axis: Axis, sign: 1 | -1): number | null {
   return gap >= -EPS ? Math.max(gap, 0) : null;
 }
 /** The same, between parts. A hole in a part, such as a face frame's opening, isn't in the way. */
-function partAhead(a: DerivedPart, b: DerivedPart, axis: Axis, sign: 1 | -1): number | null {
+export function partAhead(a: DerivedPart, b: DerivedPart, axis: Axis, sign: 1 | -1): number | null {
   const gap = ahead(a.nominal, b.nominal, axis, sign);
   if (gap === null || (!a.profile && !b.profile)) return gap;
   return prismGap(partPrism(a, "seen"), partPrism(b, "seen"), axis, EPS) === null ? null : gap;

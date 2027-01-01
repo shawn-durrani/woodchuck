@@ -65,8 +65,8 @@ describe("workshop drawings", () => {
     expect(dim(ga, "front", "x", "chain")!.openings_mm).toEqual([384, 384, 384, 384, 384]);
   });
 
-  it("makes a sheet for each cut-list row, then the cut list, the cutting plan, and the drilling and hardware lists", () => {
-    expect(sheets.map((s) => s.kind)).toEqual(["arrangement", ...Array(12).fill("part"), "cut list", ...Array(6).fill("cutting plan"), "drilling", "hardware"]);
+  it("makes a sheet for each cut-list row, then the cut list, the cutting plan, the drilling and hardware lists, and how it goes together", () => {
+    expect(sheets.map((s) => s.kind)).toEqual(["arrangement", ...Array(12).fill("part"), "cut list", ...Array(6).fill("cutting plan"), "drilling", "hardware", "assembly", "assembly", "slides"]);
     expect(sheets.every((s) => s.paper === "A4")).toBe(true);
   });
 

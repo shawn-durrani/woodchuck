@@ -215,6 +215,7 @@ design, as text. Its `what` picks which part to read.
 - `joints` lists each joint by id, with the two parts it joins and its
   settings, and says which came from the joint library.
 - `cut_list`, `cutting_plan`, `drilling` and `hardware` give those lists.
+  The hardware list counts the joints' screws and dowels too.
 - `checks` gives every problem in full, where `woodchuck_design` stops at
   a cap.
 - `file` gives the design's own JSON.
@@ -264,8 +265,9 @@ photo, `explode` and `focus_joint` can't go with `open`.
 ## Opening the Print window
 
 `woodchuck_view` with `print` opens the window's Print window with what you
-name ticked: `plan` for the cutting plan, `parts` for the part drawings and
-`lists` for the cut, drilling and hardware lists. `print` as `"close"`
+name ticked: `plan` for the cutting plan, `parts` for the part drawings,
+`lists` for the cut, drilling and hardware lists and `assembly` for the
+order to put it together and the slide positions. `print` as `"close"`
 closes it. Sending either twice changes nothing more.
 
 ## Opening a tab
@@ -371,7 +373,7 @@ can't show a tool's pictures.
 sends one sheet back as a picture when `sheet` names it, drawn the same
 way as the PDF. A part sheet leaves its numbered notes off unless `notes`
 is true, as the Print window's With notes tick does. `only` takes `plan`,
-`parts` and `lists`, as the window's ticks do, and the sheets are then
+`parts`, `lists` and `assembly`, as the window's ticks do, and the sheets are then
 numbered as they'd print. It links to a PDF of what was asked for. Its links
 say when they open only on this computer. `woodchuck_read` gives the part
 sheets in words.

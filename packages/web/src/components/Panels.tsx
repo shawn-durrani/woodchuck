@@ -2,7 +2,7 @@
 // requests Claude has made and the 2D view. The tabs that hold them are in SidePanel.tsx.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { cutLayout, fmt, literalValue, paperParams, paramLabel, rowBoards, type Param } from "@woodchuck/core";
+import { cutLayout, fixingsList, fmt, literalValue, paperParams, paramLabel, rowBoards, type Param } from "@woodchuck/core";
 import { applyOps, post, type ServerState } from "../api";
 import { usePaper } from "../theme";
 import { MissingTool } from "./MissingTool";
@@ -130,6 +130,7 @@ export function CutListPanel({ state, onSelect }: { state: ServerState; onSelect
   // again only when the parts or the stock change.
   const key = JSON.stringify([rows, state.design.materials, state.design.stock ?? null]);
   const layout = useMemo(() => cutLayout(state.design, state.cutlist), [key]);
+  const fixings = useMemo(() => fixingsList(state.design, state.derived), [state.design, state.derived]);
   if (!rows.length) return <div className="empty">Nothing to cut yet.</div>;
   return (
     <div className="panel-body">
@@ -173,9 +174,9 @@ export function CutListPanel({ state, onSelect }: { state: ServerState; onSelect
           ))}
         </tbody>
       </table>
-      {hardware.length > 0 && (
+      {(hardware.length > 0 || fixings.rows.length > 0 || fixings.notes.length > 0) && (
         <>
-          <div className="card-sub">Hardware</div>
+          <div className="card-sub">Hardware and fixings</div>
           <ul>
             {hardware.map((h) => (
               <li key={h.name + h.spec}>
@@ -183,7 +184,17 @@ export function CutListPanel({ state, onSelect }: { state: ServerState; onSelect
                 {h.note && <div className="small">{h.note}</div>}
               </li>
             ))}
+            {fixings.rows.map((f) => (
+              <li key={f.name}>
+                {f.qty} × {f.name}
+              </li>
+            ))}
           </ul>
+          {fixings.notes.map((n) => (
+            <p key={n} className="muted small">
+              {n}
+            </p>
+          ))}
         </>
       )}
       {excluded.length > 0 && <p className="muted small">Left off: {excluded.map((e) => `${e.id} (${e.reason})`).join(", ")}</p>}

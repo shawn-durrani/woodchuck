@@ -66,6 +66,13 @@ function sets() {
   return { find, join: (a: string, b: string) => void up.set(find(a), find(b)) };
 }
 
+/** The drawers a slide carries. Between a drawer and the tray in it, a slide carries the tray. */
+export function carriedBy(h: Pick<DerivedHardware, "connects">, drawers: readonly Openable[]): Openable[] {
+  const touched = drawers.filter((o) => h.connects.some((id) => o.parts.includes(id)));
+  const fixed = h.connects.some((id) => !drawers.some((o) => o.parts.includes(id)));
+  return touched.filter((o) => fixed || !touched.some((t) => t.on === o.id));
+}
+
 /** The slides of a design, counted against the drawers they carry. Empty when it can't be worked out. */
 function slideCounts(d: SlideDesign): SlideCount[] {
   const slides = d.hardware.filter((h) => h.kind === "drawer_slide");
@@ -82,9 +89,7 @@ function slideCounts(d: SlideDesign): SlideCount[] {
     if (UNSURE.test(plain(h.name)) || Object.entries(h.spec).some(([k, v]) => /\b(packs?|packets?|cartons?|bulk)\b/i.test(plain(`${k} ${v}`)))) return [];
     const fixed = h.connects.filter((id) => !drawerOf.has(id));
     for (const id of fixed) carcass.add(id);
-    const touched = [...new Set(h.connects.flatMap((id) => drawerOf.get(id) ?? []))];
-    // Between a drawer and the tray in it, a slide carries the tray.
-    const carried = touched.filter((o) => fixed.length || !touched.some((t) => t.on === o.id));
+    const carried = carriedBy(h, drawers);
     if (!carried.length) return [];
     for (const o of carried) carriers.add(o.id);
     items.push({ h, drawers: carried.map((o) => o.id) });

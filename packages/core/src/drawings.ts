@@ -20,6 +20,7 @@
 // drawn grey on the face it's cut from and dashed in the other views, and its
 // sheet always carries its notes, which give its size, depth and face.
 
+import { assemblyOrder, type Assembly } from "./assembly.js";
 import { runChecks, whyNotReady } from "./checks.js";
 import { AXIS_INDEX, DOMINO_MORTISE, type Box, type DeriveResult, type DerivedJoint, type DerivedPart, type Machining, type Vec3 } from "./derive.js";
 import { JOINT_LIBRARY } from "./joints.js";
@@ -27,9 +28,12 @@ import { cutList, dominoWidth, machiningText, machiningWith, roundCut, sideName,
 import { fmt } from "./expr.js";
 import { cutLayout, NO_ORDER, ripped, rowBoards, sawSteps, toBuyText, type CutLayout, type SawStep, type StockPiece } from "./layout.js";
 import { bevelAngle, bevelledBody, bevelReach, type SolvedBevel } from "./bevel.js";
+import { explodeOffsets, explodePiece, hardwareOffset } from "./explode.js";
+import { fixingsList, listed, type FixingsList } from "./fixings.js";
+import { slidePositions, type SlidePart } from "./slidePositions.js";
 import { cutOutline, keepsOutline } from "./profile.js";
 import type { SolvedRecess } from "./recess.js";
-import { segmentDistance, signedArea, sliceIntervals, type Loop, type Pt } from "./shape.js";
+import { pointInLoop, segmentDistance, signedArea, sliceIntervals, type Loop, type Pt } from "./shape.js";
 import { AXES, AXIS_FACES, FACE_AXIS, FACE_IS_MAX, type Axis, type Design, type Face } from "./types.js";
 import { HARDWARE_MATERIAL, hardwareParts, paintOrder, partFaces, projectPoint, type ViewName } from "./views.js";
 
@@ -79,9 +83,11 @@ export interface SheetDim {
    * distance from the left end. A bevel's is how far it reaches over its
    * face, with the wood it leaves and takes across the thickness in the
    * chain beside it. Running sizes are each place's own distance from the
-   * left end, or from the face edge.
+   * left end, or from the face edge. A depth is a cut's width, then how
+   * deep it goes. A slide is its distance up from the part's bottom edge and
+   * back from its front edge, then its length.
    */
-  kind: "overall" | "chain" | "running" | "angle" | "middle" | "bevel";
+  kind: "overall" | "chain" | "running" | "angle" | "middle" | "bevel" | "depth" | "slide";
   values_mm: number[];
   /** The gaps between panels in a chain, in order. */
   openings_mm?: number[];
@@ -92,7 +98,7 @@ export interface SheetDim {
 }
 
 export interface Sheet {
-  kind: "arrangement" | "part" | "cut list" | "cutting plan" | "drilling" | "domino" | "hardware";
+  kind: "arrangement" | "part" | "cut list" | "cutting plan" | "drilling" | "domino" | "hardware" | "assembly" | "slides";
   title: string;
   paper: Paper;
   width_mm: number;
@@ -105,14 +111,14 @@ export interface Sheet {
   row?: number;
 }
 
-/** The parts of the workshop drawings you can print on their own: the cutting plan, the plans with each part's sheet, and the lists. */
-export const DRAWING_PARTS = ["plan", "parts", "lists"] as const;
+/** The parts of the workshop drawings you can print on their own: the cutting plan, the plans with each part's sheet, the lists, and how it goes together with where the drawer slides go. */
+export const DRAWING_PARTS = ["plan", "parts", "lists", "assembly"] as const;
 export type DrawingPart = (typeof DRAWING_PARTS)[number];
 
 /** What a PDF of these parts of a design's drawings is saved as. */
 export function drawingsFileName(slug: string, only: readonly DrawingPart[] = DRAWING_PARTS): string {
   const one = DRAWING_PARTS.filter((p) => only.includes(p));
-  const what = one.length === 1 ? { plan: "cutting-plan", parts: "part-drawings", lists: "lists" }[one[0]!] : "drawings";
+  const what = one.length === 1 ? { plan: "cutting-plan", parts: "part-drawings", lists: "lists", assembly: "assembly" }[one[0]!] : "drawings";
   return `${slug}-${what}.pdf`;
 }
 
@@ -1611,7 +1617,113 @@ function balloon(pen: Pen, x: number, y: number, n: number) {
   pen.text(x, y + (TEXT * CAP) / 2, String(n), { anchor: "middle", bold: true });
 }
 
-function partSheet(row: CutRow, d: DeriveResult, paper: Paper, notesAt: NotesAt = "off"): DrawnPart {
+// ---------------------------------------------------------------------------
+// Each cut's width and depth, on a sheet with no notes
+// ---------------------------------------------------------------------------
+
+type Rect = readonly [x: number, y: number, w: number, h: number];
+
+/** A cut's width and depth in the fewest words, such as "18 × 6 deep". Null for work with no depth to set. */
+function cutSize(m: Machining): string | null {
+  if (m.label === "notch" || m.label === "screw holes" || m.label === "dowel holes" || centred(m)) return null;
+  if (m.label === "pocket holes") return "pockets, set by jig";
+  if (LEFT_STANDING.has(m.label)) return `${num(m.width_mm)} thick, ${num(m.depth_mm)} long`;
+  if (m.label === "through slot" || m.label === "open slot") return `${num(m.width_mm)} wide, right through`;
+  return `${num(m.width_mm)} × ${num(m.depth_mm)} deep`;
+}
+
+/** A cut's width and depth with its name, for a sheet that has no room to write them beside the cuts. */
+function cutSizeLine(m: Machining): string {
+  const size = cutSize(m)!;
+  return m.label === "pocket holes" ? size : `${m.label} for ${machiningWith(m)} ${size}`;
+}
+
+/** The straight lines in a mark, to keep writing off them. A circle counts as its twelve sides. */
+function segmentsOf(m: Mark): [Pt, Pt][] {
+  const round = (pts: Pt[]) => pts.map((q, i): [Pt, Pt] => [q, pts[(i + 1) % pts.length]!]);
+  if (m.kind === "line") return [[[m.x1_mm, m.y1_mm], [m.x2_mm, m.y2_mm]]];
+  if (m.kind === "circle") return round(Array.from({ length: 12 }, (_, k): Pt => [m.cx_mm + m.r_mm * Math.cos((k * Math.PI) / 6), m.cy_mm + m.r_mm * Math.sin((k * Math.PI) / 6)]));
+  return m.kind === "shape" && m.stroke_mm > 0 ? [m.points_mm, ...(m.holes_mm ?? [])].flatMap(round) : [];
+}
+
+type TextBox = [number, number, number, number];
+const boxesMeet = (a: TextBox, b: TextBox, pad = 0) => a[0] - pad < b[2] && a[2] + pad > b[0] && a[1] - pad < b[3] && a[3] + pad > b[1];
+
+/** Whether a straight line passes through a box. */
+function crossesBox([a, b]: [Pt, Pt], [x0, y0, x1, y1]: TextBox): boolean {
+  let [lo, hi] = [0, 1];
+  for (const [p, v, min, max] of [
+    [a[0], b[0] - a[0], x0, x1],
+    [a[1], b[1] - a[1], y0, y1],
+  ] as const) {
+    if (Math.abs(v) < 1e-9) {
+      if (p <= min || p >= max) return false;
+      continue;
+    }
+    const [t0, t1] = [(min - p) / v, (max - p) / v];
+    lo = Math.max(lo, Math.min(t0, t1));
+    hi = Math.min(hi, Math.max(t0, t1));
+  }
+  return hi - lo > 1e-9;
+}
+
+/** To a thousandth of a millimetre, since computers differ in the last digit of a sine and a sheet should be the same from any of them. */
+const fine = (v: number) => Math.round(v * 1000) / 1000;
+
+/**
+ * Writes each cut's size inside it or beside it with a leader, clear of
+ * everything written already. It keeps off every line where it can. Where
+ * it can't, the writing gets a white ground, so the line stops at it.
+ * False when one finds no room.
+ */
+function writeCutSizes(pen: Pen, cuts: { at: Rect; text: string }[], within: TextBox): boolean {
+  const written = pen.marks.flatMap((m) => (m.kind === "text" ? [textBox(m)] : []));
+  const lines = pen.marks.flatMap(segmentsOf);
+  const tall = TEXT * CAP;
+  for (const { at: [x, y, w, h], text } of cuts) {
+    const long = textWidth_mm(text, TEXT);
+    const spots = [0.5, 0.25, 0.75, 0.1, 0.9].map((k): Pt => (w >= h ? [x + w * k, y + h / 2] : [x + w / 2, y + h * k]));
+    const places = [0, 5, 8, 11, 15, 20, 26, 34].flatMap((r) => (r ? Array.from({ length: 16 }, (_, k): Pt => [fine(r * Math.cos((k * Math.PI) / 8)), fine(r * Math.sin((k * Math.PI) / 8))]) : [[0, 0] as Pt]));
+    let best: { cost: number; box: TextBox; middle: Pt; vertical: boolean; from: Pt | null; ground: boolean } | null = null;
+    for (const vertical of [false, true]) {
+      const [bw, bh] = vertical ? [tall, long] : [long, tall];
+      for (const [dx, dy] of places) {
+        for (const [sx, sy] of spots) {
+          const middle: Pt = [sx + dx, sy + dy];
+          const box: TextBox = [middle[0] - bw / 2, middle[1] - bh / 2, middle[0] + bw / 2, middle[1] + bh / 2];
+          const inside = box[0] > x + 0.3 && box[2] < x + w - 0.3 && box[1] > y + 0.3 && box[3] < y + h - 0.3;
+          // The leader runs from the writing to the nearest part of its cut.
+          const to: Pt = [Math.min(Math.max(middle[0], x), x + w), Math.min(Math.max(middle[1], y), y + h)];
+          const from: Pt = [Math.min(Math.max(to[0], box[0] - 0.6), box[2] + 0.6), Math.min(Math.max(to[1], box[1] - 0.6), box[3] + 0.6)];
+          let cost = (vertical ? 3 : 0) + (inside ? 0 : 6 + Math.hypot(to[0] - from[0], to[1] - from[1]));
+          if (best && cost >= best.cost) continue;
+          if (box[0] < within[0] || box[2] > within[2] || box[1] < within[1] || box[3] > within[3]) continue;
+          if (written.some((b) => boxesMeet(box, b, 0.7)) || (!inside && written.some((b) => crossesBox([from, to], b)))) continue;
+          const crossed = lines.filter((l) => crossesBox(l, [box[0] - 0.4, box[1] - 0.4, box[2] + 0.4, box[3] + 0.4])).length;
+          cost += crossed * 14;
+          if (best && cost >= best.cost) continue;
+          best = { cost, box, middle, vertical, from: inside ? null : from, ground: crossed > 0 };
+        }
+      }
+    }
+    if (!best) return false;
+    const { box, middle, vertical, from } = best;
+    if (best.ground) pen.rect(box[0] - 0.4, box[1] - 0.4, box[2] - box[0] + 0.8, box[3] - box[1] + 0.8, { stroke_mm: 0, fill: "#ffffff" });
+    if (from) {
+      const to: Pt = [Math.min(Math.max(middle[0], x), x + w), Math.min(Math.max(middle[1], y), y + h)];
+      pen.line(...from, ...to, FINE);
+      pen.circle(...to, 0.45, { stroke_mm: FINE, fill: "#000000" });
+      lines.push([from, to]);
+    }
+    if (vertical) pen.text(box[2], middle[1], text, { anchor: "middle", vertical: true });
+    else pen.text(middle[0], box[3], text, { anchor: "middle" });
+    written.push(box);
+  }
+  return true;
+}
+
+/** sizes says where a sheet with no notes gives each cut's width and depth: beside the cut, or in a line under the views when one has no room there. */
+function partSheet(row: CutRow, d: DeriveResult, paper: Paper, notesAt: NotesAt = "off", sizes: "drawn" | "listed" = "drawn"): DrawnPart {
   const withNotes = notesAt !== "off";
   const part = d.byId.get(row.parts[0]!)!;
   const f = frameOf(part, d);
@@ -1652,7 +1764,10 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, notesAt: NotesAt 
   const noteLines = notes.map((n) => wrap(n, (beside ? NOTES_W : area.w) - 8, NOTES_TEXT));
   const listH = notes.length ? 5.5 + noteLines.reduce((t, l) => t + l.length * NOTES_LINE + 1.6, 0) : 0;
   const standing = part.machining.some((m) => LEFT_STANDING.has(m.label)) ? " An outline at an end is a tenon or tongue." : "";
-  const legend = wrap(`Grey is cut away and dashed is out of sight.${standing} ${words.positions} A V marks the face edge.${notesAt === "apart" ? " The numbered notes are on a sheet of their own, after the last part." : ""}`, area.w, TEXT);
+  const sized = withNotes ? [] : part.machining.filter((m) => cutSize(m));
+  const listed = sizes === "listed" && sized.length ? ` Cut sizes, width × depth: ${[...new Set(sized.map(cutSizeLine))].join("; ")}.` : "";
+  const reads = sized.some((m) => cutSize(m)!.endsWith("deep")) && !listed ? " Cut sizes are width × depth." : "";
+  const legend = wrap(`Grey is cut away and dashed is out of sight.${standing}${reads}${listed} ${words.positions} A V marks the face edge.${notesAt === "apart" ? " The numbered notes are on a sheet of their own, after the last part." : ""}`, area.w, TEXT);
   const notesH = (beside ? 0 : listH) + (plain ? 5 : 0) + legend.length * LINE + 2;
   const bottom = area.y + area.h - notesH;
   // The views have the page's width, less a column of notes beside them.
@@ -2204,6 +2319,26 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, notesAt: NotesAt 
     y += LINE;
   }
 
+  if (sized.length) {
+    // A cut drawn again in a detail has its size in the caption there.
+    const inDetail = (m: Machining) => {
+      if (!chosen.plan || !shelf) return false;
+      const b = boxInFrame(f, m.region);
+      return b.max[0] - b.min[0] < L - EPS && chosen.plan.details.some((dt) => dt.starts.some((st) => b.min[0] >= st - EPS && b.max[0] <= st + dt.hi - dt.lo + EPS) && dt.what.flat().includes(shortWhat(m)));
+    };
+    const cuts = sized
+      .filter((m) => !inDetail(m))
+      .map((m): { at: Rect; text: string } => {
+        const first = m.label === "pocket holes" ? holes.find((h) => h.m === m)?.at[0] : undefined;
+        if (first) return { at: [...face(first[0], first[1]), 0, 0], text: cutSize(m)! };
+        const b = boxInFrame(f, m.region);
+        return { at: (views.find((v) => v.shows(b)) ?? views[0]!).at(b), text: cutSize(m)! };
+      });
+    const once = [...new Map(cuts.map((c) => [JSON.stringify([c.text, c.at.map(roundCut)]), c])).values()];
+    for (const m of sized) if (m.label !== "pocket holes") sheet.dims.push({ view: "face", along: m.label, kind: "depth", values_mm: [roundCut(m.width_mm), roundCut(m.depth_mm)] });
+    if (sizes === "drawn" && !writeCutSizes(pen, once, [room.x, top, room.x + room.w, bottom])) return partSheet(row, d, paper, "off", "listed");
+  }
+
   sheet.marks = pen.marks;
   return { sheet, notes: notesAt, over };
 }
@@ -2221,8 +2356,12 @@ interface Column {
 
 const ROW_LINE = LINE;
 
+/** The fewest rows a table set out evenly leaves on its last page, and the room round each row when they're set closer, in mm. */
+const LAST_ROWS = 3;
+const CLOSE_ROWS = 1.3;
+
 /** A table across as many sheets as it needs, its header on each. */
-function tableSheets(kind: Sheet["kind"], title: string, intro: string[], allCols: Column[], allRows: string[][], paper: Paper): Sheet[] {
+function tableSheets(kind: Sheet["kind"], title: string, intro: string[], allCols: Column[], allRows: string[][], paper: Paper, even = false): Sheet[] {
   // A Sheet column is left empty when the part sheets aren't printed, so it goes.
   const drop = allRows.length ? allCols.findIndex((c, i) => c.head === "Sheet" && allRows.every((r) => !r[i])) : -1;
   const cols = allCols.filter((_, i) => i !== drop);
@@ -2261,23 +2400,67 @@ function tableSheets(kind: Sheet["kind"], title: string, intro: string[], allCol
     pen.line(area.x, y, area.x + area.w, y, THIN);
   };
   start();
-  for (const row of rows) {
-    const cells = row.map((cell, i) => wrap(cell, widths[i]! - (cols[i]!.align === "end" ? 4 : 2), TEXT));
-    const h = Math.max(...cells.map((c) => c.length)) * ROW_LINE + 2.4;
-    if (y + h > area.y + area.h) start();
-    let x = area.x;
-    cells.forEach((lines, i) => {
-      const w = widths[i]!;
-      lines.forEach((line, k) => {
-        const ly = y + 1.4 + 2.6 + k * ROW_LINE;
-        if (cols[i]!.align === "end") pen.text(x + w - 3, ly, line, { anchor: "end" });
-        else pen.text(x + 1, ly, line);
-      });
-      x += w;
-    });
-    y += h;
-    pen.line(area.x, y, area.x + area.w, y, FINE);
+  const bottom = area.y + area.h;
+  const room = bottom - y;
+  const most = Math.floor((room - 2.4) / ROW_LINE);
+  // A row too tall for a page goes on over as many as it needs, so nothing runs into the title block.
+  const cells = rows.flatMap((row) => {
+    const all = row.map((cell, i) => wrap(cell, widths[i]! - (cols[i]!.align === "end" ? 4 : 2), TEXT));
+    const tall = Math.max(...all.map((c) => c.length));
+    return Array.from({ length: Math.max(1, Math.ceil(tall / most)) }, (_, k) => all.map((c) => c.slice(k * most, (k + 1) * most)));
+  });
+  const heightOf = (row: string[][], pad: number) => Math.max(...row.map((c) => c.length)) * ROW_LINE + pad;
+  const next = bottom - (area.y + 5 + 6 + 2 + 6);
+  /** The rows on each page. */
+  const paged = (pad: number) => {
+    const pages: number[] = [0];
+    let used = 0;
+    for (const row of cells) {
+      const h = heightOf(row, pad);
+      if (used + h > (pages.length === 1 ? room : next)) {
+        pages.push(0);
+        used = 0;
+      }
+      pages[pages.length - 1]!++;
+      used += h;
+    }
+    return pages;
+  };
+  let pad = 2.4;
+  let pages = paged(pad);
+  if (even && pages.length > 1 && pages[pages.length - 1]! < LAST_ROWS) {
+    // A row or two alone on the last page: set the rows closer, and failing that take some over from the page before.
+    const close = paged(CLOSE_ROWS);
+    if (close.length < pages.length) [pad, pages] = [CLOSE_ROWS, close];
+    else {
+      while (pages[pages.length - 1]! < LAST_ROWS && pages[pages.length - 2]! > LAST_ROWS) {
+        const take = pages[pages.length - 1]! + 1;
+        if (cells.slice(-take).reduce((h, row) => h + heightOf(row, pad), 0) > next) break;
+        pages[pages.length - 2]!--;
+        pages[pages.length - 1]!++;
+      }
+    }
   }
+  let at = 0;
+  pages.forEach((n, page) => {
+    if (page) start();
+    for (const row of cells.slice(at, at + n)) {
+      const h = heightOf(row, pad);
+      let x = area.x;
+      row.forEach((lines, i) => {
+        const w = widths[i]!;
+        lines.forEach((line, k) => {
+          const ly = y + 1.4 - (2.4 - pad) / 2 + 2.6 + k * ROW_LINE;
+          if (cols[i]!.align === "end") pen.text(x + w - 3, ly, line, { anchor: "end" });
+          else pen.text(x + 1, ly, line);
+        });
+        x += w;
+      });
+      y += h;
+      pen.line(area.x, y, area.x + area.w, y, FINE);
+    }
+    at += n;
+  });
   return sheets;
 }
 
@@ -2511,12 +2694,12 @@ function drillingSheets(rows: DrillRow[], paper: Paper, sheetOf: Map<number, num
   );
 }
 
-function hardwareSheets(list: CutList, paper: Paper): Sheet[] {
-  if (!list.hardware.length) return [];
+function hardwareSheets(list: CutList, fixings: FixingsList, paper: Paper): Sheet[] {
+  if (!list.hardware.length && !fixings.rows.length && !fixings.notes.length) return [];
   return tableSheets(
     "hardware",
     "Hardware list",
-    ["Everything to buy that isn't cut from timber. Spec sizes are as the design gives them."],
+    ["Everything to buy that isn't cut from timber. Spec sizes are as the design gives them. Screws and dowels are counted from the holes its joints drill.", ...fixings.notes],
     [
       { head: "Item", weight: 40 },
       { head: "Kind", weight: 18 },
@@ -2524,9 +2707,287 @@ function hardwareSheets(list: CutList, paper: Paper): Sheet[] {
       { head: "Spec", weight: 84 },
       { head: "Library part", weight: 20 },
     ],
-    list.hardware.map((h) => [h.name, h.kind.replace(/_/g, " "), String(h.qty), [h.note, h.spec].filter(Boolean).join(". "), h.library_part ?? ""]),
+    [
+      ...list.hardware.map((h) => [h.name, h.kind.replace(/_/g, " "), String(h.qty), [h.note, h.spec].filter(Boolean).join(". "), h.library_part ?? ""]),
+      ...fixings.rows.map((f) => [f.name, f.kind, String(f.qty), `diameter_mm ${fmt(f.diameter_mm)}, length_mm ${fmt(f.length_mm)}`, ""]),
+    ],
     paper,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Putting it together
+// ---------------------------------------------------------------------------
+
+/** How big a part's name is beside the exploded view, and how far apart names sit. */
+const NAME_TEXT = 3.3;
+const NAME_PITCH = 4.8;
+
+/** A point of each drawn part that nothing nearer covers, with how much of it shows. Faces go back to front. */
+function seenPoint(own: number[], faces: { pts: Pt[]; holes?: Pt[][] }[]): { at: Pt; shows: number } | null {
+  const on = (q: Pt, k: number) => pointInLoop(q, faces[k]!.pts) && !faces[k]!.holes?.some((h) => pointInLoop(q, h));
+  const seen: Pt[] = [];
+  const look = (over: number[], steps: number) => {
+    const pts = over.flatMap((k) => faces[k]!.pts);
+    const [[x0, x1], [y0, y1]] = [extent(pts, 0), extent(pts, 1)];
+    for (let i = 1; i < steps; i++) {
+      for (let j = 1; j < steps; j++) {
+        const q: Pt = [x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * j) / steps];
+        const top = over.findLast((k) => on(q, k));
+        if (top !== undefined && !faces.some((_, n) => n > top && on(q, n))) seen.push(q);
+      }
+    }
+    return Math.abs((x1 - x0) * (y1 - y0)) / (steps - 1) ** 2;
+  };
+  if (!own.length) return null;
+  let each = look(own, 18);
+  // A part too thin for that grid gets one on each of its faces.
+  if (!seen.length) for (const k of own) each = look([k], 10);
+  if (!seen.length) return null;
+  const mean: Pt = [seen.reduce((s, q) => s + q[0], 0) / seen.length, seen.reduce((s, q) => s + q[1], 0) / seen.length];
+  // Well inside what shows, so its dot can't be read as on the part in front.
+  const reach = Math.sqrt(own.reduce((s, k) => s + Math.abs(signedArea(faces[k]!.pts)), 0)) / 5;
+  const near = (q: Pt) => seen.filter((o) => Math.hypot(o[0] - q[0], o[1] - q[1]) < reach).length;
+  const off = (q: Pt) => Math.hypot(q[0] - mean[0], q[1] - mean[1]) / Math.max(reach, 0.1) - near(q);
+  return { at: seen.reduce((a, b) => (off(b) < off(a) ? b : a)), shows: seen.length * each };
+}
+
+/** The exploded view the app shows, fully apart, with each part named and the step it goes in at. */
+function explodedSheet(design: Design, d: DeriveResult, order: Assembly, paper: Paper): Sheet {
+  const sheet = blankSheet("assembly", "Exploded view", paper, null);
+  const area = drawingArea(paper);
+  const pen = new Pen();
+  const live = d.parts.filter((p) => !p.broken && !p.decor);
+  const offsets = explodeOffsets(explodePiece(live, d.joints, d.hardware), 1);
+  const moved = <T extends DerivedPart>(p: T, by: Vec3): T => {
+    const to = (b: Box): Box => ({ min: b.min.map((v, k) => v + by[k]!) as Vec3, max: b.max.map((v, k) => v + by[k]!) as Vec3 });
+    return { ...p, nominal: to(p.nominal), box: to(p.box) };
+  };
+  const drawn = [
+    ...live.map((p) => moved(p, offsets.get(p.id) ?? [0, 0, 0])),
+    ...d.hardware.flatMap((h) => hardwareParts({ ...d, hardware: [h] }).map((p) => moved(p, hardwareOffset(h.connects, offsets)))),
+  ];
+  const faces = paintOrder("iso", drawn).flatMap((p) => partFaces("iso", p).map((f) => ({ id: p.id, hardware: p.material === HARDWARE_MATERIAL, pts: f.pts as Pt[], holes: f.holes as Pt[][] | undefined })));
+  const all = faces.flatMap((f) => f.pts);
+  const [[x0, x1], [y0, y1]] = [extent(all, 0), extent(all, 1)];
+
+  // One name for each part and its copies, with the step it goes in at.
+  const stepOf = new Map<string, number>();
+  for (const b of order.builds) for (const s of b.steps) for (const id of s.parts) if (!stepOf.has(id)) stepOf.set(id, s.n);
+  const names = [...new Set(live.map((p) => p.source))].map((source) => {
+    const copies = live.filter((p) => p.source === source);
+    const step = stepOf.get(copies[0]!.id);
+    const [name, tail] = [d.byId.get(source)?.name ?? copies[0]!.name, `${copies.length > 1 ? ` × ${copies.length}` : ""}${step ? `, step ${step}` : ""}`];
+    return { copies, name, tail, text: name + tail };
+  });
+  const column = Math.min(area.w * 0.24, Math.max(...names.map((n) => textWidth_mm(n.text, NAME_TEXT))) + 1);
+  const top = area.y + 15;
+  const room = { x: area.x + column + 6, y: top, w: area.w - 2 * column - 12, h: area.y + area.h - top };
+  const k = Math.min(room.w / Math.max(x1 - x0, 1), room.h / Math.max(y1 - y0, 1));
+  const at = (q: Pt): Pt => [fine(room.x + room.w / 2 + (q[0] - (x0 + x1) / 2) * k), fine(room.y + room.h / 2 + (q[1] - (y0 + y1) / 2) * k)];
+  const onPaper = faces.map((f) => ({ ...f, pts: f.pts.map(at), ...(f.holes ? { holes: f.holes.map((h) => h.map(at)) } : {}) }));
+  for (const f of onPaper) pen.shape(f.pts, { stroke_mm: f.hardware ? FINE : THIN, fill: f.hardware ? "#dfe3e6" : "#ffffff", ...(f.holes ? { holes: f.holes } : {}) });
+
+  const spots = names.map((n) => ({
+    ...n,
+    seen: n.copies
+      .map((p) => seenPoint(onPaper.flatMap((f, i) => (f.id === p.id ? [i] : [])), onPaper))
+      .filter((x) => x !== null)
+      .reduce<{ at: Pt; shows: number } | null>((a, b) => (!a || b.shows > a.shows ? b : a), null),
+  }));
+  const shown = spots.flatMap((s) => (s.seen ? [{ name: s.name, tail: s.tail, at: s.seen.at }] : [])).sort((a, b) => a.at[0] - b.at[0]);
+  // Half the names go each side, so a leader rarely has to cross the picture.
+  const holds = Math.floor(room.h / NAME_PITCH);
+  const named = shown.length > 2 * holds ? [...shown.slice(0, holds), ...shown.slice(-holds)] : shown;
+  const half = Math.ceil(named.length / 2);
+  for (const [side, list] of [["left", named.slice(0, half)], ["right", named.slice(half)]] as const) {
+    const sorted = [...list].sort((a, b) => a.at[1] - b.at[1]);
+    const ys = spread(sorted.map((s) => s.at[1]), NAME_PITCH);
+    // Kept on the page, pushing its neighbours along.
+    for (let i = ys.length - 1, max = room.y + room.h - 1; i >= 0; i--, max -= NAME_PITCH) ys[i] = Math.min(ys[i]!, max);
+    for (let i = 0, min = room.y + 2; i < ys.length; i++, min += NAME_PITCH) ys[i] = Math.max(ys[i]!, min);
+    sorted.forEach((s, i) => {
+      // A long name is cut short before its step is.
+      const text = clip(s.name, column - textWidth_mm(s.tail, NAME_TEXT), NAME_TEXT) + s.tail;
+      const x = side === "left" ? area.x : area.x + area.w;
+      const from = side === "left" ? x + textWidth_mm(text, NAME_TEXT) + 1 : x - textWidth_mm(text, NAME_TEXT) - 1;
+      pen.line(from, ys[i]!, ...s.at, FINE);
+      pen.circle(...s.at, 0.5, { stroke_mm: FINE, fill: "#000000" });
+      pen.text(x, ys[i]! + (NAME_TEXT * CAP) / 2, text, { size_mm: NAME_TEXT, ...(side === "right" ? { anchor: "end" as const } : {}) });
+    });
+  }
+  const unnamed = spots.length - named.length;
+  pen.text(area.x, area.y + 5, `${design.name}, pulled apart`, { size_mm: 5, bold: true });
+  pen.text(area.x, area.y + 10.5, `Each part as it slides off its joints. The steps are on the next sheet.${unnamed ? ` ${unnamed} more ${unnamed === 1 ? "part is" : "parts are"} out of sight or had no room for a name.` : ""}`);
+  sheet.marks = pen.marks;
+  return sheet;
+}
+
+/** The exploded view, then the order to put the piece together, a step a row. */
+function assemblySheets(design: Design, d: DeriveResult, paper: Paper, alone: boolean): Sheet[] {
+  const order = assemblyOrder(design, d);
+  if (!order) return alone ? tableSheets("assembly", "Order to put it together", ["There's nothing to put together yet. It takes at least two parts."], [{ head: "Step", weight: 1 }], [], paper) : [];
+  const known = order.builds.filter((b) => b.steps.length);
+  const intro = [
+    known.length
+      ? "Worked out from the joints, so no part goes in after one that blocks it. What's built on its own comes first. Put each build together dry before you glue it."
+      : "No safe order was found for this piece.",
+    ...(order.left_out.length ? [`Left out, since their sizes don't work out: ${order.left_out.join(", ")}.`] : []),
+  ];
+  return [
+    explodedSheet(design, d, order, paper),
+    ...tableSheets(
+      "assembly",
+      "Order to put it together",
+      intro,
+      [
+        { head: "Step", weight: 7, align: "end" },
+        { head: "Build", weight: 30 },
+        { head: "Do this", weight: 50 },
+        { head: "Glue, screws and what stays loose", weight: 90 },
+      ],
+      order.builds.flatMap((b) => {
+        const name = `${b.name}${b.make > 1 ? `, make ${b.make}` : ""}`;
+        return b.problem ? [["", name, "No safe order.", b.problem]] : b.steps.map((s, i) => [String(s.n), i ? "" : name, s.text, s.how.join(" ")]);
+      }),
+      paper,
+      true,
+    ),
+  ];
+}
+
+/** What's said of each slide, once for all those it's the same for, with their names. */
+function alike<T extends { slide: string }>(rows: readonly T[], says: (row: T) => string): [string[], string][] {
+  const out = new Map<string, Set<string>>();
+  for (const r of rows) out.set(says(r), (out.get(says(r)) ?? new Set()).add(r.slide));
+  return [...out].map(([text, names]) => [[...names], text]);
+}
+
+/** Which way is right when you look at an upright part's face: along an axis, towards its high side or its low one. */
+const RIGHT_OF: Partial<Record<Face, Face>> = { right: "back", left: "front", front: "right", back: "left" };
+
+/**
+ * Where each drawer slide goes, one picture for each part and face it's
+ * fixed to, with its sizes in a table under it. Parts with the same slides
+ * in the same places share one.
+ */
+function slideSheets(d: DeriveResult, paper: Paper): Sheet[] {
+  const all = slidePositions(d);
+  if (!all) return [];
+  const nameOf = (id: string) => ((p) => d.byId.get(p?.source ?? id)?.name ?? id)(d.byId.get(id));
+  const same = new Map<string, { part: SlidePart; ids: string[] }>();
+  for (const p of all.parts) {
+    const key = JSON.stringify([d.byId.get(p.part)!.source, p.face, p.front, p.deep_mm, p.high_mm, p.places.map((x) => [x.slide, x.up_mm, x.back_mm, x.length_mm, x.height_mm])]);
+    const had = same.get(key);
+    if (had) had.ids.push(p.part);
+    else same.set(key, { part: p, ids: [p.part] });
+  }
+  const cells = [...same.values()];
+  const area = drawingArea(paper);
+  const cols = paper === "A3" ? 4 : 3;
+  const GAP = 9;
+  const cw = (area.w - GAP * (cols - 1)) / cols;
+  const intro = [
+    ...(cells.length
+      ? [
+          "Up is from the part's bottom edge to the slide's underside. Back is from its front edge, the one the drawer comes out at, to the slide's front end. Both are measured on the part as it's cut.",
+        ]
+      : []),
+    // Said once for all the slides it's true of.
+    ...alike(all.unset, (u) => {
+      if (u.why === "no model") return "position isn't set in the design, on the drawer or on the cabinet. Follow the maker's sheet.";
+      const where = listed([...new Set(u.parts.map(nameOf))]);
+      return `position isn't set in the design${where ? ` on ${where}` : ""}, since ${where ? "it has no model against it" : "its model doesn't sit against a side"}. Follow the maker's sheet there.`;
+    }).map(([names, says]) => `${listed(names)}: ${names.length > 1 ? `their ${says.replace("position isn't", "positions aren't")}` : `its ${says}`}`),
+    ...alike(all.maker, (m) => `the maker's figures: ${m.figures.join(", ")}.`).map(([names, says]) => `${listed(names)}, ${says}`),
+    "Screw holes aren't in the design. Take them from the maker's sheet.",
+    ...(cells.some((c) => c.part.shaped) ? ["A part marked * has cuts. Its sizes are from the edges of its blank, so mark it out before you cut its shape."] : []),
+  ];
+  const TABLE = 4.6;
+  const heightOf = (c: (typeof cells)[number], s: number) => 9 + c.part.high_mm / s + 6 + (c.part.places.length + 1) * TABLE + 5;
+  const rows = Array.from({ length: Math.ceil(cells.length / cols) }, (_, i) => cells.slice(i * cols, (i + 1) * cols));
+  const words = intro.flatMap((t) => wrap(t, area.w, 3.2));
+  /** The sheets it takes with every picture at 1:s. */
+  const pages = (s: number) => {
+    let n = 1;
+    let y = 15 + words.length * 4.7;
+    for (const row of rows) {
+      const tall = Math.max(...row.map((c) => heightOf(c, s)));
+      if (y + tall > area.h && y > 15) {
+        n++;
+        y = 15;
+      }
+      y += tall;
+    }
+    return n;
+  };
+  // One scale for every picture: the largest that doesn't cost another sheet.
+  const fit = VIEW_SCALES.filter((s) => cells.every(({ part: p }) => p.deep_mm / s <= cw - 14 && heightOf({ part: p, ids: [] }, s) <= area.h - 15 && p.high_mm / s >= 8));
+  const few = Math.min(...fit.map(pages));
+  const scale = cells.length ? (fit.find((s) => pages(s) === few) ?? pickScale((s) => cells.every(({ part: p }) => p.deep_mm / s <= cw - 14 && p.high_mm / s <= 42))) : null;
+  const sheets: Sheet[] = [];
+  let pen = new Pen();
+  let y = 0;
+  const start = () => {
+    const sheet = blankSheet("slides", sheets.length ? "Slide positions (continued)" : "Slide positions", paper, scale);
+    sheets.push(sheet);
+    pen = new Pen();
+    sheet.marks = pen.marks;
+    y = area.y + 5;
+    pen.text(area.x, y, sheet.title, { size_mm: 5, bold: true });
+    y += 6;
+    if (sheets.length === 1)
+      for (const line of words) {
+        pen.text(area.x, y, line, { size_mm: 3.2 });
+        y += 4.7;
+      }
+    y += 4;
+  };
+  start();
+  for (const row of rows) {
+    const tall = Math.max(...row.map((c) => heightOf(c, scale!)));
+    if (y + tall > area.y + area.h && y > area.y + 15) start();
+    row.forEach(({ part: p, ids }, n) => {
+      const x = area.x + n * (cw + GAP);
+      const part = d.byId.get(p.part)!;
+      pen.text(x, y + 3, clip(`${nameOf(p.part)}, ${sideName(part, p.face)}${ids.length > 1 ? `, ${ids.length} the same` : ""}${p.shaped ? " *" : ""}`, cw, 3.4, true), { size_mm: 3.4, bold: true });
+      pen.text(x, y + 7, clip(ids.join(", "), cw, TEXT), { colour: GREY });
+      const [w, h] = [p.deep_mm / scale!, p.high_mm / scale!];
+      // Drawn as you look at the face, so the front edge is on the side it really is.
+      const frontRight = RIGHT_OF[p.face] === p.front;
+      const px = x + (frontRight ? 2 : 6);
+      const py = y + 9;
+      pen.rect(px, py, w, h, { stroke_mm: OUTLINE, fill: "#ffffff" });
+      pen.text(frontRight ? px + w + 3.2 : px - 1.2, py + h / 2, p.front, { anchor: "middle", vertical: true });
+      pen.text(px + w / 2, py + h + 3.4, "bottom", { anchor: "middle" });
+      const letters = p.places.map((s, k) => {
+        const sw = s.length_mm / scale!;
+        const from = s.back_mm / scale!;
+        const sx = frontRight ? px + w - from - sw : px + from;
+        const sh = s.height_mm / scale!;
+        const sy = py + h - s.up_mm / scale! - sh;
+        pen.rect(sx, sy, sw, sh, { stroke_mm: THIN, fill: CUT_AWAY });
+        return { letter: String.fromCharCode(65 + (k % 26)), x: sx + (sw * ((k % 3) + 1)) / 4, y: sy + sh / 2 };
+      });
+      for (const l of letters) {
+        pen.circle(l.x, l.y, 2.1, { stroke_mm: FINE, fill: "#ffffff" });
+        pen.text(l.x, l.y + (TEXT * CAP) / 2, l.letter, { anchor: "middle", bold: true });
+      }
+      const ends = [0.38, 0.6, 0.8, 1].map((k) => x + (cw - 2) * k);
+      let ty = py + h + 6 + TABLE;
+      ["Up", "Back", "Long", "High"].forEach((t, k) => pen.text(ends[k]!, ty, t, { bold: true, anchor: "end" }));
+      pen.line(x, ty + 1.2, x + cw - 2, ty + 1.2, FINE);
+      p.places.forEach((s, k) => {
+        ty += TABLE;
+        pen.text(x, ty, letters[k]!.letter, { bold: true });
+        const back = s.back_mm < 0 ? `${num(-s.back_mm)} past` : num(s.back_mm);
+        [num(s.up_mm), back, num(s.length_mm), num(s.height_mm)].forEach((t, c) => pen.text(ends[c]!, ty, t, { anchor: "end" }));
+        sheets[sheets.length - 1]!.dims.push({ view: `${p.part} ${p.face}`, along: letters[k]!.letter, kind: "slide", values_mm: [s.up_mm, s.back_mm, s.length_mm] });
+      });
+    });
+    y += tall;
+  }
+  return sheets;
 }
 
 // ---------------------------------------------------------------------------
@@ -2931,7 +3392,8 @@ export function cuttingPlan(design: Design, d: DeriveResult, opts: DrawingOption
 /**
  * The workshop drawings for a design: the general arrangement, a sheet for
  * each cut-list row, then the cut list, the cutting plan, the drilling list
- * and the hardware list.
+ * and the hardware list, and last how it goes together and where the drawer
+ * slides go.
  * `only` prints some of those parts, in the same order, numbered as printed.
  * Every sheet is on the same paper, so the set prints in one go, and each
  * drawing takes the largest standard scale that fits it.
@@ -2946,13 +3408,14 @@ export function workshopDrawings(design: Design, d: DeriveResult, opts: DrawingO
   const drawings = has("parts") ? [arrangement(design, d, paper), ...parts] : [];
   const layout = cutLayout(design, list);
   // With nothing to lay out, the plan still gets its page when it's all that was asked for.
-  const plan = has("plan") && (layout.materials.length || (!has("parts") && !has("lists"))) ? cuttingPlanSheets(layout, paper) : [];
+  const plan = has("plan") && (layout.materials.length || (!has("parts") && !has("lists") && !has("assembly"))) ? cuttingPlanSheets(layout, paper) : [];
   const lists = has("lists");
   const sheets = [
     ...drawings,
     ...(lists ? cutListSheets(list, d, paper, sheetOf, layout) : []),
     ...plan,
-    ...(lists ? [...drillingSheets(drillingList(design, d, list), paper, sheetOf), ...dominoSheets(dominoList(design, d, list), paper, sheetOf), ...hardwareSheets(list, paper)] : []),
+    ...(lists ? [...drillingSheets(drillingList(design, d, list), paper, sheetOf), ...dominoSheets(dominoList(design, d, list), paper, sheetOf), ...hardwareSheets(list, fixingsList(design, d), paper)] : []),
+    ...(has("assembly") ? [...assemblySheets(design, d, paper, !has("parts") && !lists && !plan.length), ...slideSheets(d, paper)] : []),
   ];
   sheets.forEach((s, i) => frame(s, design.name, date, i + 1, sheets.length));
   return sheets;

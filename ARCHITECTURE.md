@@ -349,7 +349,9 @@ face edge at the top or the bottom, and the V says which.
 
 Each part sheet can end with numbered notes, one line per cut, with
 balloons tying each cut on the face view to its note. They're left off
-unless asked, which leaves their room to the details. The With notes tick
+unless asked, which leaves their room to the details. A cut's width and
+depth print on its sheet either way, since nobody can cut a groove without
+them. The With notes tick
 in the Print window asks for them, and so does `notes` on the PDF's address
 or on the drawings tool another chat calls. The part sheets another chat
 reads in words always have their notes.
@@ -366,7 +368,7 @@ is that web results arrive whole, with no code to trim them.
 ## Printing is one window
 
 Every way to print opens the same window, which ticks the cutting plan, the
-part drawings and the lists. It makes one PDF of what's ticked, numbered as
+part drawings, the lists and the assembly sheets. It makes one PDF of what's ticked, numbered as
 printed. The cut, drilling and Domino lists drop their Sheet column when
 the part sheets aren't in it. The PDF's address and the drawings tool take
 the same choice as `only`.
@@ -555,6 +557,14 @@ a rule or a plan's key size can read it, and no part can be called
 `overall`. Its height runs from its lowest part to its highest. Hardware
 isn't in the box, so a piece on bought legs has its height from the floor
 in `overall.top`.
+
+## Fixings are counted from the joints
+
+`packages/core/src/fixings.ts` counts the screws and dowels the design's own
+joints place. The printed hardware list, the Make tab, the spreadsheet and
+the chat all read it, so their counts can't differ. The holes a slide or a
+hinge needs are its maker's. The list points to the maker's sheet for those
+and never guesses a number.
 
 ## Hardware is what you buy, and a runner is timber
 
@@ -1207,6 +1217,37 @@ is labelled as not to scale, on screen and in the corner of the saved
 picture. The page draws the label as it makes the copy to save, since the
 page is the one place that holds the finished blend. The true-scale picture
 never gets a label.
+
+## The printed order is a safe one or none
+
+`packages/core/src/assembly.ts` works out the order to put a piece together
+from the same rules Explode uses, run backwards. Each drawer is its own
+build, and a tray goes into its drawer there. The cabinet's fixed parts go
+together first, wooden runners among them. Loose shelves go in next, then
+every drawer, then the doors. Each has to have a clear way in past all that's
+there. When a drawer has none, or the parts lock each other, the sheet says
+no safe order was found, since a wrong order is worse than none.
+
+`heldPairs` in `fixings.ts` gives each pair of joined parts one instruction.
+Where one slides on the other there's no glue. A solid board moves across its
+grain, so the places that fix it hard have to sit within 150 mm of each other.
+Parts whose grain matches the board move with it and don't count. When a board
+breaks that, its screws get slotted holes and its glue goes to one edge, or to
+the middle. A joint that runs past that place is glued only there. One that
+misses it stays dry in its groove, and a top gets buttons. If that would leave
+a part unheld, it's glued and the step says to check the joint first. Dowels, Dominos and
+tenons fix a board even when they're dry, so the glue goes level with them.
+Where they span 150 mm or more, the step says to check the joint. A solid
+panel in grooves on all four edges takes no glue. Ply is glued throughout.
+
+A build whose parts carry slides
+starts by marking them out, while the parts are flat. The slides go on once
+the cabinet stands, since a fitted slide could block a part going in.
+
+A drawer slide's place is measured from its model to the edges of the part
+it's fixed to, in `packages/core/src/slidePositions.ts`. A slide with no model, or
+one that isn't against a part, has no place to give. The sheet then says so
+and points to the maker's sheet. Screw holes for a slide are never drawn.
 
 ## A piece comes apart the way it goes together
 

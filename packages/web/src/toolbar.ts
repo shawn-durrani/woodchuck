@@ -312,7 +312,7 @@ export function shareMenu(s: ToolbarState): Control[] {
     {
       id: "share.print",
       label: "Print…",
-      tip: s.empty ? `Nothing to draw yet. ${NOTHING_YET}` : "Print the cutting plan, part drawings or lists",
+      tip: s.empty ? `Nothing to draw yet. ${NOTHING_YET}` : "Print the cutting plan, part drawings, lists or assembly sheets",
       disabled: s.empty,
     },
   ];

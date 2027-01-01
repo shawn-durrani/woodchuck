@@ -15,6 +15,7 @@ import {
   canStop,
   cutList,
   cutLayout,
+  fixingsList,
   cuttingPlanText,
   derive,
   DRAWING_PARTS,
@@ -186,6 +187,7 @@ const PRINTS: Record<DrawingPart, string> = {
   plan: "the cutting plan",
   parts: "the part drawings",
   lists: "the cut, drilling and hardware lists",
+  assembly: "the order to put it together and the drawer slide positions",
 };
 
 export const TOOLS: Tool[] = [
@@ -742,7 +744,7 @@ export const TOOLS: Tool[] = [
   {
     name: "open_print",
     description:
-      "Open the Print window in front of the woodworker with the sheets they want ticked, when they ask to print, or for drawings, plans, a cut list or a PDF to take to the workshop. They choose the paper there and press Open PDF. The PDF is made from the design as it is now. This is the only way you can help with a PDF: you can't make, attach or send files. It doesn't change the design or end your turn.",
+      "Open the Print window in front of the woodworker with the sheets they want ticked, when they ask to print, or for drawings, plans, a cut list, steps to put it together or a PDF to take to the workshop. They choose the paper there and press Open PDF. The PDF is made from the design as it is now. This is the only way you can help with a PDF: you can't make, attach or send files. It doesn't change the design or end your turn.",
     input_schema: obj(
       {
         sheets: { type: "array", items: { type: "string", enum: [...DRAWING_PARTS] }, description: `What to tick: ${DRAWING_PARTS.map((p) => `${p} (${PRINTS[p]})`).join(", ")}. Leave it out for everything` },
@@ -1129,7 +1131,7 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
       }
       case "get_cut_list": {
         const list = cutList(design, d);
-        return { content: json({ ...list, cutting_plan: cuttingPlanText(cutLayout(design, list)) }) };
+        return { content: json({ ...list, fixings: fixingsList(design, d), cutting_plan: cuttingPlanText(cutLayout(design, list)) }) };
       }
       case "render_views": {
         const views = ((input.views as string[] | undefined)?.length ? input.views : ["front", "top", "left", "iso"]) as ViewName[];

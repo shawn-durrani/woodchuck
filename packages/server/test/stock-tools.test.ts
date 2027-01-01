@@ -56,7 +56,9 @@ describe("set_stock and the cutting plan", () => {
     const set = runTool("set_stock", { material: "pine", owned: [{ length_mm: 1300, width_mm: 92, qty: 1 }] }, ctx());
     expect(set.isError).toBeFalsy();
     expect(store.project.design.stock).toEqual({ materials: { pine: { owned: [{ length_mm: 1300, width_mm: 92, qty: 1 }] } } });
-    const plan = JSON.parse(runTool("get_cut_list", {}, ctx()).content as string).cutting_plan as string[];
+    const read = JSON.parse(runTool("get_cut_list", {}, ctx()).content as string);
+    expect(read.fixings).toMatchObject({ rows: expect.any(Array), notes: expect.any(Array) });
+    const plan = read.cutting_plan as string[];
     expect(plan).toContain("From your stock: 1 of your 92 × 21 pine board at 1300.");
     expect(plan).toContain("Nothing to buy.");
     expect(plan.find((l) => l.startsWith("A: yours, 21 mm pine 1300 × 92."))).toContain("Stile 600, rip to 44");
