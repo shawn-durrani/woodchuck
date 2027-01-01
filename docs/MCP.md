@@ -114,6 +114,13 @@ or thin one, give `each`, with one entry for each colour. An entry can set
 `from_pct`, `to_pct`, `soft_pct` and `strength_pct`, and whatever it leaves
 out stays where an even spread puts it.
 
+## Standing the piece free in the room
+
+`stands` in `woodchuck_view` says where the Finished look puts the piece:
+`wall`, with its back to one, or `free`, in the middle of the room and lit
+from both sides. The design keeps it, so it's set even with no window open,
+and `woodchuck_picture` draws the same.
+
 ## Comparing colours side by side
 
 `woodchuck_variation` keeps several sets of colours for the one piece.

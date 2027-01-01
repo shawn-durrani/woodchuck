@@ -8,7 +8,7 @@
 // Light that has bounced off the room comes evenly from all round, by the
 // sum an integrating sphere uses.
 
-import type { Box, Vec3 } from "@woodchuck/core";
+import type { Box, Stands, Vec3 } from "@woodchuck/core";
 import type { Lighting } from "./lighting";
 
 /** A window, panel or tube: a flat light, its middle, half its width and height as arrows, and the way it faces. */
@@ -63,6 +63,8 @@ const SURFACES: Record<Lighting, Surfaces> = {
 
 /** A room at least this big, in millimetres, and bigger round a bigger piece. */
 const ROOM = { width: 4200, depth: 4200, height: 2500 } as const;
+/** A room to walk round a piece in, as wide and deep as this or bigger, with this much floor past each end and side of it. */
+const FREE = { across: 6000, clear: 2200 } as const;
 /** The gap from the wall behind the piece. */
 const BEHIND = 30;
 /** Wider than this, such as a row of pieces, and the light runs its whole length, so each piece gets as much. */
@@ -77,7 +79,8 @@ const areaOf = (l: RoomLight) => (l.kind === "flat" ? 4 * size(l.u) * size(l.v) 
  * away turns the room about, for a look at the back of the piece, so the
  * wall you're looking through is never the one it stands against.
  */
-export function roomFor(lighting: Lighting, piece: Box, away = false): Room {
+export function roomFor(lighting: Lighting, piece: Box, away = false, stands: Stands = "wall"): Room {
+  if (stands === "free") return freeRoom(lighting, piece);
   const s = SURFACES[lighting];
   const centre = piece.min.map((v, i) => (v + piece.max[i]!) / 2) as Vec3;
   const long = piece.max[0] - piece.min[0] > LONG_ROW;
@@ -90,7 +93,6 @@ export function roomFor(lighting: Lighting, piece: Box, away = false): Room {
   // Worked out as if the back wall were behind the piece, and turned about at the end.
   const back = piece.min[2] - BEHIND;
   const reach = long ? halfWidth - 500 : 0;
-  const flat = (at: Vec3, u: Vec3, v: Vec3, facing: Vec3, strength = 1): FlatLight => ({ kind: "flat", at, u, v, facing, strength });
   const strips = (strength: number) => [700, 2100].map((z) => flat([centre[0], top - 60, back + z], [reach || 900, 0, 0], [0, 0, 60], [0, -1, 0], strength));
   let lights: RoomLight[];
   if (lighting === "workshop") lights = strips(1);
@@ -104,7 +106,48 @@ export function roomFor(lighting: Lighting, piece: Box, away = false): Room {
       flat([centre[0] + 500, top - 10, back + Math.min(2600, depth - 400)], [130, 0, 0], [0, 0, 130], [0, -1, 0], 1.6),
     ];
   }
-  const w = 2 * halfWidth;
+  const room = fitOut(s, piece, [centre[0] - halfWidth, y0, back], [centre[0] + halfWidth, top, back + depth], lights);
+  return away ? turnedAbout(room) : room;
+}
+
+const flat = (at: Vec3, u: Vec3, v: Vec3, facing: Vec3, strength = 1): FlatLight => ({ kind: "flat", at, u, v, facing, strength });
+
+/**
+ * A room with the piece in the middle of it. Its lights come in pairs, one
+ * across the piece from the other, so the back is lit just as the front is
+ * and one end as the other. It needs no turning about: it holds still as
+ * you walk round.
+ */
+function freeRoom(lighting: Lighting, piece: Box): Room {
+  const centre = piece.min.map((v, i) => (v + piece.max[i]!) / 2) as Vec3;
+  const [x, , z] = centre;
+  const half = (k: 0 | 2) => Math.max(FREE.across / 2, (piece.max[k] - piece.min[k]) / 2 + FREE.clear);
+  const [halfWidth, halfDepth] = [half(0), half(2)];
+  const long = piece.max[0] - piece.min[0] > LONG_ROW;
+  const reach = halfWidth - 500;
+  const y0 = Math.min(0, piece.min[1]);
+  const top = y0 + Math.max(ROOM.height, piece.max[1] - y0 + 500);
+  /** The same light again, across the piece from the first. */
+  const pair = (l: RoomLight): RoomLight[] => {
+    const at: Vec3 = [2 * x - l.at[0], l.at[1], 2 * z - l.at[2]];
+    return [l, l.kind === "flat" ? { ...l, at, facing: [-l.facing[0], l.facing[1], -l.facing[2]] } : { ...l, at }];
+  };
+  const tubes = (out: number, along: number) => pair(flat([x, top - 60, z + out], [along, 0, 0], [0, 0, 60], [0, -1, 0]));
+  const lights =
+    lighting === "workshop"
+      ? tubes(halfDepth - 1100, long ? reach : 2200)
+      : lighting === "daylight"
+        ? pair(long ? flat([x, y0 + 1500, z + halfDepth - 10], [reach, 0, 0], [0, 700, 0], [0, 0, -1]) : flat([x - halfWidth + 10, y0 + 1500, z + 1400], [0, 0, 1300], [0, 700, 0], [1, 0, 0]))
+        : long
+          ? tubes(halfDepth - 1100, reach)
+          : pair({ kind: "shade", at: [piece.min[0] - 500, y0 + Math.max(1350, piece.max[1] - y0 + 300), piece.max[2] + 900], radius: 170, half_height: 130, strength: 1 });
+  return fitOut(SURFACES[lighting], piece, [x - halfWidth, y0, z - halfDepth], [x + halfWidth, top, z + halfDepth], lights);
+}
+
+/** The room between two corners with its lights in, as bright as the piece needs. */
+function fitOut(s: Surfaces, piece: Box, min: Vec3, max: Vec3, lights: RoomLight[]): Room {
+  const centre = piece.min.map((v, i) => (v + piece.max[i]!) / 2) as Vec3;
+  const [w, height, depth] = min.map((v, i) => max[i]! - v) as Vec3;
   const ends = w * depth;
   const sides = 2 * (w * height + height * depth);
   const area = 2 * ends + sides;
@@ -114,8 +157,8 @@ export function roomFor(lighting: Lighting, piece: Box, away = false): Room {
     return flux / (area * (1 - mean));
   }) as Vec3;
   const room: Room = {
-    min: [centre[0] - halfWidth, y0, back],
-    max: [centre[0] + halfWidth, top, back + depth],
+    min,
+    max,
     centre,
     wall: s.wall,
     floor: s.floor,
@@ -128,7 +171,7 @@ export function roomFor(lighting: Lighting, piece: Box, away = false): Room {
   const k = s.target / bestLit(room, piece);
   for (const l of room.lights) l.strength *= k;
   room.bounce = room.bounce.map((v) => v * k) as Vec3;
-  return away ? turnedAbout(room) : room;
+  return room;
 }
 
 function turnedAbout(r: Room): Room {

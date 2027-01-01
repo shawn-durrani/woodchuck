@@ -2,7 +2,7 @@
 // few JSON calls for changes.
 
 import { useEffect, useRef, useState } from "react";
-import type { CheckReport, CutList, Derived, Design, JointType, LibraryPart, Op, Plan, ViewCommand } from "@woodchuck/core";
+import type { CheckReport, CutList, Derived, Design, JointType, LibraryPart, Op, Plan, Stands, ViewCommand } from "@woodchuck/core";
 import { lockEvents } from "./lock";
 
 export type Author = "you" | "claude" | "example";
@@ -115,6 +115,8 @@ export interface ServerState {
   build: string;
   /** The room photo kept with this design, as a reference file name. */
   backdrop: string | null;
+  /** Whether the Finished look stands the piece against a wall or free in the room. */
+  stands: Stands;
   /** The space you chose between pieces side by side, in millimetres, or null for the usual one. */
   spacing_mm: number | null;
   tool_requests: ToolRequest[];

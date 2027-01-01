@@ -31,6 +31,7 @@ import {
   type PartProfile,
   type Vec3,
   pieceBox,
+  type Stands,
 } from "@woodchuck/core";
 import type { Row, RowPiece } from "../row";
 import { facesOf, NO_TOUCH_BOX, partsInRect, touchBox, type FingerEvent, type TouchBox } from "../select";
@@ -1096,6 +1097,7 @@ export function Viewport({
   design,
   look,
   lighting,
+  stands = "wall",
   faceMode,
   faces,
   onFaces,
@@ -1135,6 +1137,8 @@ export function Viewport({
   design: Pick<Design, "materials" | "finishes">;
   look: Look;
   lighting: Lighting;
+  /** Against a wall, or free in the room, in the Finished look. */
+  stands?: Stands;
   /** Clicks and boxes pick faces instead of whole parts. */
   faceMode: boolean;
   /** Selected faces, as "part.face". */
@@ -1348,7 +1352,7 @@ export function Viewport({
         photo ? (
           <PhotoLights lighting={lighting} parts={live} shadow={photo.shadow} {...(reach || rowBoxes ? { open: [...(reach ?? []), ...(rowBoxes ?? [])] } : {})} />
         ) : (
-          <RoomLights lighting={lighting} boxes={roomBoxes} paused={paused} lightRef={roomLight} />
+          <RoomLights lighting={lighting} stands={stands} boxes={roomBoxes} paused={paused} lightRef={roomLight} />
         )
       ) : (
         <>

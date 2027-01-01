@@ -19,6 +19,8 @@ export interface WindowView {
   view: string;
   planView: string;
   look: "plain" | "finished";
+  /** Standing free in the Finished look's room, with no wall behind it. */
+  free?: boolean;
   seeThrough: boolean;
   /** From 0, together, to 1, fully apart, or null when Explode is off. */
   explode: number | null;
@@ -39,7 +41,7 @@ export interface WindowView {
 /** Says what a screenshot shows, so the model that reads it knows what it's looking at. */
 export function describeWindow(w: WindowView): string {
   if (w.mode === "2d") return `The ${w.design} window shows the ${w.planView} plan view, a 2D drawing with its sizes${w.seeThrough ? ", see-through" : ""}.`;
-  const bits = [`the 3D model in the ${w.look === "finished" ? "Finished" : "Plain"} look, from the woodworker's own camera angle, starting from the ${w.view} view`];
+  const bits = [`the 3D model in the ${w.look === "finished" ? "Finished" : "Plain"} look${w.free ? ", standing free in the room" : ""}, from the woodworker's own camera angle, starting from the ${w.view} view`];
   if (w.joint) bits.push(`joint ${w.joint} pulled apart on its own, with the rest faded`);
   else if (w.explode !== null) bits.push(w.explode >= 1 ? "the piece pulled apart" : w.explode <= 0 ? "the piece together, with Explode on" : "the piece partly pulled apart");
   if (w.open) {

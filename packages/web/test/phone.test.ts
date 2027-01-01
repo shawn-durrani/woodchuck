@@ -256,6 +256,7 @@ const tools: ToolbarState = {
   xray: false,
   look: "plain",
   lighting: "daylight",
+  stands: "wall",
   inPhoto: false,
   hasPhoto: false,
   full: false,

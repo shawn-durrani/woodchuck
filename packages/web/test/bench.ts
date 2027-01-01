@@ -109,6 +109,7 @@ export function stateOf(design: Design, more: Partial<ServerState> = {}): Server
     build: "test",
     backdrop: null,
     spacing_mm: null,
+    stands: "wall",
     tool_requests: [],
     repo: null,
     versions: [],

@@ -284,6 +284,8 @@ export class Project {
   backdrop: string | undefined;
   /** The space chosen between pieces side by side, in millimetres. */
   spacing_mm: number | undefined;
+  /** Standing free in the Finished look's room. Without it, the piece stands against a wall. */
+  free = false;
   /** Marked to find again: starred designs come first in the list. */
   starred = false;
   /** Named versions, oldest first. */
@@ -318,11 +320,12 @@ export class Project {
     this.pending = readJson<Pending | null>(path.join(dir, "pending.json"), null);
     this.notes = readJson<string[]>(path.join(dir, "notes.json"), []);
     this.news = readJson<string[]>(path.join(dir, "news.json"), []);
-    const settings = readJson<{ model?: string; backdrop?: string; spacing_mm?: unknown; starred?: boolean; example?: string }>(path.join(dir, "settings.json"), {});
+    const settings = readJson<{ model?: string; backdrop?: string; spacing_mm?: unknown; stands?: unknown; starred?: boolean; example?: string }>(path.join(dir, "settings.json"), {});
     this.model = settings.model;
     this.backdrop = settings.backdrop;
     const space = settings.spacing_mm;
     this.spacing_mm = typeof space === "number" && space >= ROW_SPACING.min && space <= ROW_SPACING.max ? space : undefined;
+    this.free = settings.stands === "free";
     this.starred = settings.starred === true;
     this.example = settings.example === "record_console" ? "record_console" : undefined;
     // Only names, so a damaged file loses them rather than keeping the design from opening.
@@ -356,6 +359,7 @@ export class Project {
         ...(this.model ? { model: this.model } : {}),
         ...(this.backdrop ? { backdrop: this.backdrop } : {}),
         ...(this.spacing_mm !== undefined ? { spacing_mm: this.spacing_mm } : {}),
+        ...(this.free ? { stands: "free" } : {}),
         ...(this.starred ? { starred: true } : {}),
         ...(this.example ? { example: this.example } : {}),
       }),

@@ -19,7 +19,7 @@ import { pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { MAX_FADE_COLOURS, MAX_VARIATION_NAME, JOINT_TYPES, ORBIT_SPEED, ROW_SPACING, SIDE_TABS, type JointType } from "@woodchuck/core";
+import { MAX_FADE_COLOURS, MAX_VARIATION_NAME, JOINT_TYPES, ORBIT_SPEED, ROW_SPACING, SIDE_TABS, STANDS, type JointType } from "@woodchuck/core";
 import { background, describe, hasReply, itemsAfter, progressText, type Item, type Progress } from "./progress.js";
 import type { AppState } from "./answers.js";
 import { READ_PARTS } from "./reads.js";
@@ -440,6 +440,10 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         plan_views: z.boolean().optional().describe("true shows the 2D plan views (front, top, side and iso drawings); false goes back to the 3D view"),
         look: z.enum(["finished", "plain"]).optional(),
         lighting: z.enum(["daylight", "evening", "workshop"]).optional(),
+        stands: z
+          .enum(STANDS)
+          .optional()
+          .describe("Where the piece stands in the Finished look: wall has its back to a wall; free puts it in the middle of the room, lit from both sides, to turn and see all round. It stays with the design, and woodchuck_picture uses it too"),
         view: z.enum(["iso", "front", "top", "left", "right", "back"]).optional(),
         fit: z.boolean().optional().describe("Bring the whole model back into view"),
         turn_degrees: z.number().min(-360).max(360).optional().describe("Turn the camera around the model; positive turns it to the right. A bit is about 20"),
@@ -524,6 +528,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         if (a.render) view.render = true;
         if (a.look) view.look = a.look;
         if (a.lighting) view.lighting = a.lighting;
+        if (a.stands) view.stands = a.stands;
         if (a.view) view.view = a.view;
         if (a.fit) view.fit = true;
         if (a.fill_window !== undefined) view.fill = a.fill_window;
@@ -535,9 +540,12 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         const r = await fetch(`${BASE}/api/view`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(view) });
         const j = (await r.json()) as { windows?: number; shown?: string; error?: string };
         if (!r.ok) return text(`Woodchuck refused that: ${j.error ?? r.status}`);
-        // The space between pieces is kept with the design, window or no window.
-        if (!j.windows && a.spacing_mm !== undefined)
-          return text(`No Woodchuck window is open. The design keeps the space between pieces (${a.spacing_mm === "usual" ? "the usual one" : `${Math.round(a.spacing_mm)} mm`}), so woodchuck_picture shows it, but nothing else changed.`);
+        // These two are kept with the design, window or no window.
+        const kept = [
+          ...(a.stands ? [a.stands === "free" ? "the piece free in the room" : "the piece against a wall"] : []),
+          ...(a.spacing_mm !== undefined ? [`the space between pieces (${a.spacing_mm === "usual" ? "the usual one" : `${Math.round(a.spacing_mm)} mm`})`] : []),
+        ];
+        if (!j.windows && kept.length) return text(`No Woodchuck window is open. The design keeps ${kept.join(" and ")}, so woodchuck_picture shows it, but nothing else changed.`);
         if (!j.windows) return text(`No Woodchuck window is open, so nothing changed. Open ${BASE} in a browser on this computer, then try again.`);
         const orbiting = view.orbit === "start" ? ' It keeps turning until you send orbit "stop", or the woodworker takes the camera.' : "";
         return text(`The Woodchuck window now shows ${j.shown}.${orbiting}`);

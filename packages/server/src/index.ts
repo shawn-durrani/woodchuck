@@ -47,6 +47,8 @@ import {
   workshopDrawings,
   cuttingPlan,
   type Op,
+  STANDS,
+  type Stands,
   type ViewCommand,
   type ViewName,
 } from "@woodchuck/core";
@@ -254,6 +256,7 @@ export function createApp(opts: {
       has_openai_key: opts.blend !== undefined || !!process.env.OPENAI_API_KEY,
       backdrop: p.backdrop ?? null,
       spacing_mm: p.spacing_mm ?? null,
+      stands: p.free ? "free" : "wall",
       build,
       tool_requests: store.toolRequests(),
       // The repository GitHub acts in, or null while it's off.
@@ -405,14 +408,21 @@ export function createApp(opts: {
       return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     };
     const project = store.project;
-    /** Keeps the space between pieces side by side with the design. The same one again writes nothing. */
-    const space = (mm: number | "usual") => {
-      const next = mm === "usual" ? undefined : mm;
-      if (next === project.spacing_mm) return;
-      project.spacing_mm = next;
-      project.saveSettings();
+    /** Keeps how the design is shown with it. The same again writes nothing, and one that can't be written changes nothing. */
+    const keep = <K extends "free" | "spacing_mm">(key: K, next: (typeof project)[K]) => {
+      const was = project[key];
+      if (next === was) return;
+      project[key] = next;
+      try {
+        project.saveSettings();
+      } catch (e) {
+        project[key] = was;
+        throw e;
+      }
       broadcastState();
     };
+    const stand = (where: Stands) => keep("free", where === "free");
+    const space = (mm: number | "usual") => keep("spacing_mm", mm === "usual" ? undefined : mm);
     const route = `${req.method} ${url.pathname}`;
 
     try {
@@ -494,7 +504,8 @@ export function createApp(opts: {
             const waiting = [...store.project.chat].reverse().find((c) => c.kind === "preview" && c.status === "proposed");
             if (!waiting) return fail(400, "There's no preview waiting to show");
           }
-          // Kept with the design, so every window and picture of it shows the same space.
+          // Kept with the design, so every window and picture of it matches.
+          if (view.stands) stand(view.stands);
           if (view.spacingMm !== undefined) space(view.spacingMm);
           return json(200, { ok: true, windows: showInWindows(view), shown: describeView(view, (id) => items.find((i) => i.id === id)?.label ?? id) });
         }
@@ -994,6 +1005,14 @@ export function createApp(opts: {
           delete project.backdrop;
           project.save();
           broadcastState();
+          return json(200, { ok: true });
+        }
+        // Against a wall, or free in the room, from the Look menu.
+        case "POST /api/stands": {
+          const b = await body();
+          if (b.slug !== project.slug) return fail(409, "That design isn't open any more");
+          if (!STANDS.includes(b.stands as Stands)) return fail(400, `stands must be one of ${STANDS.join(", ")}`);
+          stand(b.stands as Stands);
           return json(200, { ok: true });
         }
         // The space between pieces side by side, from the slider. It's how they're shown, so it's no change to the design.

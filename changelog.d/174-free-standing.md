@@ -1,0 +1,1 @@
+- In the Finished look, choose whether a piece stands against a wall or free in the room. Free, no wall gets in the way as you turn it, and every side is lit. Each design keeps its own choice, and pictures of it match. Shadows also stay soft when the room changes size, such as when you stand pieces side by side. (#174)
