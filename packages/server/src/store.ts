@@ -178,15 +178,17 @@ export interface Compaction {
 }
 
 /**
- * Where the API refused a request over a summary it carried. Every summary
- * stored before then is left out of later requests, which carry the chat in
- * full from the saved messages instead.
+ * Where the API refused a request over a summary or a web look-up it
+ * carried. Later requests leave out what was stored before then. In place
+ * of a summary they carry the chat in full from the saved messages.
  */
 export interface Refused {
   /** The API's own summaries in the first this many saved messages are left out. */
   messages: number;
   /** The first this many summaries from between turns are left out. */
   compactions: number;
+  /** Web look-ups in the first this many saved messages are left out, when the API refused one. */
+  lookups?: number;
   at: string;
 }
 

@@ -24,14 +24,16 @@ const blocksOf = (m: Message): Block[] => (typeof m.content === "string" ? [{ ty
 
 /**
  * The result for a web tool that Anthropic's side never got to run. Only
- * the API runs those, and its own error result is the one form it takes.
+ * the API runs those, and its own error result is the one form it takes. A
+ * search or a page read says who called it. The API refuses that on the
+ * result of any other tool.
  */
 function neverRan(call: Anthropic.Beta.BetaServerToolUseBlockParam): Block {
   return {
     type: `${call.name}_tool_result`,
     tool_use_id: call.id,
     content: { type: `${call.name}_tool_result_error`, error_code: "unavailable" },
-    ...(call.caller ? { caller: call.caller } : {}),
+    ...(call.caller && (call.name === "web_search" || call.name === "web_fetch") ? { caller: call.caller } : {}),
   } as unknown as Block;
 }
 

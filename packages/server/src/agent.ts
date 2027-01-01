@@ -165,6 +165,100 @@ A size the woodworker asked for is a requirement, so keep it exactly as given ev
 
 Write the summary as text only. Don't call any tools.`;
 
+/** The result blocks that say who called them. The API refuses a caller on any other result. */
+const RESULTS_WITH_CALLER: ReadonlySet<string> = new Set(["web_search_tool_result", "web_fetch_tool_result"]);
+
+/** The call a look-up's block was made by, when code Claude ran made it. */
+function madeBy(block: { caller?: unknown }): string | null {
+  const id = (block.caller as { tool_id?: unknown } | null | undefined)?.tool_id;
+  return typeof id === "string" ? id : null;
+}
+
+/** Whether a block is the result of one of Anthropic's own tools, such as a search, and not of a design tool. */
+function answersLookup(block: Anthropic.Beta.BetaContentBlockParam): block is Anthropic.Beta.BetaContentBlockParam & { tool_use_id: string } {
+  return "tool_use_id" in block && block.type !== "tool_result";
+}
+
+/** Whether a message only hands back tool results, which a look-up can stay open across. */
+function onlyResults(message: Anthropic.Beta.BetaMessageParam): boolean {
+  if (message.role === "assistant" || !Array.isArray(message.content)) return false;
+  return message.content.every((b) => b.type === "tool_result");
+}
+
+/**
+ * The messages with no half of a web look-up in them. A look-up is a call,
+ * its result, and sometimes more look-ups made by the call. Its result can
+ * arrive in the reply after the one that made the call, so a chat sent from
+ * a summary onwards can start between the two, and the API refuses a chat
+ * like that. A result with no call goes, since the summary already covers
+ * it. So does a call whose result never came, unless Claude's reply is
+ * still going and it can yet arrive. A caller the API doesn't take on a
+ * result goes too, which an earlier mend of a stopped step could save.
+ * Messages with nothing to mend are passed through as they are.
+ */
+export function wholeLookups(messages: readonly Anthropic.Beta.BetaMessageParam[]): Anthropic.Beta.BetaMessageParam[] {
+  const answered = new Set(messages.flatMap((m) => (m.role === "assistant" && Array.isArray(m.content) ? m.content.filter(answersLookup).map((b) => b.tool_use_id) : [])));
+  // The last reply's look-ups can still be running while its design tools' results go back.
+  const last = messages.findLastIndex((m) => m.role === "assistant");
+  const running = messages.slice(last + 1).every(onlyResults) ? last : -1;
+  const calls = new Set<string>();
+  const out: Anthropic.Beta.BetaMessageParam[] = [];
+  for (const [i, m] of messages.entries()) {
+    if (m.role !== "assistant" || !Array.isArray(m.content)) {
+      out.push(m);
+      continue;
+    }
+    let mended = false;
+    const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+    for (const b of m.content) {
+      const from = madeBy(b as { caller?: unknown });
+      const half =
+        (from !== null && !calls.has(from)) || (answersLookup(b) ? !calls.has(b.tool_use_id) : b.type === "server_tool_use" && !answered.has(b.id) && i !== running);
+      if (half) {
+        mended = true;
+      } else if (answersLookup(b) && "caller" in b && !RESULTS_WITH_CALLER.has(b.type)) {
+        const { caller: _, ...rest } = b as typeof b & { caller?: unknown };
+        content.push(rest as Anthropic.Beta.BetaContentBlockParam);
+        mended = true;
+      } else {
+        if (b.type === "server_tool_use") calls.add(b.id);
+        content.push(b);
+      }
+    }
+    if (!mended && content.length) out.push(m);
+    else if (holdsWords(content)) out.push({ ...m, content });
+  }
+  return out;
+}
+
+/** Whether what's left of a reply is worth sending: anything but thinking. */
+function holdsWords(content: readonly Anthropic.Beta.BetaContentBlockParam[]): boolean {
+  return content.some((b) => b.type !== "thinking" && b.type !== "redacted_thinking");
+}
+
+/**
+ * A message with every web look-up taken out, for a chat the API refuses
+ * over one. Claude's words, its design steps and the woodworker's messages
+ * all stay. A reply that held nothing else is left empty.
+ */
+export function withoutLookups(message: Anthropic.Beta.BetaMessageParam): Anthropic.Beta.BetaMessageParam {
+  if (message.role !== "assistant" || !Array.isArray(message.content)) return message;
+  const content = message.content.filter((b) => b.type !== "server_tool_use" && !answersLookup(b));
+  if (content.length === message.content.length) return message;
+  return { ...message, content: holdsWords(content) ? content : [] };
+}
+
+/** The API's own words for why it refused a request, without the rest of its reply. */
+function refusalWords(e: unknown): string {
+  const why = (e as { error?: { error?: { message?: unknown } } }).error?.error?.message;
+  return typeof why === "string" ? why : (e as Error).message;
+}
+
+/** Whether the API refused a request over a web look-up it carried, such as a result with no call. A design tool's call is never the reason. */
+export function refusedLookup(e: unknown): boolean {
+  return e instanceof Anthropic.BadRequestError && /source tool|server_tool_use|[a-z]_tool_result|caller/i.test(refusalWords(e));
+}
+
 /** Whether a message holds a summary block. */
 function holdsSummary(message: Anthropic.Beta.BetaMessageParam): boolean {
   return Array.isArray(message.content) && message.content.some((b) => b.type === "compaction");
@@ -232,15 +326,49 @@ export function summaryBase(messages: Anthropic.Beta.BetaMessageParam[], compact
  * place of the saved messages it covers. One the API wrote inside a request
  * is already in its place in the saved chat. A request carries one summary
  * at most, and never one the API refused, so the summaries from before a
- * refusal are taken out and the messages they stood in for go instead.
+ * refusal are taken out and the messages they stood in for go instead. No
+ * request carries half a look-up, whichever way the chat is cut.
  */
 export function sendable(messages: Anthropic.Beta.BetaMessageParam[], compactions: readonly Compaction[] = [], refused: Refused | null = null): Anthropic.Beta.BetaMessageParam[] {
+  return wholeLookups(fromLatestSummary(withoutRefusedLookups(messages, refused), compactions, refused));
+}
+
+/**
+ * The messages without the look-ups saved before the API refused one. A
+ * message keeps its place even with nothing left in it, since the summaries
+ * count by place.
+ */
+function withoutRefusedLookups(messages: Anthropic.Beta.BetaMessageParam[], refused: Refused | null): Anthropic.Beta.BetaMessageParam[] {
+  const upto = refused?.lookups ?? 0;
+  return upto ? messages.map((m, i) => (i < upto ? withoutLookups(m) : m)) : messages;
+}
+
+/** The first `upto` messages in full, with no summary in them, for a summary of the whole chat. */
+export function wholeChat(messages: Anthropic.Beta.BetaMessageParam[], upto: number, refused: Refused | null = null): Anthropic.Beta.BetaMessageParam[] {
+  return wholeLookups(withoutSummaries(withoutRefusedLookups(messages.slice(0, upto), refused)));
+}
+
+/** The chat from its latest summary on, before any half look-up is taken out. */
+function fromLatestSummary(messages: Anthropic.Beta.BetaMessageParam[], compactions: readonly Compaction[], refused: Refused | null): Anthropic.Beta.BetaMessageParam[] {
   const summary = onDemandSummary(messages, compactions, refused);
   if (summary) return [{ role: "assistant", content: [summary.block] }, ...withoutSummaries(messages.slice(summary.upto))];
   const from = refused?.messages ?? 0;
   const at = thresholdSummaryAt(messages, from);
-  if (at >= 0) return messages.slice(at);
+  if (at >= 0) return [fromSummary(messages[at]!), ...messages.slice(at + 1)];
   return [...withoutSummaries(messages.slice(0, from)), ...messages.slice(from)];
+}
+
+/**
+ * A reply that holds a summary, from its latest summary on. The API reads
+ * nothing before the summary, but it still checks it, and refuses a result
+ * whose call was in an earlier message that's no longer sent.
+ */
+function fromSummary(message: Anthropic.Beta.BetaMessageParam): Anthropic.Beta.BetaMessageParam {
+  const content = message.content as Anthropic.Beta.BetaContentBlockParam[];
+  const at = content.findLastIndex((b) => b.type === "compaction");
+  // A design tool's call before the summary still needs its place, since its result comes after.
+  if (at <= 0 || content.slice(0, at).some((b) => b.type === "tool_use")) return message;
+  return { ...message, content: content.slice(at) };
 }
 
 /**
@@ -269,6 +397,10 @@ export interface Asked {
   size: number;
 }
 const NO_KEY = "Claude couldn't sign in. Put your Anthropic API key in .env as ANTHROPIC_API_KEY and restart the app.";
+
+/** What the woodworker reads when the API won't take a request. The API's own words go to the log. */
+const REFUSED =
+  "Claude couldn't read this chat, so it stopped. Your design is safe, and everything in it still works by hand. Send your message again. If it keeps happening, duplicate the design from its menu: the copy starts a fresh chat, and this one stays as it is.";
 
 /** Whether the SDK has a key or token to use. */
 export function hasCredentials(): boolean {
@@ -975,20 +1107,16 @@ export class Turn {
     try {
       for (let round = 0; round < MAX_ROUNDS && !this.stopped; round++) {
         let next = request();
-        let reply: Awaited<ReturnType<Turn["ask"]>>;
-        try {
-          reply = await this.ask(project, next.body);
-        } catch (e) {
-          // A stored summary the API refuses would refuse every request
-          // after it too. The request goes again once, with the chat in full
-          // from the saved messages, and so does every later one.
-          if (this.stopped || !refusedSummary(e) || !next.sent.some(holdsSummary)) throw e;
-          project.refused = { messages: project.messages.length, compactions: project.compactions.length, at: now() };
-          project.save();
-          const why = (e as { error?: { error?: { message?: unknown } } }).error?.error?.message;
-          console.log(`The API refused this chat's stored summary, so the chat goes out in full from now on (${typeof why === "string" ? why : (e as Error).message}).`);
-          next = request();
-          reply = await this.ask(project, next.body);
+        let reply: Awaited<ReturnType<Turn["ask"]>> | null = null;
+        while (!reply) {
+          try {
+            reply = await this.ask(project, next.body);
+          } catch (e) {
+            // A stored summary or look-up the API refuses would refuse every
+            // request after it too, so later ones leave it out.
+            if (this.stopped || !this.leaveOut(project, next, e)) throw e;
+            next = request();
+          }
         }
         const { message, timing, body } = reply;
         const { sent, summarised, upto, base, effort } = next;
@@ -1194,7 +1322,10 @@ export class Turn {
       } else if (e instanceof Anthropic.RateLimitError) {
         this.fail(project, job, "Claude is rate limited right now. Try again in a minute.");
       } else if (e instanceof Anthropic.APIError) {
-        this.fail(project, job, `Claude's API returned an error (${e.status ?? "no status"}): ${e.message}`);
+        if (refusedLookup(e) || refusedSummary(e)) {
+          console.log(`The API refused a request (${refusalWords(e)}).`);
+          this.fail(project, job, REFUSED);
+        } else this.fail(project, job, `Claude's API returned an error (${e.status ?? "no status"}): ${refusalWords(e)}`);
       } else if (/authentication method|api ?key/i.test((e as Error).message)) {
         this.fail(project, job, NO_KEY);
       } else {
@@ -1223,6 +1354,29 @@ export class Turn {
       // ready for the next turn, which never waits for it.
       this.summaries?.start(this.client, this.asked, compactIdleAt());
     }
+  }
+
+  /**
+   * Marks what the API refused in a request, so the next one leaves it out:
+   * a stored summary, whose messages go in full instead, or the chat's web
+   * look-ups. The saved chat keeps both. Returns false when the refusal is
+   * about something else, or there's nothing left to leave out, so a
+   * request is never sent the same way twice.
+   */
+  private leaveOut(project: Project, next: NextRequest, e: unknown): boolean {
+    const before: Refused = project.refused ?? { messages: 0, compactions: 0, at: now() };
+    const upto = project.messages.length;
+    if (refusedSummary(e) && next.sent.some(holdsSummary)) {
+      project.refused = { ...before, messages: upto, compactions: project.compactions.length, at: now() };
+      console.log(`The API refused this chat's stored summary, so the chat goes out in full from now on (${refusalWords(e)}).`);
+    } else if (refusedLookup(e) && next.sent.some((m) => withoutLookups(m) !== m)) {
+      // A reply that's paused on a look-up can't carry on without it.
+      if (next.sent.at(-1)?.role === "assistant") return false;
+      project.refused = { ...before, lookups: upto, at: now() };
+      console.log(`The API refused a web look-up in this chat, so the ones so far are left out from now on (${refusalWords(e)}).`);
+    } else return false;
+    project.save();
+    return true;
   }
 
   /**

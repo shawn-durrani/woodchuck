@@ -229,6 +229,16 @@ describe("a web search the API hadn't finished", () => {
   });
 });
 
+describe("the result a stopped web tool gets", () => {
+  it("says who called it only for a search or a page read, since the API refuses that on the others", async () => {
+    const by = { caller: { type: "direct" } };
+    const store = reopened([asked, claude({ ...server("s1"), ...by }, { ...server("s2", "bash_code_execution"), ...by })]);
+    await send(store, "Carry on");
+    const given = store.project.messages.flatMap((m) => (Array.isArray(m.content) ? (m.content as unknown as Block[]) : [])).filter((b) => b.tool_use_id);
+    expect(given).toEqual([expect.objectContaining({ type: "web_search_tool_result", ...by }), expect.not.objectContaining(by)]);
+  });
+});
+
 describe("a chat with nothing cut short", () => {
   it("is sent byte for byte as it was saved", async () => {
     const healthy = [
