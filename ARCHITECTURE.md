@@ -864,15 +864,33 @@ The finished view draws grain from each species' own figures, such as ring
 spacing and ply thickness. Nothing is a photo of wood, so there's nothing
 to license.
 
-A finish can fade through two or three colours, one of which can be bare
-timber. It's stored as one line of text in the same place as a single
+### Fades lay one oil over another
+
+A finish can fade through two to four colours, and bare timber can be one
+of them. It's stored as one line of text in the same place as a single
 colour, so history, undo and copies needed no change. A fade runs towards
 one face of the part, or of the whole piece, so a top and its legs can
-share one. The 3D view works out the wood under both colours at each point
-and mixes them in linear light, so the grain runs on through the change.
-The plan views draw the same mix as a gradient. The oil needed counts each
-colour by the share of the face it covers. A real fade overlaps its colours,
-so allow a little more.
+share one. Its colours spread evenly, or each has its own start, end,
+softness and strength.
+
+The colours go on in order, each as a see-through film over the last. A
+film lets through a share of the light from what's under it and adds its
+pigment's own colour, using the same tint, cover and pigment as a single
+colour. The lower colour and the grain show through an overlap, and
+swapping the order changes it. A film at half strength, or halfway out to
+bare timber, looks halfway. Where two edges meet, the films together cover
+the wood as well as one does, since a pale line between them would look
+wrong. The cover figures come from Douglas fir, so an overlap on another timber is an
+estimate until you check it on a test piece.
+
+The 3D view works this out at each point in linear light, so the grain runs
+on through the change. The plan views, the strip in the Finish tab and the
+average colour all come from `layFilms` in `finishes.ts`. The 3D view's
+shader copies it, and a change to one has to go in the other. The oil
+needed counts each colour by how much of the face it covers and how
+strongly, so an overlap counts both.
+
+### Two colours can share the grain
 
 A finish can also put one colour in the grain lines and another between
 them. On a real board, the first colour soaks in, the flats are sanded back
@@ -882,6 +900,8 @@ figures are judged by eye rather than measured, so the app says to try a
 sample. Seen from far off, lines finer than a pixel settle into streaks,
 which keeps them from shimmering. The plan views draw stripes, wider than
 the real lines so they show at that size.
+
+### A finish can cover every exposed surface
 
 A finish can go on every exposed surface at once. Those are the ones you can
 see from outside with the doors and drawers shut. Points on each face look

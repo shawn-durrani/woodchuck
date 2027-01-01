@@ -247,10 +247,20 @@ export const TOOLS: Tool[] = [
         fade: {
           ...obj(
             {
-              colours: { type: "array", items: { type: "string" }, description: 'Two or three colours in order, named as for finish. "raw" is bare timber' },
+              colours: { type: "array", items: { type: "string" }, description: 'Two to four colours in the order they go on, named as for finish. Each lies over the one before as a see-through film, so order matters where they meet. "raw" is bare timber' },
               towards: { type: "string", enum: [...FACES], description: 'The face the last colour ends up at. "bottom", the default, runs down' },
               at_pct: { type: "number", description: "Where the middle of the change sits, as a percentage of the way from the first colour's end. Default 50" },
-              soft_pct: { type: "number", description: "How much of the length the change takes, as a percentage: 100, the default, is all of it, and 0 a hard line. Three colours take at least 10" },
+              soft_pct: { type: "number", description: "How much of the length the change takes, as a percentage: 100, the default, is all of it, and 0 a hard line. Three or four colours take at least 10" },
+              each: {
+                type: "array",
+                items: obj({
+                  from_pct: { type: "number", description: "Where this colour starts along the fade. 0 has it on in full from the fade's start" },
+                  to_pct: { type: "number", description: "Where it ends, above from_pct. 100 has it on in full to the fade's end" },
+                  soft_pct: { type: "number", description: "How much of the length each of its edges takes. 0 is a hard line" },
+                  strength_pct: { type: "number", description: "How thickly it goes on. 100 is the full colour, and less lets more of what's under it show through" },
+                }, []),
+                description: "Settings for each colour, one entry per colour in the same order, from 0 to 100. Use it to overlap colours or thin one. {} or a value left out keeps the even spread's. Leave out each for an even spread",
+              },
               across: { type: "string", enum: ["part", "piece"], description: "part runs over each target's own length. piece runs once over the whole piece, so a top and its legs share one fade. Default: piece for a material or piece:exposed, otherwise part" },
             },
             ["colours"],

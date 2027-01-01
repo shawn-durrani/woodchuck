@@ -893,8 +893,17 @@ li.version {
   border: 1px solid var(--t-edge2);
 }
 .fade-colours {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
+}
+/* Where one colour goes along the fade, and how thickly. */
+.fade-reach {
+  align-self: stretch;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 3px;
+  border: 1px solid var(--t-edge2);
 }
 .fade-colour {
   flex: 1;

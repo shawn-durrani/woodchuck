@@ -166,9 +166,14 @@ small lights standing in for a window or a lamp have to add up to the whole
 of it, and come out the same every time. How it looks on screen is checked
 by eye.
 
+#### Fades, grain and exposed surfaces
+
 Fades are tested on an invented table and post. A fade has to start on its
 first colour and end on its last, change only inside its band, and read back
-from its stored text the same. In a view, its gradient has to run from one
+from its stored text the same. With settings on each colour, every one has to
+go where it's told. Overlapped colours have to come out different in the other
+order, cover the wood where their edges meet, and match a single colour when
+only one is on. In a view, its gradient has to run from one
 end of the part to the other, or of the piece. In the 3D view's wood, two
 parts that meet have to agree on how far along the fade they are. The oil
 has to be shared between the colours, with none for bare timber.

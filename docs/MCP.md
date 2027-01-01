@@ -54,7 +54,7 @@ there. The finer points of a tool go in the descriptions of its inputs.
 | `woodchuck_progress` | Says at once what Woodchuck's Claude is doing, its steps and time so far, whether it waits on the woodworker, and its reply once it's done. |
 | `woodchuck_reply` | Waits a few seconds for the latest request to finish, then gives what Claude said and did, or how it's going. |
 | `woodchuck_preview` | Applies the preview Woodchuck's Claude is showing, or says not now. |
-| `woodchuck_finish` | Changes colours straight away, through the same operation as the Finish tab, mid-build too. It takes one colour, a fade through two or three, or two colours in the grain. Woodchuck's Claude is told after its current step. |
+| `woodchuck_finish` | Changes colours straight away, through the same operation as the Finish tab, mid-build too. It takes one colour, a fade through up to four, or two colours in the grain. Woodchuck's Claude is told after its current step. |
 | `woodchuck_variation` | Lists, adds, picks, renames and deletes the design's colour variations. Each is one undo step. |
 | `woodchuck_set_param` | Sets parameters the design already has straight away, mid-build too, as one undo step. A change over 20%, or to zero or less, waits for the woodworker's yes. Woodchuck's Claude is told after its current step. |
 | `woodchuck_colours` | Lists the Linolie and Osmo colours by number and name. |
@@ -108,6 +108,11 @@ finish, and every other exposed surface takes it.
 A fade over them runs across the whole piece unless you ask for each part
 on its own. To turn the fade, send it again with the new direction and the
 same `except`. Any fade already over the whole piece is replaced.
+
+A fade takes two to four colours, in the order they go on. To overlap them
+or thin one, give `each`, with one entry for each colour. An entry can set
+`from_pct`, `to_pct`, `soft_pct` and `strength_pct`, and whatever it leaves
+out stays where an even spread puts it.
 
 ## Comparing colours side by side
 

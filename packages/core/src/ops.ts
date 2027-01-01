@@ -85,7 +85,7 @@ export type Op =
   | ({ op: "add_unverified_box" } & UnverifiedBox)
   | { op: "set_plan"; plan: Plan }
   | { op: "set_plan_status"; status: Plan["status"] }
-  | { op: "set_finish"; targets: string[]; finish?: string | null; fade?: { colours: string[]; towards?: Face; at_pct?: number; soft_pct?: number; across?: "part" | "piece" }; grain?: { lines: string; between: string }; except?: string[]; /** The colour variation to finish, or the one it's on. */ variation?: string }
+  | { op: "set_finish"; targets: string[]; finish?: string | null; fade?: { colours: string[]; towards?: Face; at_pct?: number; soft_pct?: number; across?: "part" | "piece"; /** Settings for each colour, in order. */ each?: { from_pct?: number; to_pct?: number; soft_pct?: number; strength_pct?: number }[] }; grain?: { lines: string; between: string }; except?: string[]; /** The colour variation to finish, or the one it's on. */ variation?: string }
   /** Adds, picks, renames or deletes a colour variation. add copies the one it's on, or the one named, and moves to the copy. */
   | { op: "set_variation"; action: VariationAction; variation?: string; name?: string }
   | {

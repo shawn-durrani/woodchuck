@@ -134,11 +134,11 @@ would be lost.
   the Finished look draws its grain in a room lit by a window, an evening
   lamp or workshop tubes. Hold still and the shadows soften as they would
   in the real room.
-- **Fade a colour across the piece.** Run a fade through two or three
-  colours, or to bare timber, or put one colour in the grain and another
-  between. A finish can cover every surface you'll see, and you tap off the
-  ones you want left bare. The model changes as you drag, and a drag is one
-  undo.
+- **Fade a colour across the piece.** Run a fade through up to four colours
+  or bare timber, set where each goes and how strong it is, and the lower
+  one shows through an overlap. Or put one colour in the grain and another
+  between. A finish can cover every surface you'll see, and you tap off any
+  you want bare. The model changes as you drag, and a drag is one undo.
 - **Compare colours side by side.** Copy the piece's colours, change the
   copy, and stand them in a row. Name each one, and open any one's drawers
   and doors with the rest in view. They share every size, so a change to

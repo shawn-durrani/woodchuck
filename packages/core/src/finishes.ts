@@ -15,8 +15,10 @@
 //
 // A finish can also fade from one colour to the next, or to bare timber. A
 // fade is stored as one line of text, like any other finish, so history,
-// undo and copies treat it the same. `Fade` says what's in it. A two-colour
-// grain finish is stored the same way, and `GrainFinish` says what's in it.
+// undo and copies treat it the same. `Fade` says what's in it. Its colours
+// go on in order, each over the last, and `layFilms` works out what shows
+// through. A two-colour grain finish is stored the same way, and
+// `GrainFinish` says what's in it.
 
 import { SPECIES, speciesOf, type Species } from "./species.js";
 import { FACE_AXIS, FACE_IS_MAX, FACES, type Design, type Face } from "./types.js";
@@ -238,23 +240,37 @@ const GRAIN = "grain:";
 const isColour = (id: string) => id === RAW || lookupFinish(id) !== null;
 
 /** The most colours one fade runs through. */
-export const MAX_FADE_COLOURS = 3;
+export const MAX_FADE_COLOURS = 4;
+
+/** Where one colour of a fade goes, and how thickly. All are percentages, and the first three are of the fade's length. */
+export interface FadeReach {
+  /** Where it starts. From 0, it's on in full from the fade's start. */
+  from_pct: number;
+  /** Where it ends. To 100, it's on in full to the fade's end. */
+  to_pct: number;
+  /** How long each of its edges takes to come in or die away, centred on where it starts or ends. 0 is a hard line. */
+  soft_pct: number;
+  /** How thickly it goes on. 100 is the full colour on the card, and less lets more of what's under it through. */
+  strength_pct: number;
+}
 
 /** A finish that runs from one colour to the next, over each part or the whole piece. */
 export interface Fade {
-  /** Two or three finish ids, in order. "raw" is bare timber. */
+  /** Two to four finish ids, in the order they go on, so a later one lies over an earlier. "raw" is bare timber, which puts nothing on. */
   colours: string[];
-  /** The face the last colour ends up at, so "bottom" runs down. */
+  /** The face the fade ends up at, so "bottom" runs down. */
   towards: Face;
-  /** Where the middle of the change sits, as a percentage of the way from the start. */
+  /** Where the middle of an even change sits, as a percentage of the way from the start. */
   at_pct: number;
-  /** How much of the length the change takes, as a percentage. 0 is a hard line. */
+  /** How much of the length an even change takes, as a percentage. 0 is a hard line. */
   soft_pct: number;
   /** Runs over each part's own length, or over the whole piece as one. */
   across: "part" | "piece";
+  /** Each colour's own settings, in the order of the colours. Without them the colours spread evenly, by at_pct and soft_pct. */
+  each?: FadeReach[];
 }
 
-/** The least a fade through three colours can take, so its middle colour always shows. */
+/** The least an even fade through three or four colours can take, so the ones between its ends always show. */
 export const MIN_SOFT_THROUGH_PCT = 10;
 
 /** What a fade takes when it isn't told: an even change over the whole length, going down. */
@@ -271,7 +287,7 @@ export class FinishError extends Error {}
 export function fadeFinish(input: unknown, across: Fade["across"] = "part"): string {
   if (typeof input !== "object" || input === null || Array.isArray(input)) throw new FinishError('A fade must be an object, such as {"colours": ["moskva", "gent"], "towards": "bottom"}');
   const f = input as Partial<Record<keyof Fade, unknown>>;
-  if (!Array.isArray(f.colours) || f.colours.length < 2 || f.colours.length > MAX_FADE_COLOURS) throw new FinishError(`A fade needs 2 or ${MAX_FADE_COLOURS} colours, in order, with "raw" for bare timber`);
+  if (!Array.isArray(f.colours) || f.colours.length < 2 || f.colours.length > MAX_FADE_COLOURS) throw new FinishError(`A fade needs 2 to ${MAX_FADE_COLOURS} colours, in order, with "raw" for bare timber`);
   const colours = f.colours.map((c) => {
     const id = normaliseFinish(String(c));
     if (!id || !isColour(id)) throw new FinishError(`"${String(c)}" isn't a colour a fade can use. Give a colour's name or number, or "raw"`);
@@ -288,15 +304,62 @@ export function fadeFinish(input: unknown, across: Fade["across"] = "part"): str
   const soft = Math.max(pct(f.soft_pct, "soft_pct", FADE_DEFAULTS.soft_pct), colours.length > 2 ? MIN_SOFT_THROUGH_PCT : 0);
   const over = f.across ?? across;
   if (over !== "part" && over !== "piece") throw new FinishError('A fade goes across each "part" or the whole "piece"');
-  return `${FADE}${over}:${String(towards)}:${pct(f.at_pct, "at_pct", FADE_DEFAULTS.at_pct)}:${soft}:${colours.join(">")}`;
+  const at = pct(f.at_pct, "at_pct", FADE_DEFAULTS.at_pct);
+  const list = colours.join(">");
+  if (f.each === undefined || f.each === null) return `${FADE}${over}:${String(towards)}:${at}:${soft}:${list}`;
+  if (!Array.isArray(f.each) || f.each.length !== colours.length) throw new FinishError("A fade's each needs one entry for each of its colours, in the same order");
+  // What a colour leaves out is where an even spread would put it.
+  const even = evenEach({ colours, at_pct: at, soft_pct: soft });
+  const each = f.each.map((e: unknown, i) => {
+    if (typeof e !== "object" || e === null || Array.isArray(e)) throw new FinishError('Each entry in a fade\'s each must be an object, such as {"from_pct": 20, "to_pct": 70}');
+    const given = e as Partial<Record<keyof FadeReach, unknown>>;
+    const r = Object.fromEntries(REACH.map((k) => [k, pct(given[k], k, even[i]![k])])) as unknown as FadeReach;
+    if (r.to_pct <= r.from_pct) throw new FinishError(`Colour ${i + 1} of the fade has to end after it starts, so its to_pct must be above its from_pct`);
+    return r;
+  });
+  return `${FADE}${over}:${String(towards)}:${EACH}:${each.map((r) => REACH.map((k) => r[k]).join(",")).join(">")}:${list}`;
+}
+
+const REACH = ["from_pct", "to_pct", "soft_pct", "strength_pct"] as const;
+
+/** Stands where an even fade's at_pct would, when each colour has settings of its own. */
+const EACH = "each";
+
+/**
+ * An even fade as settings on each colour, to start changing them from. They
+ * are whole numbers inside the fade, so an edge that ran partly off an end,
+ * or fell between two, moves a little. Only a colour that was on in full at
+ * an end starts from 0 or ends at 100, since those mean just that.
+ */
+export function evenEach(f: Pick<Fade, "colours" | "at_pct" | "soft_pct">): FadeReach[] {
+  const inside = (v: number) => Math.round(Math.min(Math.max(v * 100, 1), 99));
+  return evenFilms(f).map(({ from, to, soft }) => {
+    const reach = (from_pct: number, to_pct: number, soft_pct = Math.round(soft * 100)): FadeReach => ({ from_pct, to_pct, soft_pct, strength_pct: 100 });
+    // A colour that lies wholly off one end keeps the least sliver there.
+    if (to + soft / 2 <= 0) return reach(0, 1, 0);
+    if (from - soft / 2 >= 1) return reach(99, 100, 0);
+    const start = from + soft / 2 <= 0 ? 0 : inside(from);
+    const end = to - soft / 2 >= 1 ? 100 : inside(to);
+    if (end > start) return reach(start, end);
+    return start > 1 ? reach(start - 1, start) : reach(start, start + 1);
+  });
 }
 
 /** Reads a stored fade back, or null when the finish isn't one. */
 export function parseFade(id: string | undefined): Fade | null {
   if (!id?.startsWith(FADE)) return null;
   const [across, towards, at, soft, list, ...rest] = id.slice(FADE.length).split(":");
-  if (list === undefined || rest.length || !/^\d+$/.test(at!) || !/^\d+$/.test(soft!)) return null;
-  const fade: Fade = { colours: list.split(">"), towards: towards as Face, at_pct: Number(at), soft_pct: Number(soft), across: across as Fade["across"] };
+  if (list === undefined || rest.length) return null;
+  const fade: Fade = { colours: list.split(">"), towards: towards as Face, at_pct: FADE_DEFAULTS.at_pct, soft_pct: FADE_DEFAULTS.soft_pct, across: across as Fade["across"] };
+  if (at === EACH) {
+    const each = soft!.split(">").map((r) => r.split(","));
+    if (each.some((r) => r.length !== REACH.length || r.some((v) => !/^\d+$/.test(v)))) return null;
+    fade.each = each.map((r) => Object.fromEntries(REACH.map((k, i) => [k, Number(r[i])])) as unknown as FadeReach);
+  } else {
+    if (!/^\d+$/.test(at!) || !/^\d+$/.test(soft!)) return null;
+    fade.at_pct = Number(at);
+    fade.soft_pct = Number(soft);
+  }
   try {
     // Written the one way it can be, so the same fade is always the same text.
     return fadeFinish(fade) === id ? fade : null;
@@ -369,24 +432,69 @@ export function grainNote(s: Species): string | null {
   return null;
 }
 
-/** The stretch of a fade its colours change over, as shares of the length. A soft one near an end runs off it. */
-export function fadeBand(f: Pick<Fade, "at_pct" | "soft_pct">): [number, number] {
-  return [(f.at_pct - f.soft_pct / 2) / 100, (f.at_pct + f.soft_pct / 2) / 100];
+/** Where one colour's film runs along a fade, as shares of the length, and how thick it is, where 1 is a full coat. */
+export interface FadeFilm {
+  from: number;
+  to: number;
+  soft: number;
+  strength: number;
 }
 
+/** Far enough off a fade's end that a film which starts or stops there never thins on it. The shader takes it as a number too. */
+const OFF_END = 100;
+
+/** An even fade's films. Each thins out just as the next comes in, and a soft one near an end runs off it. */
+function evenFilms(f: Pick<Fade, "colours" | "at_pct" | "soft_pct">): FadeFilm[] {
+  const changes = f.colours.length - 1;
+  const soft = f.soft_pct / 100 / changes;
+  const edge = (i: number) => f.at_pct / 100 + soft * (i - (changes - 1) / 2);
+  return f.colours.map((_, i) => ({ from: i === 0 ? -OFF_END : edge(i - 1), to: i === changes ? OFF_END : edge(i), soft, strength: 1 }));
+}
+
+/** A fade's films, in the order they go on. */
+export function fadeFilms(f: Fade): FadeFilm[] {
+  if (!f.each) return evenFilms(f);
+  return f.each.map((r) => ({ from: r.from_pct === 0 ? -OFF_END : r.from_pct / 100, to: r.to_pct === 100 ? OFF_END : r.to_pct / 100, soft: r.soft_pct / 100, strength: r.strength_pct / 100 }));
+}
+
+/** How far past an edge a place is: 0 before it, 1 after it, easing between so no line shows. */
+function pastEdge(along: number, at: number, soft: number): number {
+  if (soft < 1e-6) return along < at ? 0 : 1;
+  const x = Math.min(Math.max((along - at) / soft + 0.5, 0), 1);
+  return x * x * (3 - 2 * x);
+}
+
+/** How much of each colour's film is on at a place along a fade, from 0 at its start to 1 at its end, before its strength. An even fade's add up to 1. */
+function filmsOn(f: Fade, along: number): number[] {
+  return fadeFilms(f).map((r) => pastEdge(along, r.from, r.soft) * (1 - pastEdge(along, r.to, r.soft)));
+}
+
+/** How thickly each colour is on at a place along a fade, where 1 is a full coat. Colours that overlap can add up to more. */
+export function fadeAmounts(f: Fade, along: number): number[] {
+  const films = fadeFilms(f);
+  return filmsOn(f, along).map((on, i) => on * films[i]!.strength);
+}
+
+/** Steps a soft edge is drawn in, in a gradient. */
+const EDGE_STEPS = 10;
+
 /**
- * How much of each colour shows at a place along a fade, from 0 at its start
- * to 1 at its end. Each change eases in and out, so no colour shows a line.
- * The 3D view's shader works out the same mix.
+ * The stops a gradient needs to draw a fade: where each goes, and the place
+ * along the fade to take its colour from. The two differ only at a hard
+ * edge, which has one stop from each side of it.
  */
-export function fadeWeights(f: Fade, along: number): number[] {
-  const [lo, hi] = fadeBand(f);
-  const x = hi - lo < 1e-6 ? (along < lo ? 0 : 1) : Math.min(Math.max((along - lo) / (hi - lo), 0), 1);
-  const at = x * (f.colours.length - 1);
-  return f.colours.map((_, i) => {
-    const near = Math.max(0, 1 - Math.abs(at - i));
-    return near * near * (3 - 2 * near);
-  });
+export function fadeStops(f: Fade): { offset: number; along: number }[] {
+  const stops = new Map<string, { offset: number; along: number }>();
+  const add = (offset: number, along = offset) => offset >= 0 && offset <= 1 && stops.set(along.toFixed(7), { offset, along });
+  for (const r of fadeFilms(f)) {
+    for (const edge of [r.from, r.to]) {
+      if (r.soft < 1e-6) [-1e-6, 1e-6].forEach((side) => add(edge, edge + side));
+      else for (let i = 0; i <= EDGE_STEPS; i++) add(edge + r.soft * (i / EDGE_STEPS - 0.5));
+    }
+  }
+  add(0);
+  add(1);
+  return [...stops.values()].sort((a, b) => a.along - b.along);
 }
 
 /** The box round the whole piece, which a fade over the piece runs across. Decor and stand-ins don't count. */
@@ -421,13 +529,18 @@ function fadePlaces(f: Fade, p: Pick<DerivedPart, "nominal">, face: Face, piece?
   return Array.from({ length: FADE_SAMPLES }, (_, i) => place(lo + ((hi - lo) * (i + 0.5)) / FADE_SAMPLES));
 }
 
-/** Each colour's share of a set of places along a fade. */
-function fadeShares(f: Fade, places: number[]): number[] {
-  const at = places.map((t) => fadeWeights(f, t));
-  return f.colours.map((_, i) => at.reduce((s, w) => s + w[i]!, 0) / places.length);
+/** How much of each colour a set of places along a fade takes, where 1 is a full coat over all of them. */
+function fadeCoats(f: Fade, places: number[]): number[] {
+  const at = places.map((t) => fadeAmounts(f, t));
+  return f.colours.map((_, i) => at.reduce((s, a) => s + a[i]!, 0) / places.length);
 }
 
 const TOWARDS: Record<Face, string> = { top: "going up", bottom: "going down", left: "going left", right: "going right", front: "going forward", back: "going back" };
+
+/** One colour of a fade with settings of its own, such as "30 Gent from 40 to 100% with 20% soft edges". */
+function reachLabel(name: string, r: FadeReach): string {
+  return `${name} from ${r.from_pct} to ${r.to_pct}% with ${r.soft_pct === 0 ? "hard" : `${r.soft_pct}% soft`} edges${r.strength_pct === 100 ? "" : ` at ${r.strength_pct}% strength`}`;
+}
 
 /** "13 Amsterdam", "Raw timber", "a fade from 47 Moskva to 30 Gent, going down" or "32 Delft in the grain and 47 Moskva between". */
 export function finishLabel(id: string | undefined): string {
@@ -438,8 +551,10 @@ export function finishLabel(id: string | undefined): string {
   const fade = parseFade(id);
   if (fade) {
     const names = fade.colours.map(name);
+    const way = `${TOWARDS[fade.towards]}${fade.across === "piece" ? " over the whole piece" : ""}`;
+    if (fade.each) return `a fade ${way}, laid on in order: ${names.map((n, i) => (fade.colours[i] === RAW ? n : reachLabel(n, fade.each![i]!))).join(", then ")}`;
     const middle = names.length > 2 ? ` through ${names.slice(1, -1).join(" and ")}` : "";
-    return `a fade from ${names[0]}${middle} to ${names.at(-1)}, ${TOWARDS[fade.towards]}${fade.across === "piece" ? " over the whole piece" : ""}`;
+    return `a fade from ${names[0]}${middle} to ${names.at(-1)}, ${way}`;
   }
   const f = lookupFinish(id);
   if (!f) return id;
@@ -634,15 +749,64 @@ export function grainColours(s: Species, g: GrainFinish): { lines: string; betwe
   return { lines: toHex(lines), between: toHex(between), average: toHex(between.map((v, i) => v * (1 - LATE_SHARE) + lines[i]! * LATE_SHARE)) };
 }
 
-/** Adds up a fade's colours on a timber by how much of each there is. */
-function mixFade(s: Species, f: Fade, weights: number[]): string {
-  const lights = f.colours.map((c) => finishedLight(s, c));
-  return toHex([0, 1, 2].map((i) => lights.reduce((sum, l, k) => sum + l[i]! * weights[k]!, 0)));
+/** The least and the most light a film is taken to let through, so the sums below never divide by nothing. */
+export const FILM_LIGHT = [1e-5, 0.999] as const;
+
+/** One colour laid on a timber. */
+export interface Film {
+  colour: string;
+  /** How much of it is on here, from 0 to 1. Less than 1 is an edge, where it dies away. */
+  on: number;
+  /** How strong the whole film is, where 1 is the colour as the card has it. */
+  strength: number;
+}
+
+/**
+ * A timber with several colours laid over each other, in linear light. Each
+ * is a see-through film: it lets a share of the light from below through,
+ * and adds its pigment's own colour. One that's fully on gives what
+ * `applyFinish` would on whatever is under it. A film at half strength, or
+ * halfway out to bare timber, looks halfway.
+ *
+ * Where one colour's edge meets another's, each is a thinner film. Together
+ * they cover the wood as well as one whole film does, so no pale line shows
+ * between them, and the later one tints the earlier. Oil wets the wood it's
+ * on, which darkens it. The 3D view's shader works out the same.
+ */
+export function layFilms(s: Species, films: Film[]): [number, number, number] {
+  const laid = films.flatMap((f) => {
+    const c = lookupFinish(f.colour)?.colour;
+    return c && f.on > 0 && f.strength > 0 ? [{ ...f, c, pigment: toLinear(c.pigment) }] : [];
+  });
+  const on = Math.min(1, laid.reduce((sum, f) => sum + f.on, 0));
+  const dry = 1 - Math.min(1, laid.reduce((sum, f) => sum + (f.c.base === "raw" ? 0 : f.on * f.strength), 0));
+  const [raw, oiled] = [rawColour(s), oiledColour(s)];
+  return [0, 1, 2].map((i) => {
+    let wood = 1;
+    let colour = 0;
+    for (const f of laid) {
+      const whole = Math.min(Math.max(1 - f.strength * (1 - f.c.tint[i]! * (1 - f.c.cover)), FILM_LIGHT[0]), FILM_LIGHT[1]);
+      const through = (1 - on * (1 - whole)) ** (f.on / on);
+      wood *= through;
+      colour = colour * through + (f.pigment[i]! * f.c.cover * f.strength * (1 - through)) / (1 - whole);
+    }
+    return raw[i]! * Math.min(dry, wood) + oiled[i]! * Math.max(wood - dry, 0) + colour;
+  }) as [number, number, number];
+}
+
+/** The average of a fade's colour on a timber over some places along it. */
+function fadeAverage(s: Species, f: Fade, places: number[]): string {
+  const films = fadeFilms(f);
+  const lights = places.map((t) => {
+    const on = filmsOn(f, t);
+    return layFilms(s, f.colours.map((colour, i) => ({ colour, on: on[i]!, strength: films[i]!.strength })));
+  });
+  return toHex([0, 1, 2].map((i) => lights.reduce((sum, l) => sum + l[i]!, 0) / lights.length));
 }
 
 /** A fade's colour on a timber at a place along it, from 0 at its start to 1 at its end. */
 export function fadeColour(s: Species, f: Fade, along: number): string {
-  return mixFade(s, f, fadeWeights(f, along));
+  return fadeAverage(s, f, [along]);
 }
 
 /** The average colour of a species with a finish on it, as a hex colour. A fade gives the average along its length. */
@@ -652,7 +816,7 @@ export function finishedColour(speciesId: string | undefined, finishId: string |
   const grain = parseGrain(finishId);
   if (grain) return grainColours(s, grain).average;
   const fade = parseFade(finishId);
-  if (fade) return mixFade(s, fade, fadeShares(fade, Array.from({ length: FADE_SAMPLES }, (_, i) => (i + 0.5) / FADE_SAMPLES)));
+  if (fade) return fadeAverage(s, fade, Array.from({ length: FADE_SAMPLES }, (_, i) => (i + 0.5) / FADE_SAMPLES));
   return toHex(lookupFinish(finishId) ? finishedLight(s, finishId) : oiledColour(s));
 }
 
@@ -674,7 +838,7 @@ export function finishedFaceColour(
   const grain = parseGrain(id);
   if (grain) return grainColours(s, grain).average;
   const fade = parseFade(id);
-  if (fade) return mixFade(s, fade, fadeShares(fade, fadePlaces(fade, p, face, piece, at)));
+  if (fade) return fadeAverage(s, fade, fadePlaces(fade, p, face, piece, at));
   return toHex(finishedLight(s, id));
 }
 
@@ -689,8 +853,8 @@ export interface FinishUse {
 /**
  * How much of each finish the design needs, counting every face it's on. A
  * part with cuts counts the faces its cuts leave, and a box counts its six
- * rectangles. A fade counts each of its colours by the share of the face it
- * covers, and its bare timber takes none. Two colours in the grain each
+ * rectangles. A fade counts each of its colours by how much of the face it
+ * covers and how thickly, and its bare timber takes none. Two colours in the grain each
  * go over the whole face, since the first is sanded back off the flats.
  */
 export function finishSchedule(design: Design, parts: DerivedPart[]): FinishUse[] {
@@ -702,9 +866,9 @@ export function finishSchedule(design: Design, parts: DerivedPart[]): FinishUse[
     const fade = parseFade(id);
     const grain = parseGrain(id);
     const colours = fade?.colours ?? (grain ? [grain.lines, grain.between] : [id]);
-    const shares = fade ? fadeShares(fade, fadePlaces(fade, p, face, piece)) : colours.map(() => 1);
+    const coats = fade ? fadeCoats(fade, fadePlaces(fade, p, face, piece)) : colours.map(() => 1);
     colours.forEach((c, i) => {
-      if (c !== RAW && shares[i]! > 0) area.set(c, (area.get(c) ?? 0) + m2 * shares[i]!);
+      if (c !== RAW && coats[i]! > 0) area.set(c, (area.get(c) ?? 0) + m2 * coats[i]!);
     });
   };
   for (const p of parts) {

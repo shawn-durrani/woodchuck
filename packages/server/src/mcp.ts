@@ -19,7 +19,7 @@ import { pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { MAX_VARIATION_NAME, JOINT_TYPES, ORBIT_SPEED, SIDE_TABS, type JointType } from "@woodchuck/core";
+import { MAX_FADE_COLOURS, MAX_VARIATION_NAME, JOINT_TYPES, ORBIT_SPEED, SIDE_TABS, type JointType } from "@woodchuck/core";
 import { background, describe, hasReply, itemsAfter, progressText, type Item, type Progress } from "./progress.js";
 import type { AppState } from "./answers.js";
 import { READ_PARTS } from "./reads.js";
@@ -556,10 +556,22 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         finish: z.string().min(1).optional().describe("One colour. Give this, fade or grain, only one of them"),
         fade: z
           .object({
-            colours: z.array(z.string().min(1)).min(2).max(3).describe('Two or three colours in order, named as for finish. "raw" is bare timber'),
+            colours: z.array(z.string().min(1)).min(2).max(MAX_FADE_COLOURS).describe('Two to four colours in the order they go on, named as for finish. Each lies over the one before as a see-through film. "raw" is bare timber'),
             towards: z.enum(["left", "right", "bottom", "top", "back", "front"]).optional().describe("The face the last colour ends up at. Default bottom, so it runs down"),
             at_pct: z.number().min(0).max(100).optional().describe("Where the middle of the change sits, as a percentage of the way from the first colour's end. Default 50"),
-            soft_pct: z.number().min(0).max(100).optional().describe("How much of the length the change takes, as a percentage. 100, the default, is all of it, and 0 a hard line. Three colours take at least 10"),
+            soft_pct: z.number().min(0).max(100).optional().describe("How much of the length the change takes, as a percentage. 100, the default, is all of it, and 0 a hard line. Three or four colours take at least 10"),
+            each: z
+              .array(
+                z.object({
+                  from_pct: z.number().min(0).max(100).optional().describe("Where this colour starts along the fade. 0 has it on in full from the fade's start"),
+                  to_pct: z.number().min(0).max(100).optional().describe("Where it ends, above from_pct. 100 has it on in full to the fade's end"),
+                  soft_pct: z.number().min(0).max(100).optional().describe("How much of the length each of its edges takes. 0 is a hard line"),
+                  strength_pct: z.number().min(0).max(100).optional().describe("How thickly it goes on. 100 is the full colour, and less lets more of what's under it through"),
+                }),
+              )
+              .max(MAX_FADE_COLOURS)
+              .optional()
+              .describe("Settings for each colour, one entry per colour in the same order, to overlap colours or thin one. {} or a value left out keeps the even spread's"),
             across: z.enum(["part", "piece"]).optional().describe("part runs over each target's own length. piece runs once over the whole piece, so a top and its legs share one fade. Default: piece for a material or piece:exposed, otherwise part"),
           })
           .optional()
