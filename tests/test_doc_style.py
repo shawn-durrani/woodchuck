@@ -247,6 +247,7 @@ CONVERTED = {
     "CONTRIBUTING.md",
     "SECURITY.md",
     "docs/README.md",
+    "docs/BLENDER.md",
     "docs/CONFIG.md",
     "docs/OPERATIONS.md",
     "docs/TESTING.md",

@@ -10,7 +10,9 @@ you're trying to do.
 3. [docs/OPERATIONS.md](OPERATIONS.md): keeping it running, restarts, logs
    and your designs.
 4. [docs/MCP.md](MCP.md): working on a design from another chat app.
-5. [docs/REMOTE_ACCESS.md](REMOTE_ACCESS.md): using it from your phone,
+5. [docs/BLENDER.md](BLENDER.md): taking a design into Blender to render
+   it in a room.
+6. [docs/REMOTE_ACCESS.md](REMOTE_ACCESS.md): using it from your phone,
    over your tailnet, behind a lock.
 
 ## I want to understand how it works

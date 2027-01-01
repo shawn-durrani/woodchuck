@@ -1,7 +1,7 @@
 // A shaped part's solid as a three.js geometry, for the 3D view. A part with
 // no cuts stays a box geometry. A shaped one is its outline carried through
 // its thickness, with its holes open, from the same solid the plan views
-// draw (outline.ts in core). It sits where the box would, centred on the
+// draw (outline.ts in core), cut into triangles by mesh.ts there. It sits where the box would, centred on the
 // part's box like a box geometry, so the wood's grain lines up the same.
 //
 // Every triangle says which face it counts as, in the aFace attribute: the
@@ -13,7 +13,7 @@
 // its winding, its volume and its faces.
 
 import * as THREE from "three";
-import { AXIS_INDEX, FACES, solidOf, type DerivedPart, type Face, type Vec3 } from "@woodchuck/core";
+import { FACES, solidTriangles, type DerivedPart, type Face, type Pt, type Vec3 } from "@woodchuck/core";
 
 /** The attribute that names each vertex's face, as its place in FACES. */
 export const FACE_ATTRIBUTE = "aFace";
@@ -31,36 +31,19 @@ const centreOf = (p: Shaped): Vec3 => p.nominal.min.map((v, i) => (v + p.nominal
 
 /** Every triangle of the solid, three vertices each, around the box's centre. Null for a part with no shape. */
 function solidArrays(p: Shaped): Arrays | null {
-  const solid = solidOf(p);
-  if (!solid) return null;
+  const triangles = solidTriangles(p, (outline, holes) => {
+    const flat = (l: Pt[]) => l.map((q) => new THREE.Vector2(q[0], q[1]));
+    return THREE.ShapeUtils.triangulateShape(flat(outline), holes.map(flat));
+  });
+  if (!triangles) return null;
   const c = centreOf(p);
   const out: Arrays = { position: [], normal: [], face: [] };
-  const push = (q: Vec3, n: Vec3, f: Face) => {
-    out.position.push(q[0] - c[0], q[1] - c[1], q[2] - c[2]);
-    out.normal.push(n[0], n[1], n[2]);
-    out.face.push(FACES.indexOf(f));
-  };
-
-  // The flat pieces of the broad faces, the bevels' slopes and the recesses' floors, cut into
-  // triangles as they lie on u and v. u × v points along the thickness, so a
-  // triangle that runs counter-clockwise there faces out of the upper side,
-  // and a piece on the lower side takes it the other way round.
-  const [iu, iv, it] = [AXIS_INDEX[solid.u], AXIS_INDEX[solid.v], AXIS_INDEX[solid.t]];
-  for (const piece of [...solid.caps, ...solid.facets, ...solid.recesses.map((r) => r.floor)]) {
-    const pts = piece.loops.flat();
-    const [outline, ...holes] = piece.loops.map((l) => l.map((q) => new THREE.Vector2(q[iu], q[iv])));
-    for (const tri of THREE.ShapeUtils.triangulateShape(outline!, holes)) {
-      const [a, b, d] = tri.map((n) => pts[n]!) as [Vec3, Vec3, Vec3];
-      const turn = (b[iu] - a[iu]) * (d[iv] - a[iv]) - (b[iv] - a[iv]) * (d[iu] - a[iu]);
-      if (Math.abs(turn) < 1e-12) continue;
-      for (const q of turn > 0 === piece.normal[it] > 0 ? [a, b, d] : [a, d, b]) push(q, piece.normal, piece.face);
+  for (const t of triangles) {
+    for (const q of t.corners) {
+      out.position.push(q[0] - c[0], q[1] - c[1], q[2] - c[2]);
+      out.normal.push(...t.normal);
+      out.face.push(FACES.indexOf(t.face));
     }
-  }
-
-  // The walls, each a convex shape whose corners run counter-clockwise seen from outside. A square edge is a quad.
-  for (const w of [...solid.walls, ...solid.recesses.flatMap((r) => r.walls)]) {
-    const [first, ...rest] = w.corners;
-    for (let i = 0; i + 1 < rest.length; i++) for (const q of [first!, rest[i]!, rest[i + 1]!]) push(q, w.normal, w.face);
   }
   return out;
 }

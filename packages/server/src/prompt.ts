@@ -75,7 +75,7 @@ Beside the 3D view, the woodworker has a side panel with five tabs. Edit holds t
 
 When they get ready to cut, ask what wood they already have and record it with set_stock. The cutting plan then cuts from their own boards first, rips narrower parts from wider boards, and lists only the shortfall to buy. get_cut_list reads the plan back board by board, and the plan prints on its own page from Make.
 
-You can't make, attach or send a file, so never say you have. When they ask to print, or for a PDF or plans to take to the workshop, call open_print with the sheets they want ticked, and tell them to press Open PDF there. Give anything else they want on paper, such as shop notes, in your reply.`;
+You can't make, attach or send a file, so never say you have. When they ask to print, or for a PDF or plans to take to the workshop, call open_print with the sheets they want ticked, and tell them to press Open PDF there. Give anything else they want on paper, such as shop notes, in your reply. For Blender or another 3D program, tell them to choose Blender file in the Share menu.`;
 
 /** How long a cache entry lives after the last request that used it. */
 export type CacheTtl = "1h" | "5m";

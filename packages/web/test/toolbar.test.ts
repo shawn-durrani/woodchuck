@@ -13,6 +13,7 @@ import {
   cameraMenu,
   lookMenu,
   ROUTES,
+  blenderUrl,
   shareMenu,
   TIPS,
   toolbar,
@@ -149,7 +150,7 @@ describe("one toolbar row", () => {
 
     const empty = { ...base, empty: true };
     const shareOpen = html(empty, "share");
-    for (const id of ["share.render", "share.photo", "share.print"]) {
+    for (const id of ["share.render", "share.photo", "share.print", "share.blender"]) {
       expect(drawn(shareOpen)).toContain(id);
       expect(greyed(shareOpen, id), id).toBe(true);
       expect(allControls(empty).get(id)!.tip).toMatch(/Ask Claude to build something first/);
@@ -180,7 +181,12 @@ describe("one toolbar row", () => {
   it("names the menus' items as the phone layout does", () => {
     expect(cameraMenu(base).map((c) => c.label)).toEqual(["Iso", "Front", "Top", "Left", "Right", "Back"]);
     expect(lookMenu(base).flatMap((s) => s.items.map((c) => c.label))).toEqual(["Plain", "Finished", "Daylight", "Evening", "Workshop", "Against a wall", "Free in the room", "3D", "2D views", "Colours", "Versions"]);
-    expect(shareMenu(base).map((c) => c.label)).toEqual(["Render", "Photo", "Full screen", "Print…"]);
+    expect(shareMenu(base).map((c) => c.label)).toEqual(["Render", "Photo", "Full screen", "Print…", "Blender file"]);
+  });
+
+  it("asks for the Blender file with the same drawers and doors open as the window", () => {
+    expect(blenderUrl(null)).toBe("/api/blender.glb");
+    expect(blenderUrl({ ids: ["door_l", "shelf#2"], amount: 0.5 })).toBe("/api/blender.glb?open=door_l&open=shelf%232&amount=0.5");
   });
 
   it("puts each shortcut in its control's tooltip", () => {

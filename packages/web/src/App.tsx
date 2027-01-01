@@ -32,7 +32,7 @@ import { NOW, useNamedVersions, versionEntries } from "./namedVersions";
 import { makeRow } from "./row";
 import { awayBoxes } from "./spread";
 import { describeView, DRAWING_PARTS, type DrawingPart, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, type Openable, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type Stands, type ViewCommand } from "@woodchuck/core";
-import { allControls, applyView, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState, type Comparing } from "./toolbar";
+import { allControls, applyView, blenderUrl, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState, type Comparing } from "./toolbar";
 import { shortcutFor, type Shortcut } from "./shortcuts";
 import { isFace, startFinish, type Clicks } from "./select";
 import { PreviewDrawer, type Drawer } from "./components/PreviewDrawer";
@@ -1019,6 +1019,19 @@ export function App() {
     clear("view");
     note(savedNote("a picture of this view", a.download));
   };
+  // The piece for Blender, as it's drawn: with another version picked in the row, this is still the design itself, shut.
+  const saveBlender = async () => {
+    // Fetched first, so it never says it saved a file that couldn't be made.
+    const r = await fetch(blenderUrl(openOn && !aside ? opened : null)).catch(() => null);
+    if (!r?.ok) return fail("view", ((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? "Couldn't make the Blender file. Try again in a moment.");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = `${state.project.slug}.glb`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    clear("view");
+    note(savedNote("the piece for Blender", a.download));
+  };
   // The AI blend: OpenAI relights the placed piece so it matches the room.
   // Without a key it can't run, so it says so before asking you to pay.
   const runBlend = async (asked = false) => {
@@ -1535,6 +1548,7 @@ export function App() {
           onPhoto={onPhoto}
           onFull={toggleFull}
           onPrint={() => openPrint()}
+          onBlender={() => void saveBlender()}
         />
         <input
           ref={photoFile}
