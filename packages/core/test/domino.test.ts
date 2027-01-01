@@ -486,8 +486,8 @@ describe("the Domino's worked example", () => {
     expect(sheet("Part 2: Side").dims.some((x) => x.along === "length" && x.kind === "chain")).toBe(false);
     // How far in its centre sits is the fence height.
     expect(texts("Part 2: Side")).toContain("Domino mortise 6 wide × 19.8 long × 28 deep, width tight, in the top end for top. Fence on the left face at 9, centre line at 50 from the face edge.");
-    // The top is turned over for its mortises, so its front is at the bottom of its face view, and the sheet says so.
-    expect(texts("Part 1: Top")).toEqual(expect.arrayContaining(["Bottom face", "Front edge, face edge", "Right end", "Face side: the top face. Face edge: the front edge."]));
+    // The top is turned over for its mortises, so its back is at the bottom of its face view, and the sheet says so.
+    expect(texts("Part 1: Top")).toEqual(expect.arrayContaining(["Bottom face", "Back edge", "Right end", "Face side: the top face. Face edge: the front edge."]));
     expect(texts("Part 1: Top").join(" ")).toContain("Along is from the left end. Across is from the face edge and through is from the face side.");
     // The top's mortises are loose and the side's tight, but they share their centres.
     expect(sheet("Part 1: Top").dims).toContainEqual({ view: "face", along: "width", kind: "chain", values_mm: [50, 100, 100, 50] });

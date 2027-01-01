@@ -779,6 +779,12 @@ interface Frame {
   T: Axis;
   size: { L: number; W: number; T: number };
   flip: boolean;
+  /**
+   * True when the width runs down the face view. The length always runs to
+   * the right, so the width has to go the way that leaves the face toward
+   * you, or the sheet would be a mirror image of the part.
+   */
+  turn: boolean;
   /** The face side and face edge, which every size across and through the part is measured from. */
   ref: { side: Face; edge: Face };
 }
@@ -818,6 +824,11 @@ function pieceMiddleX(d: DeriveResult): number {
   return (Math.min(...solid.map((p) => p.nominal.min[0]!)) + Math.max(...solid.map((p) => p.nominal.max[0]!))) / 2;
 }
 
+/** True when a part's length, width and thickness, in that order, make a left-handed set. */
+function mirrored(part: Pick<DerivedPart, "grain_axis" | "width_axis" | "thickness_axis">): boolean {
+  return !["xyz", "yzx", "zxy"].includes(part.grain_axis + part.width_axis + part.thickness_axis);
+}
+
 function frameOf(part: DerivedPart, d: DeriveResult): Frame {
   const T = part.thickness_axis;
   let below = 0;
@@ -838,6 +849,7 @@ function frameOf(part: DerivedPart, d: DeriveResult): Frame {
     T,
     size: { L: part.cut.length, W: part.cut.width, T: part.cut.thickness },
     flip: below > above,
+    turn: below > above !== mirrored(part),
     ref: referenceFaces(part, pieceMiddleX(d)),
   };
 }
@@ -860,7 +872,7 @@ function inFrame(f: Frame, p: Vec3): Vec3 {
   const at = (a: Axis) => p[AXIS_INDEX[a]]! - f.part.box.min[AXIS_INDEX[a]]!;
   const v = at(f.W);
   const w = at(f.T);
-  return [at(f.L), f.flip ? f.size.W - v : v, f.flip ? f.size.T - w : w];
+  return [at(f.L), f.turn ? f.size.W - v : v, f.flip ? f.size.T - w : w];
 }
 
 function boxInFrame(f: Frame, b: Box): { min: Vec3; max: Vec3 } {
@@ -877,7 +889,7 @@ function frameAxis(f: Frame, a: Axis): 0 | 1 | 2 {
 /** The face of the piece at one side of the drawn part: the low or high side of its length (0), width (1) or thickness (2). */
 function frameFace(f: Frame, k: 0 | 1 | 2, high: boolean): Face {
   const axis = [f.L, f.W, f.T][k]!;
-  return AXIS_FACES[axis][(k === 0 ? high : high !== f.flip) ? 1 : 0];
+  return AXIS_FACES[axis][(k === 0 ? high : high !== (k === 1 ? f.turn : f.flip)) ? 1 : 0];
 }
 
 /** Each view's side of the piece, named as it sits there: the face view's face, the edge view's edge and the end view's end. */
@@ -1187,7 +1199,7 @@ function shapeInFrame(f: Frame): FrameShape | null {
     joined: h.id.includes("+"),
     ...(h.circle ? { circle: { centre: flat(h.circle.centre_mm), diameter_mm: h.circle.diameter_mm } } : {}),
   }));
-  // A part turned over shows its other face, which runs each loop the other way round.
+  // Seen from the other side, each loop runs the other way round.
   const turned = signedArea(outline) < 0;
   if (turned) {
     outline = [...outline].reverse();

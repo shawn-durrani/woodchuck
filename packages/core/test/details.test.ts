@@ -114,7 +114,7 @@ describe("a long rail set out by its Dominos' centres, from its middle", () => {
       { view: "face", along: "length", values_mm: [9.5, 380.5, 360, 360, 380.5, 9.5] },
       { view: "detail A", along: "length", values_mm: [9.5], scale: 2 },
       { view: "detail A", along: "width", values_mm: [22.5, 22.5], scale: 2 },
-      { view: "detail B", along: "width", values_mm: [31.5, 13.5], scale: 2 },
+      { view: "detail B", along: "width", values_mm: [13.5, 31.5], scale: 2 },
       { view: "detail C", along: "length", values_mm: [9.5], scale: 2 },
       { view: "detail C", along: "width", values_mm: [22.5, 22.5], scale: 2 },
     ]);
@@ -129,9 +129,9 @@ describe("a long rail set out by its Dominos' centres, from its middle", () => {
     expect(top).toEqual(expect.arrayContaining(["Fence on the left end at 9.5", "Centre line at 22.5 from the face edge"]));
   });
 
-  it("measures the bottom rail's details up from its own back edge", () => {
-    // The top rail is turned over for its mortises, so its width runs up from the front.
-    expect(chains(sheet("Part 2: Bottom rail"))).toContainEqual({ view: "detail B", along: "width", values_mm: [13.5, 31.5], scale: 2 });
+  it("measures the bottom rail's details up from its own front edge", () => {
+    // The top rail is turned over for its mortises, so its width runs up from the back.
+    expect(chains(sheet("Part 2: Bottom rail"))).toContainEqual({ view: "detail B", along: "width", values_mm: [31.5, 13.5], scale: 2 });
   });
 
   it("gives the same brace mortise the same setup on both rails", () => {

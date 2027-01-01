@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import {
   applyOp,
   applyOps,
+  AXES,
+  AXIS_FACES,
   cutList,
   derive,
   drillingList,
@@ -15,7 +17,9 @@ import {
   sheetSvg,
   workshopDrawings,
   type Design,
+  type Op,
   type Sheet,
+  type Vec3,
 } from "../src/index.js";
 
 function build(): Design {
@@ -118,7 +122,7 @@ describe("workshop drawings", () => {
     // Hole positions round first, so the gaps between them add up to the width.
     const top = sheets.find((s) => s.title === "Part 12: Top")!;
     const chain = dim(top, "face", "width", "chain")!.values_mm;
-    expect(chain).toEqual([86.7, 50.1, 123.2, 132.3, 41, 86.7]);
+    expect(chain).toEqual([86.7, 41.1, 132.2, 123.3, 50, 86.7]);
     expect(chain.reduce((a, b) => a + b, 0)).toBeCloseTo(520, 6);
   });
 
@@ -202,5 +206,41 @@ describe("workshop drawings", () => {
     const svg = sheetSvg(sheets[0]!);
     expect(svg).toMatch(/^<svg [^>]*width="297mm" height="210mm" viewBox="0 0 297 210"/);
     expect(svg).toContain(">2040</text>");
+  });
+});
+
+// Issue #183: half the ways a part can lie were drawn as mirror images.
+describe("a face view is what you see when you look at that face", () => {
+  const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const cases = AXES.flatMap((t) => AXES.filter((u) => u !== t).flatMap((u) => AXIS_FACES[t].map((side) => [t, u, side] as const)));
+
+  it.each(cases)("thick along %s with its grain along %s, worked on the %s face", (t, u, side) => {
+    const v = AXES.find((a) => a !== t && a !== u)!;
+    // A 300 × 200 panel with one pocket, nearer its left end and its low edge.
+    const d = applyOps(emptyDesign("Pocket"), [
+      { op: "define_material", id: "ply18", name: "18 mm birch ply", kind: "sheet", thickness_mm: 18, grained: true },
+      { op: "add_panel", id: "p", name: "Panel", material: "ply18", thickness_axis: t, grain_axis: u, [u]: { start: { at: "0" }, size: "300" }, [v]: { start: { at: "0" }, size: "200" }, [t]: { start: { at: "0" } } },
+      { op: "set_cutout", id: "p", cut: "r", shape: "rect", [u]: { start: { at: "50" }, size: "80" }, [v]: { start: { at: "40" }, size: "60" }, depth: "7", side },
+    ] as unknown as Op[]);
+    const sheet = workshopDrawings(d, derive(d)).find((s) => s.kind === "part")!;
+    const boxes = sheet.marks.flatMap((m) => {
+      if (m.kind !== "shape") return [];
+      const [xs, ys] = [0, 1].map((k) => m.points_mm.map((q) => q[k]! * sheet.scale!));
+      return [{ x: Math.min(...xs!), y: Math.min(...ys!), w: Math.max(...xs!) - Math.min(...xs!), h: Math.max(...ys!) - Math.min(...ys!) }];
+    });
+    const like = (w: number, h: number) => boxes.find((b) => Math.abs(b.w - w) < 0.1 && Math.abs(b.h - h) < 0.1)!;
+    const [face, pocket] = [like(300, 200), like(80, 60)];
+    // Facing the worked side with the length running to the right, up the page is the way out of the face crossed with that.
+    const out = AXES.map((a) => (a === t ? (side === AXIS_FACES[t][1] ? 1 : -1) : 0)) as Vec3;
+    const up = cross(out, AXES.map((a) => (a === u ? 1 : 0)) as Vec3)[AXES.indexOf(v)]!;
+    expect(pocket.x - face.x).toBeCloseTo(50, 3);
+    expect(face.y + face.h - (pocket.y + pocket.h)).toBeCloseTo(up > 0 ? 40 : 100, 3);
+    // Under it, the edge at the bottom with the face at the top. On its right, the right end with the face on its left.
+    const [edge, edgePocket, end, endPocket] = [like(300, 18), like(80, 7), like(18, 200), like(7, 60)];
+    expect(edgePocket.x - edge.x).toBeCloseTo(50, 3);
+    expect(edgePocket.y).toBeCloseTo(edge.y, 3);
+    expect(endPocket.x).toBeCloseTo(end.x, 3);
+    expect(endPocket.y - pocket.y).toBeCloseTo(end.y - face.y, 3);
+    expect([edge.y > face.y + face.h, end.x > face.x + face.w]).toEqual([true, true]);
   });
 });

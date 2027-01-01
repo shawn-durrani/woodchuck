@@ -334,6 +334,11 @@ instead, which
 covers. A V marks the face edge on the face view and on each
 detail, the way it's marked on the wood.
 
+A face view is what you see when you look at that face, never a mirror
+image of it. The part's length always runs to the right, so its width
+runs up or down the page, whichever keeps the view true. That can put the
+face edge at the top or the bottom, and the V says which.
+
 ## The notes are there when asked
 
 Each part sheet can end with numbered notes, one line per cut, with
