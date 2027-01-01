@@ -28,6 +28,7 @@
     "min_drawer_bottom_height_mm": 27.5,
     "min_top_clearance_mm": 7,
     "screw_line_height_mm": 37,
+    "screw_holes_from_front_mm": "37, 69, 261; plus 19, 243, 284 with chipboard screws",
     "rear_hook_hole_mm": 6,
     "rear_hook_hole_depth_mm": 10,
     "locking_device": "T51.1700.04, one left and one right"

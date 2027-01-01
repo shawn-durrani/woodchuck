@@ -588,13 +588,116 @@ describe("where the drawer slides go", () => {
     }
   });
 
-  it("names the maker's figures as the maker's, and never gives a screw hole", () => {
+  it("names the maker's figures as the maker's, and gives no screw hole without them", () => {
     expect(slidePositions(derive(stack))!.maker).toEqual([{ slide: "AcmeCo Glide 450", figures: ["length 450 mm", "setback 3 mm"] }]);
     const sheet = workshopDrawings(stack, derive(stack), { only: ["assembly"], paper: "A3" }).find((s) => s.kind === "slides")!;
     const written = texts(sheet);
     expect(written).toContain("AcmeCo Glide 450, the maker's figures: length 450 mm, setback 3 mm.");
     expect(written).toContain("Screw holes aren't in the design. Take them from the maker's sheet.");
     expect(sheet.dims).toContainEqual({ view: "side_l right", along: "C", kind: "slide", values_mm: [590, 21, 450] });
+  });
+
+  const withHoles = (spec: object) => applyOps(stack, [slide("sl", ["side_l", "dl"], "side_l.right", "120", "29", { spec }), slide("sr", ["side_r", "dr"], "dr.right", "120", "29", { spec })]);
+  const line = { screw_line_height_mm: 37, screw_holes_from_front_mm: "69, 37, 261; plus 19, 243 with chipboard screws" };
+
+  it("gives the maker's screw holes on the cabinet, from its own edges, on both hands", () => {
+    const design = withHoles(line);
+    // The slide's underside is 120 up and its front 21 back, and the next drawers are 235 and 470 higher.
+    const want = [157, 392, 627].map((up_mm) => ({ up_mm, back_mm: [58, 90, 282], more: { back_mm: [40, 264], when: "with chipboard screws" } }));
+    for (const side of ["side_l", "side_r"]) expect(at(design, side).flatMap((p) => p.places.map((s) => s.holes)), side).toEqual(want);
+    expect(at(design, "dl").flatMap((p) => p.places.map((s) => s.holes))).toEqual([undefined]);
+    for (const paper of ["A4", "A3"] as const) {
+      const sheet = workshopDrawings(design, derive(design), { only: ["assembly"], paper }).find((s) => s.kind === "slides")!;
+      expect(texts(sheet)).toEqual(expect.arrayContaining(["Holes up", "157", "392", "627"]));
+      expect(texts(sheet).join(" ")).toContain("A, B and C: holes back 58, 90 and 282. With chipboard screws, also back 40 and 264.");
+      expect(texts(sheet).join(" ")).toMatch(/Mark out from them, not from the end of the metal/);
+      expect(texts(sheet).join(" ")).not.toMatch(/Screw holes aren't in the design/);
+      expect(sheet.dims).toContainEqual({ view: "side_r left", along: "A", kind: "slide holes", values_mm: [157, 58, 90, 282, 40, 264] });
+      // Every dot sits at its own size on the picture, whichever side the front is.
+      const dots = sheet.marks.flatMap((m) => (m.kind === "circle" && m.r_mm === 0.45 ? [m] : []));
+      expect(dots).toHaveLength(2 * 3 * 5);
+      // Holes 18 apart still read as separate dots.
+      for (const [i, a] of dots.entries()) for (const b of dots.slice(i + 1)) expect(Math.hypot(a.cx_mm - b.cx_mm, a.cy_mm - b.cy_mm)).toBeGreaterThan(1);
+    }
+  });
+
+  it.each([
+    ["no height", { screw_holes_from_front_mm: "37, 69" }],
+    ["no holes", { screw_line_height_mm: 37 }],
+    ["holes it can't read", { screw_line_height_mm: 37, screw_holes_from_front_mm: "37 and 69, or as the jig has them" }],
+    ["a height it can't read", { screw_line_height_mm: "see sheet", screw_holes_from_front_mm: "37, 69" }],
+    ["a hole past the back of the side", { screw_line_height_mm: 37, screw_holes_from_front_mm: "37, 690" }],
+    ["a hole past the back of the slide", { screw_line_height_mm: 37, screw_holes_from_front_mm: "37, 460" }],
+    ["a comma that may be a decimal point", { screw_line_height_mm: 37, screw_holes_from_front_mm: "37,5, 69" }],
+    ["a hole at nothing", { screw_line_height_mm: 37, screw_holes_from_front_mm: "0, 37" }],
+    ["the same hole twice", { screw_line_height_mm: 37, screw_holes_from_front_mm: "37, 69; plus 37 with chipboard screws" }],
+    ["a line above the top of the side", { screw_line_height_mm: 900, screw_holes_from_front_mm: "37" }],
+  ])("gives no hole with %s", (_, spec) => {
+    const design = withHoles(spec);
+    expect(slidePositions(derive(design))!.parts.flatMap((p) => p.places).some((s) => s.holes)).toBe(false);
+    const sheet = workshopDrawings(design, derive(design), { only: ["assembly"] }).find((s) => s.kind === "slides")!;
+    expect(texts(sheet)).toContain("Screw holes aren't in the design. Take them from the maker's sheet.");
+  });
+
+  const holesOf = (design: Design, id: string) => slidePositions(derive(design))!.parts.flatMap((p) => p.places.filter((s) => s.hardware === id && s.holes).map((s) => [p.part, s.holes!.up_mm]));
+  const shaped = (...boxes: [number[], number[]][]) => slide("sl", ["side_l", "dl"], "side_l.right", "120", "29", { spec: line, shape: boxes.map(([min_mm, max_mm], i) => ({ name: `b${i}`, min_mm, max_mm })) });
+
+  it("gives holes only when what's against the cabinet reaches the slide's own underside and front", () => {
+    // The third size is how far out from the cabinet's side.
+    const good = applyOps(stack, [shaped([[0, 0, 0], [450, 45, 2]], [[0, 0, 2], [450, 14, 13]])]);
+    expect(holesOf(good, "sl")).toEqual([["side_l", 157]]);
+    const inset = applyOps(stack, [shaped([[50, 20, 0], [400, 45, 2]], [[0, 0, 2], [450, 45, 13]])]);
+    expect(slidePositions(derive(inset))!.parts.some((p) => p.part === "side_l")).toBe(true);
+    expect(holesOf(inset, "sl")).toEqual([]);
+    const brackets = applyOps(stack, [shaped([[0, 0, 0], [100, 45, 2]], [[350, 0, 0], [450, 45, 2]], [[0, 0, 2], [450, 45, 13]])]);
+    expect(holesOf(brackets, "sl")).toEqual([]);
+  });
+
+  it("gives no hole when two parts of the cabinet could carry the slide", () => {
+    const two = applyOps(withHoles(line), [panel("post", "Post", "ply18", "x", "y", [31, 49], [58, 800], [0, 500])]);
+    expect(at(two, "post").length).toBeGreaterThan(0);
+    expect(holesOf(two, "sl")).toEqual([]);
+  });
+
+  it("gives no hole on a side with cuts, or while a drawer side isn't joined to its box", () => {
+    const cut = applyOps(withHoles(line), [{ op: "set_cutout", id: "side_l", cut: "slot", shape: "rect", z: { start: { at: "400" }, size: "50" }, y: { start: { at: "140" }, size: "30" } } as unknown as Op]);
+    expect(holesOf(cut, "sl")).toEqual([]);
+    const thin = applyOps(withHoles(line), [{ op: "set_cutout", id: "side_l", cut: "slot", shape: "rect", depth: "12", side: "right", z: { start: { at: "400" }, size: "50" }, y: { start: { at: "140" }, size: "30" } } as unknown as Op]);
+    expect(derive(thin).byId.get("side_l")!.profile!.recesses).toHaveLength(1);
+    expect(holesOf(thin, "sl")).toEqual([]);
+    expect(holesOf(cut, "sr").length).toBeGreaterThan(0);
+    const whole = withHoles(line);
+    const alone = applyOps({ ...whole, joints: whole.joints.filter((j) => !JSON.stringify(j).includes('"dl"')) }, [slide("sl", ["side_l", "dl"], "side_l.right + 3", "120", "29", { spec: line, shape: [{ name: "slide", min_mm: [0, 0, 0], max_mm: [450, 45, 10] }] })]);
+    expect(holesOf(alone, "sl").filter(([id]) => String(id).startsWith("dl"))).toEqual([]);
+  });
+
+  it("names a slide that's off its side when another sits against that side", () => {
+    const design = applyOps(stack, [slide("sl2", ["side_l", "dl"], "side_l.right + 5", "200", "29", { name: "AcmeCo Glide 300" })]);
+    const said = texts(workshopDrawings(design, derive(design), { only: ["assembly"] }).find((s) => s.kind === "slides")!).join(" ");
+    expect(said).toMatch(/AcmeCo Glide 300: its position isn't set in the design on [^.]*Left side/);
+    expect(said).not.toMatch(/No slide's model is against/);
+  });
+
+  it("keeps eight drawers' table on the sheet", () => {
+    const design = applyOps(withHoles(line), [{ op: "set_array", id: "stack", parts: ["dl", "dr", "df", "db", "dbot"], axis: "y", count: "8", pitch: "90" } as unknown as Op]);
+    const sheets = workshopDrawings(design, derive(design), { only: ["assembly"], paper: "A4" }).filter((s) => s.kind === "slides");
+    for (const s of sheets) for (const m of s.marks) if (m.kind === "text" && /holes back|^(69|78)\d$/.test(m.text)) expect(m.y_mm).toBeLessThan(176);
+  });
+
+  it("keeps the letters off the holes and a long list inside its column", () => {
+    const many = Array.from({ length: 14 }, (_, i) => 20.5 + i * 30);
+    for (const list of ["37, 383", many.join(", ")])
+      for (const paper of ["A4", "A3"] as const) {
+        const design = withHoles({ screw_line_height_mm: 22, screw_holes_from_front_mm: list });
+        const sheet = workshopDrawings(design, derive(design), { only: ["assembly"], paper }).find((s) => s.kind === "slides")!;
+        const round = (r: number) => sheet.marks.flatMap((m) => (m.kind === "circle" && m.r_mm === r ? [m] : []));
+        const dots = round(0.45);
+        expect(dots).toHaveLength(6 * list.split(",").length);
+        if (list === "37, 383") for (const l of round(2.1)) for (const o of dots) expect(Math.hypot(l.cx_mm - o.cx_mm, l.cy_mm - o.cy_mm)).toBeGreaterThan(2.5);
+        const rows = texts(sheet).filter((t) => /holes back/.test(t));
+        expect(rows).toHaveLength(2);
+        expect(Math.max(...rows.map((t) => t.length))).toBeLessThan(70);
+      }
   });
 
   it("says so when a slide has no model, or its model isn't against a part", () => {
@@ -619,7 +722,7 @@ describe("where the drawer slides go", () => {
 describe("the sheets to build from", () => {
   it.each(["A4", "A3"] as const)("write every word inside the frame and clear of the others, on %s", (paper) => {
     const wrong: string[] = [];
-    for (const design of [stack, cupboard, locked, consolePiece]) {
+    for (const design of [stack, cupboard, locked, consolePiece, applyOps(stack, [slide("sl", ["side_l", "dl"], "side_l.right", "120", "29", { spec: { screw_line_height_mm: 37, screw_holes_from_front_mm: "37, 69, 261; plus 19, 243, 284 with chipboard screws" } })])]) {
       for (const s of workshopDrawings(design, derive(design), { paper, only: ["assembly", "lists"] })) {
         const boxes = s.marks.flatMap((m) => {
           if (m.kind !== "text") return [];

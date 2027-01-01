@@ -30,7 +30,8 @@ import { cutLayout, NO_ORDER, ripped, rowBoards, sawSteps, toBuyText, type CutLa
 import { bevelAngle, bevelledBody, bevelReach, type SolvedBevel } from "./bevel.js";
 import { explodeOffsets, explodePiece, hardwareOffset } from "./explode.js";
 import { fixingsList, listed, type FixingsList } from "./fixings.js";
-import { slidePositions, type SlidePart } from "./slidePositions.js";
+import { whatOpens } from "./open.js";
+import { slidePositions, type SlidePart, type SlidePlace } from "./slidePositions.js";
 import { cutOutline, keepsOutline } from "./profile.js";
 import type { SolvedRecess } from "./recess.js";
 import { pointInLoop, segmentDistance, signedArea, sliceIntervals, type Loop, type Pt } from "./shape.js";
@@ -87,7 +88,7 @@ export interface SheetDim {
    * deep it goes. A slide is its distance up from the part's bottom edge and
    * back from its front edge, then its length.
    */
-  kind: "overall" | "chain" | "running" | "angle" | "middle" | "bevel" | "depth" | "slide";
+  kind: "overall" | "chain" | "running" | "angle" | "middle" | "bevel" | "depth" | "slide" | "slide holes";
   values_mm: number[];
   /** The gaps between panels in a chain, in order. */
   openings_mm?: number[];
@@ -2877,16 +2878,33 @@ function slideSheets(d: DeriveResult, paper: Paper): Sheet[] {
   const nameOf = (id: string) => ((p) => d.byId.get(p?.source ?? id)?.name ?? id)(d.byId.get(id));
   const same = new Map<string, { part: SlidePart; ids: string[] }>();
   for (const p of all.parts) {
-    const key = JSON.stringify([d.byId.get(p.part)!.source, p.face, p.front, p.deep_mm, p.high_mm, p.places.map((x) => [x.slide, x.up_mm, x.back_mm, x.length_mm, x.height_mm])]);
+    const key = JSON.stringify([d.byId.get(p.part)!.source, p.face, p.front, p.deep_mm, p.high_mm, p.places.map((x) => [x.slide, x.up_mm, x.back_mm, x.length_mm, x.height_mm, x.holes])]);
     const had = same.get(key);
     if (had) had.ids.push(p.part);
     else same.set(key, { part: p, ids: [p.part] });
   }
   const cells = [...same.values()];
+  const inDrawer = new Set(whatOpens(d).flatMap((o) => (o.kind === "drawer" ? o.parts : [])));
+  const onCabinet = all.parts.filter((p) => !inDrawer.has(p.part)).flatMap((p) => p.places);
+  const holed = onCabinet.filter((s) => s.holes);
   const area = drawingArea(paper);
   const cols = paper === "A3" ? 4 : 3;
   const GAP = 9;
   const cw = (area.w - GAP * (cols - 1)) / cols;
+  const letterOf = (k: number) => String.fromCharCode(65 + (k % 26));
+  /** What goes under a table: how far back the holes are, said once for all the slides it's true of. */
+  const holeRows = ({ places }: SlidePart): string[] =>
+    alike(
+      places.flatMap((s, k) => (s.holes ? [{ slide: letterOf(k), o: s.holes }] : [])),
+      ({ o }) => `holes back ${listed(o.back_mm.map(num))}${o.more ? `. ${o.more.when[0]!.toUpperCase()}${o.more.when.slice(1)}, also back ${listed(o.more.back_mm.map(num))}` : ""}.`,
+    ).flatMap(([letters, says]) => wrap(`${listed(letters)}: ${says}`, cw - 2, TEXT));
+  const slideNames = new Set([...all.parts.flatMap((p) => p.places.map((s) => s.slide)), ...all.unset.map((u) => u.slide)]).size;
+  const noModel = all.unset.filter((u) => u.why === "no model");
+  const apart = all.unset.filter((u) => u.why === "apart");
+  // A part with no slide against it at all is named once. One that has another slide is named with the slide it's missing.
+  const some = new Set(all.parts.map((p) => p.part));
+  const bare = [...new Set(apart.flatMap((u) => u.parts.filter((id) => !some.has(id)).map(nameOf)))];
+  const loose = apart.flatMap((u) => (u.parts.length && u.parts.every((id) => !some.has(id)) ? [] : [{ ...u, parts: u.parts.filter((id) => some.has(id)) }]));
   const intro = [
     ...(cells.length
       ? [
@@ -2894,17 +2912,23 @@ function slideSheets(d: DeriveResult, paper: Paper): Sheet[] {
         ]
       : []),
     // Said once for all the slides it's true of.
-    ...alike(all.unset, (u) => {
+    ...(bare.length ? [`No slide's model is against ${bare.length > 1 ? "these parts" : "this part"}, so follow the maker's sheet there: ${listed(bare)}.`] : []),
+    ...alike([...noModel, ...loose], (u) => {
       if (u.why === "no model") return "position isn't set in the design, on the drawer or on the cabinet. Follow the maker's sheet.";
       const where = listed([...new Set(u.parts.map(nameOf))]);
       return `position isn't set in the design${where ? ` on ${where}` : ""}, since ${where ? "it has no model against it" : "its model doesn't sit against a side"}. Follow the maker's sheet there.`;
     }).map(([names, says]) => `${listed(names)}: ${names.length > 1 ? `their ${says.replace("position isn't", "positions aren't")}` : `its ${says}`}`),
-    ...alike(all.maker, (m) => `the maker's figures: ${m.figures.join(", ")}.`).map(([names, says]) => `${listed(names)}, ${says}`),
-    "Screw holes aren't in the design. Take them from the maker's sheet.",
+    ...alike(all.maker, (m) => `the maker's figures: ${m.figures.join(", ")}.`).map(([names, says]) => `${names.length > 1 && names.length === slideNames ? "Every slide" : listed(names)}, ${says}`),
+    ...(holed.length
+      ? [
+          `The dots are the slide's screw holes, from the maker's figures.${holed.some((s) => s.holes!.more) ? " The open dots are the extra ones for some screws." : ""} Mark out from them, not from the end of the metal, which can start a little further back than the outline.`,
+          ...(holed.length < onCabinet.length ? ["Where no holes are given, take them from the maker's sheet."] : []),
+        ]
+      : ["Screw holes aren't in the design. Take them from the maker's sheet."]),
     ...(cells.some((c) => c.part.shaped) ? ["A part marked * has cuts. Its sizes are from the edges of its blank, so mark it out before you cut its shape."] : []),
   ];
   const TABLE = 4.6;
-  const heightOf = (c: (typeof cells)[number], s: number) => 9 + c.part.high_mm / s + 6 + (c.part.places.length + 1) * TABLE + 5;
+  const heightOf = (c: (typeof cells)[number], s: number) => 9 + c.part.high_mm / s + 6 + (c.part.places.length + 1 + holeRows(c.part).length) * TABLE + 5;
   const rows = Array.from({ length: Math.ceil(cells.length / cols) }, (_, i) => cells.slice(i * cols, (i + 1) * cols));
   const words = intro.flatMap((t) => wrap(t, area.w, 3.2));
   /** The sheets it takes with every picture at 1:s. */
@@ -2923,8 +2947,12 @@ function slideSheets(d: DeriveResult, paper: Paper): Sheet[] {
   };
   // One scale for every picture: the largest that doesn't cost another sheet.
   const fit = VIEW_SCALES.filter((s) => cells.every(({ part: p }) => p.deep_mm / s <= cw - 14 && heightOf({ part: p, ids: [] }, s) <= area.h - 15 && p.high_mm / s >= 8));
-  const few = Math.min(...fit.map(pages));
-  const scale = cells.length ? (fit.find((s) => pages(s) === few) ?? pickScale((s) => cells.every(({ part: p }) => p.deep_mm / s <= cw - 14 && p.high_mm / s <= 42))) : null;
+  // Holes drawn into one another can't be told apart, so that comes before saving a sheet.
+  const gap = Math.min(...holed.map(({ holes: o }) => [...o!.back_mm, ...(o!.more?.back_mm ?? [])].sort((a, b) => a - b).reduce((least, x, i, l) => (i ? Math.min(least, x - l[i - 1]!) : least), Infinity)));
+  const clear = fit.filter((s) => gap / s >= 1.1);
+  const open = clear.length ? clear : fit;
+  const few = Math.min(...open.map(pages));
+  const scale = cells.length ? (open.find((s) => pages(s) === few) ?? pickScale((s) => cells.every(({ part: p }) => p.deep_mm / s <= cw - 14 && p.high_mm / s <= 42))) : null;
   const sheets: Sheet[] = [];
   let pen = new Pen();
   let y = 0;
@@ -2967,23 +2995,35 @@ function slideSheets(d: DeriveResult, paper: Paper): Sheet[] {
         const sh = s.height_mm / scale!;
         const sy = py + h - s.up_mm / scale! - sh;
         pen.rect(sx, sy, sw, sh, { stroke_mm: THIN, fill: CUT_AWAY });
-        return { letter: String.fromCharCode(65 + (k % 26)), x: sx + (sw * ((k % 3) + 1)) / 4, y: sy + sh / 2 };
+        const dots = s.holes ? [...s.holes.back_mm, ...(s.holes.more?.back_mm ?? [])] : [];
+        for (const at of dots) pen.circle(frontRight ? px + w - at / scale! : px + at / scale!, py + h - s.holes!.up_mm / scale!, 0.45, { stroke_mm: FINE, fill: s.holes!.back_mm.includes(at) ? "#000000" : "#ffffff" });
+        // The letter goes where it's clearest of the holes.
+        const at = (f: number) => sx + sw * f;
+        const clear = (f: number) => Math.min(...dots.map((b) => Math.abs((frontRight ? px + w - b / scale! : px + b / scale!) - at(f))));
+        const along = dots.length ? [0.85, 0.15, 0.75, 0.25, 0.65, 0.35, 0.5].reduce((a, f) => (clear(f) > clear(a) + 0.01 ? f : a)) : ((k % 3) + 1) / 4;
+        return { letter: letterOf(k), x: at(along), y: sy + sh / 2 };
       });
       for (const l of letters) {
         pen.circle(l.x, l.y, 2.1, { stroke_mm: FINE, fill: "#ffffff" });
         pen.text(l.x, l.y + (TEXT * CAP) / 2, l.letter, { anchor: "middle", bold: true });
       }
-      const ends = [0.38, 0.6, 0.8, 1].map((k) => x + (cw - 2) * k);
+      const withHoles = p.places.some((s) => s.holes);
+      const ends = (withHoles ? [0.22, 0.42, 0.58, 0.74, 1] : [0.38, 0.6, 0.8, 1]).map((k) => x + (cw - 2) * k);
       let ty = py + h + 6 + TABLE;
-      ["Up", "Back", "Long", "High"].forEach((t, k) => pen.text(ends[k]!, ty, t, { bold: true, anchor: "end" }));
+      ["Up", "Back", "Long", "High", ...(withHoles ? ["Holes up"] : [])].forEach((t, k) => pen.text(ends[k]!, ty, t, { bold: true, anchor: "end" }));
       pen.line(x, ty + 1.2, x + cw - 2, ty + 1.2, FINE);
       p.places.forEach((s, k) => {
         ty += TABLE;
         pen.text(x, ty, letters[k]!.letter, { bold: true });
         const back = s.back_mm < 0 ? `${num(-s.back_mm)} past` : num(s.back_mm);
-        [num(s.up_mm), back, num(s.length_mm), num(s.height_mm)].forEach((t, c) => pen.text(ends[c]!, ty, t, { anchor: "end" }));
+        [num(s.up_mm), back, num(s.length_mm), num(s.height_mm), ...(s.holes ? [num(s.holes.up_mm)] : [])].forEach((t, c) => pen.text(ends[c]!, ty, t, { anchor: "end" }));
         sheets[sheets.length - 1]!.dims.push({ view: `${p.part} ${p.face}`, along: letters[k]!.letter, kind: "slide", values_mm: [s.up_mm, s.back_mm, s.length_mm] });
+        if (s.holes) sheets[sheets.length - 1]!.dims.push({ view: `${p.part} ${p.face}`, along: letters[k]!.letter, kind: "slide holes", values_mm: [s.holes.up_mm, ...s.holes.back_mm, ...(s.holes.more?.back_mm ?? [])] });
       });
+      for (const line of holeRows(p)) {
+        ty += TABLE;
+        pen.text(x, ty, line);
+      }
     });
     y += tall;
   }

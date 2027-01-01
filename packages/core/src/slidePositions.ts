@@ -4,7 +4,8 @@
 // Every position comes from the slide's placed model. A part has one only
 // where a model lies against its face, so a slide with no model, or one that
 // stops short of the part, is listed as not set. The maker's figures are
-// passed on by name, and no screw hole is ever worked out.
+// passed on by name. Screw holes come from those figures too, and only when
+// they say both how high the line of holes is and how far back each one is.
 
 import { roundCut } from "./cutlist.js";
 import { AXIS_INDEX, type Box, type DerivedHardware, type DerivedPart, type DeriveResult } from "./derive.js";
@@ -28,6 +29,18 @@ export interface SlidePlace {
   height_mm: number;
   /** The drawer it carries, when Open can tell, such as "Drawer 2 of 5". */
   drawer?: string;
+  /** Its screw holes, on a part of the cabinet, when the maker's figures give them. */
+  holes?: SlideHoles;
+}
+
+/** A slide's screw holes on one part, in mm from that part's own edges. */
+export interface SlideHoles {
+  /** From the part's bottom edge up to the line of holes. */
+  up_mm: number;
+  /** From the part's front edge back to each hole. */
+  back_mm: number[];
+  /** Holes the maker adds for some screws, with the maker's own words for when, such as "with chipboard screws". */
+  more?: { back_mm: number[]; when: string };
 }
 
 export interface SlidePart {
@@ -61,6 +74,8 @@ export interface SlidePositions {
 
 /** How near a slide's model has to come to a part's face to be fixed to it. */
 const TOUCH_MM = 1;
+/** Two edges this near each other are the same edge. */
+const SAME_MM = 0.05;
 
 const lo = (b: Box, a: Axis) => b.min[AXIS_INDEX[a]];
 const hi = (b: Box, a: Axis) => b.max[AXIS_INDEX[a]];
@@ -88,12 +103,37 @@ const figuresOf = (h: DerivedHardware) =>
     // Words, such as "36.5 with the clip", carry their own unit or need none.
     .map(([k, v]) => `${k.slice(0, -3).replace(/_/g, " ")} ${typeof v === "number" ? fmt(v) : v.trim()}${typeof v === "number" || /^[\d.,\s–×/-]+$/.test(v) ? " mm" : ""}`);
 
+// A comma needs a space after it, since "37,5" may be one number.
+const NUMBERS = String.raw`\d+(?:\.\d+)?(?:\s*,\s+\d+(?:\.\d+)?)*`;
+const HOLES = new RegExp(String.raw`^(${NUMBERS})(?:\s*;\s*plus (${NUMBERS}) (with [a-z][a-z ]{0,40}))?$`, "i");
+
+/**
+ * The maker's screw holes: how high the line of them is above the slide's
+ * underside, and how far back each is from its front end. Null unless both
+ * are there and read plainly, such as "37, 69, 261; plus 19, 243 with
+ * chipboard screws", since a guessed hole is worse than none.
+ */
+function makersHoles(h: DerivedHardware): { high: number; back: number[]; more?: { back: number[]; when: string } } | null {
+  const first = (...keys: string[]) => keys.map((k) => h.spec[k]).find((v) => v !== undefined && v !== "");
+  const high = Number(first("screw_line_height_mm", "screw_line_above_runner_underside_mm"));
+  const read = HOLES.exec(String(first("screw_holes_from_front_mm", "runner_screw_holes_from_front_mm") ?? "").trim());
+  if (!Number.isFinite(high) || high <= 0 || !read) return null;
+  const list = (t: string) => t.split(",").map(Number).sort((a, b) => a - b);
+  const back = list(read[1]!);
+  const more = read[2] ? list(read[2]) : [];
+  const all = [...back, ...more];
+  if (all.some((x) => x <= 0) || new Set(all).size < all.length) return null;
+  return { high, back, ...(more.length ? { more: { back: more, when: read[3]!.toLowerCase() } } : {}) };
+}
+
 /** Where every drawer slide in the piece goes. Null when it has none. */
 export function slidePositions(d: DeriveResult): SlidePositions | null {
   const slides = d.hardware.filter((h) => h.kind === "drawer_slide");
   if (!slides.length) return null;
   const live = d.parts.filter((p) => !p.broken && !p.decor);
   const drawers = whatOpens(d).filter((o) => o.kind === "drawer");
+  const joined = new Set(d.joints.flatMap((j) => [j.host, j.guest]));
+  const moving = new Set(drawers.flatMap((o) => o.parts));
   const parts = new Map<string, SlidePart>();
   const unset = new Map<string, SlidesUnset>();
   const skip = (h: DerivedHardware, why: SlidesUnset["why"], ids: string[]) => {
@@ -114,6 +154,7 @@ export function slidePositions(d: DeriveResult): SlidePositions | null {
     const drawer = carriedBy(h, drawers)[0];
     const out = (drawer?.slide_mm?.[AXIS_INDEX[along]] ?? 1) < 0 ? -1 : 1;
     const fixedTo = new Set<string>();
+    const onCabinet: { row: SlidePart; place: SlidePlace; up: number; back: number; box: Box; cut: boolean }[] = [];
     for (const p of live) {
       if (!standsAlong(p, along)) continue;
       const t = p.thickness_axis;
@@ -134,16 +175,39 @@ export function slidePositions(d: DeriveResult): SlidePositions | null {
             places: [],
           };
           parts.set(key, row);
-          row.places.push({
+          const up = lo(b, "y") - lo(p.box, "y");
+          const back = out > 0 ? hi(p.box, along) - hi(b, along) : lo(b, along) - lo(p.box, along);
+          const place: SlidePlace = {
             hardware: h.id,
             slide: h.name,
-            up_mm: roundCut(lo(b, "y") - lo(p.box, "y")),
-            back_mm: roundCut(out > 0 ? hi(p.box, along) - hi(b, along) : lo(b, along) - lo(p.box, along)),
+            up_mm: roundCut(up),
+            back_mm: roundCut(back),
             length_mm: roundCut(hi(b, along) - lo(b, along)),
             height_mm: roundCut(hi(b, "y") - lo(b, "y")),
             ...(drawer ? { drawer: drawer.label } : {}),
-          });
+          };
+          row.places.push(place);
+          if (drawer && !moving.has(p.id)) onCabinet.push({ row, place, up, back, box: b, cut: !!p.profile?.cuts.length });
         }
+      }
+    }
+    // The maker's holes are for the cabinet, and are measured from the whole
+    // slide. So they're given only where one part of the cabinet carries it,
+    // by a box that reaches the slide's own underside and front end. A part
+    // with cuts gets none, since a hole could land where the wood is gone or thin.
+    // Nor does one joined to nothing, which may be a drawer's side still to be joined.
+    const maker = makersHoles(h);
+    const [only, ...others] = onCabinet;
+    const fixed = connected.filter((p) => standsAlong(p, along) && !moving.has(p.id)).length;
+    if (maker && only && !others.length && fixed <= 1 && !only.cut && joined.has(only.row.part)) {
+      const { row, box } = only;
+      const whole = h.boxes.every((b) => lo(b, "y") >= lo(box, "y") - SAME_MM && (out > 0 ? hi(b, along) <= hi(box, along) + SAME_MM : lo(b, along) >= lo(box, along) - SAME_MM));
+      const long = Math.max(...h.boxes.map((b) => hi(b, along))) - Math.min(...h.boxes.map((b) => lo(b, along)));
+      const up = roundCut(only.up + maker.high);
+      const all = [...maker.back, ...(maker.more?.back ?? [])];
+      if (whole && up > 0 && up < row.high_mm && all.every((x) => x < long && only.back + x > 0 && only.back + x < row.deep_mm)) {
+        const from = (list: number[]) => list.map((x) => roundCut(only.back + x));
+        only.place.holes = { up_mm: up, back_mm: from(maker.back), ...(maker.more ? { more: { back_mm: from(maker.more.back), when: maker.more.when } } : {}) };
       }
     }
     const rest = connected.filter((p) => standsAlong(p, along) && !fixedTo.has(p.id));
