@@ -194,6 +194,11 @@ box, the shut bay and any face against another part out. A finish over them
 has to keep off what you leave out, and turning a fade has to leave nothing
 of the old one behind.
 
+The Finish tab opens ready to colour the whole piece. Check by hand that a
+click on the model keeps it that way, outlines every part for a moment and
+offers the part you clicked. "One part" and "One face" pick just those, and
+parts picked by box or with shift are coloured on their own.
+
 No test drives the Finish tab's live preview yet, so check it by hand after
 a change there. Drag a slider and watch the model follow it, then look for
 one new entry in History. Drag it back to where it began, and nothing should

@@ -33,7 +33,7 @@ import { awayBoxes } from "./spread";
 import { describeView, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, type Openable, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type Stands, type ViewCommand } from "@woodchuck/core";
 import { allControls, applyView, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState, type Comparing } from "./toolbar";
 import { shortcutFor, type Shortcut } from "./shortcuts";
-import { isFace } from "./select";
+import { isFace, startFinish, type Clicks } from "./select";
 import { PreviewDrawer, type Drawer } from "./components/PreviewDrawer";
 import { ThemeSwitch } from "./components/ThemeSwitch";
 import { NO_SLOTS, openSlot, type Slots } from "./waiting";
@@ -298,6 +298,19 @@ export function App() {
   const [updated, setUpdated] = useState(false);
   const firstBuild = useRef<string | null>(null);
   const [faceMode, setFaceMode] = useState(false);
+  /** In the Finish tab, a click on the model means the whole piece rather than the part under it. */
+  const [pickWhole, setPickWhole] = useState(true);
+  /** The part you last clicked while that's so, for the Finish tab to offer on its own. */
+  const [offer, setOffer] = useState<string | null>(null);
+  /** Counts those clicks, so each one aims the next colour at the whole piece. */
+  const [wholeClicks, setWholeClicks] = useState(0);
+  /** The parts the next colour will go on, outlined for a moment. */
+  const [aim, setAim] = useState<string[]>([]);
+  useEffect(() => {
+    if (!aim.length) return;
+    const t = setTimeout(() => setAim([]), 1500);
+    return () => clearTimeout(t);
+  }, [aim]);
   /** The face under your last click, so the Finish tab can offer just that face. */
   const [lastFace, setLastFace] = useState<string | null>(null);
   /** What a click on a surface does while a finish covers the exposed ones. The Finish tab sets it. */
@@ -816,6 +829,8 @@ export function App() {
     setFocusJoint(null);
     setOpened(null);
     setCompare(null);
+    setOffer(null);
+    setAim([]);
     answering.current = null;
     takenIn.current = slug ?? null;
   }, [slug]);
@@ -899,6 +914,8 @@ export function App() {
     setSelection(ids);
     if (ids.length) {
       setFaces([]);
+      // Picking parts by name, by box or with shift means those parts.
+      setPickWhole(false);
       if (!opts.stay) {
         setTab((t) => tabAfterPick(t));
         setAllPage(null);
@@ -928,6 +945,34 @@ export function App() {
       setFaces([]);
     }
     setFaceFilter([...FACES]);
+  };
+  // Parts picked any other way, such as by Claude, are what a colour goes on.
+  const clicks: Clicks = faceMode ? "face" : pickWhole && !selection.length && !faces.length ? "whole" : "part";
+  const setClicks = (to: Clicks) => {
+    switchFaceMode(to === "face");
+    setPickWhole(to !== "part");
+    if (to === "whole") pickAll(null);
+  };
+  /** Aims the next colour at the whole piece. */
+  const pickAll = (clicked: string | null) => {
+    setSelection([]);
+    setFaces([]);
+    setFaceFilter([...FACES]);
+    setOffer(clicked);
+    setWholeClicks((n) => n + 1);
+    setAim(drawn!.parts.map((p) => p.id));
+  };
+  /** Opens a tab by hand. The Finish tab opens ready for the whole piece. */
+  const openTab = (t: Tab) => {
+    if (t === "finish" && tab !== "finish" && !faceMode) {
+      const from = startFinish(selection);
+      setPickWhole(from.clicks === "whole");
+      setSelection(from.selection);
+      if (!from.selection.length) setFaceFilter([...FACES]);
+      setOffer(from.offer);
+    }
+    setTab(t);
+    setAllPage(null);
   };
   // In the Finish tab, the faces a colour will land on show in blue.
   const marks =
@@ -1519,6 +1564,7 @@ export function App() {
                   frame={frame}
                   selection={selection}
                   highlight={changed}
+                  aim={aim}
                   view={view}
                   xray={xray}
                   fitKey={String(fitCount)}
@@ -1545,6 +1591,7 @@ export function App() {
                   faces={faces}
                   onFaces={selectFaces}
                   onClickFace={setLastFace}
+                  onPickAll={tab === "finish" && clicks === "whole" && pointMode === "pick" ? pickAll : undefined}
                   onTapFace={tapping && pointMode === "pick" ? (key) => tapSurface.current?.(key) : undefined}
                   marks={marks}
                   onPin={(p) => setPins((all) => [...all, { ...p, n: Math.max(0, ...all.map((x) => x.n)) + 1 }])}
@@ -1701,10 +1748,7 @@ export function App() {
       <aside className="right" hidden={!rightOpen} inert={offline}>
         <TabBar
           tab={tab}
-          onTab={(t) => {
-            setTab(t);
-            setAllPage(null);
-          }}
+          onTab={openTab}
           report={state.report}
         />
         <FollowCaption view={follow.view} />
@@ -1723,11 +1767,15 @@ export function App() {
             state={state}
             selection={selection}
             faces={faces}
-            faceMode={faceMode}
-            onFaceMode={(on) => {
-              switchFaceMode(on);
-              if (on && pointMode !== "pick" && pointMode !== "box") setPointMode("pick");
+            clicks={clicks}
+            onClicks={(to) => {
+              setClicks(to);
+              if (pointMode === "pin" || pointMode === "pan" || (to === "whole" && pointMode === "box")) setPointMode("pick");
             }}
+            wholeClicks={wholeClicks}
+            offer={offer}
+            onOffer={(id) => select([id])}
+            onAim={setAim}
             faceFilter={faceFilter}
             onFaceFilter={setFaceFilter}
             lastFace={lastFace}

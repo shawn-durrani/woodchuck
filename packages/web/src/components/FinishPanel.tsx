@@ -1,5 +1,5 @@
-// The Finish tab: choose what to finish (the faces or pieces you've
-// selected, all of one timber, or everything in a material), then click a
+// The Finish tab: choose what to finish (the whole piece, the faces or parts
+// you've selected, or everything in a material), then click a
 // colour. Each click
 // is one undoable change, and Claude hears about it. A fade takes two
 // to four colours, spread evenly or each with settings of its own, and the
@@ -51,7 +51,7 @@ import {
   type Op,
 } from "@woodchuck/core";
 import { post, saveInOrder, type ServerState } from "../api";
-import { facesOf, finishTargets } from "../select";
+import { facesOf, finishTargets, type Clicks } from "../select";
 
 type Target = { kind: "faces" } | { kind: "parts" } | { kind: "exposed" } | { kind: "materials"; key: string; ids: string[]; label: string };
 
@@ -157,8 +157,12 @@ export function FinishPanel({
   state,
   selection,
   faces,
-  faceMode,
-  onFaceMode,
+  clicks,
+  onClicks,
+  wholeClicks,
+  offer,
+  onOffer,
+  onAim,
   faceFilter,
   onFaceFilter,
   lastFace,
@@ -171,9 +175,16 @@ export function FinishPanel({
   state: ServerState;
   selection: string[];
   faces: string[];
-  /** Clicks on the model pick single faces rather than whole pieces. */
-  faceMode: boolean;
-  onFaceMode: (on: boolean) => void;
+  /** What a click on the model picks. */
+  clicks: Clicks;
+  onClicks: (to: Clicks) => void;
+  /** Goes up by one each time you click the whole piece on the model. */
+  wholeClicks: number;
+  /** The part under that click, offered on its own. */
+  offer: string | null;
+  onOffer: (id: string) => void;
+  /** Outlines parts on the model for a moment, to show what a colour will go on. */
+  onAim: (ids: string[]) => void;
   /** Which faces of the selected pieces a colour goes on. */
   faceFilter: Face[];
   onFaceFilter: (f: Face[]) => void;
@@ -196,27 +207,48 @@ export function FinishPanel({
   useEffect(() => {
     if (picked !== "|") setChosen(null);
   }, [picked]);
+  // Only a new click counts. The panel comes back with the old count when you return to this tab.
+  const clicksSeen = useRef(wholeClicks);
+  useEffect(() => {
+    if (wholeClicks === clicksSeen.current) return;
+    clicksSeen.current = wholeClicks;
+    setChosen("whole");
+  }, [wholeClicks]);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  // Everything you can finish at once: what's selected, each timber used by
-  // more than one material, and each material.
-  const pieceCount = (ids: string[]) => parts.filter((p) => ids.includes(p.material) && !p.decor && !p.unverified).length;
+  // Everything you can finish at once: what's selected, the whole piece, each
+  // timber used by more than one material, and each material.
+  const madeOf = (ids: string[]) => parts.filter((p) => ids.includes(p.material) && !p.decor && !p.unverified).map((p) => p.id);
+  const partCount = (ids: string[]) => plural(madeOf(ids).length, "part");
   const options: Target[] = [];
   if (faces.length) options.push({ kind: "faces" });
   if (selection.length) options.push({ kind: "parts" });
+  const everything = design.materials.map((m) => m.id);
+  if (everything.length) options.push({ kind: "materials", key: "whole", ids: everything, label: `The whole piece · ${partCount(everything)}` });
   const exposed = useMemo(() => exposedFaces(parts), [parts]);
   if (exposed.length) options.push({ kind: "exposed" });
   const bySpecies = new Map<string, string[]>();
   for (const m of design.materials) bySpecies.set(speciesOf(m).id, [...(bySpecies.get(speciesOf(m).id) ?? []), m.id]);
   for (const [sp, ids] of bySpecies) {
-    if (ids.length > 1) options.push({ kind: "materials", key: `species:${sp}`, ids, label: `All ${SPECIES[sp]!.name} · ${plural(pieceCount(ids), "piece")}` });
+    if (ids.length > 1 && ids.length < everything.length) options.push({ kind: "materials", key: `species:${sp}`, ids, label: `All ${SPECIES[sp]!.name} · ${partCount(ids)}` });
   }
-  for (const m of design.materials) {
-    options.push({ kind: "materials", key: `material:${m.id}`, ids: [m.id], label: `${m.name} · ${plural(pieceCount([m.id]), "piece")}` });
+  // One material on its own is the whole piece.
+  for (const m of everything.length > 1 ? design.materials : []) {
+    options.push({ kind: "materials", key: `material:${m.id}`, ids: [m.id], label: `${m.name} · ${partCount([m.id])}` });
   }
   const keyOf = (t: Target) => (t.kind === "materials" ? t.key : t.kind);
   const target: Target | null = options.find((o) => keyOf(o) === chosen) ?? options.find((o) => o.kind !== "exposed") ?? null;
+  const nameOf = (o: Target) =>
+    o.kind === "faces"
+      ? `Selected faces · ${faces.length}`
+      : o.kind === "parts"
+        ? `Selected: ${selection.slice(0, 3).join(", ")}${selection.length > 3 ? ` and ${selection.length - 3} more` : ""}`
+        : o.kind === "exposed"
+          ? `Every exposed surface · ${exposed.length}`
+          : o.label;
+  /** The parts a target covers, to outline on the model. */
+  const partsOf = (o: Target) => (o.kind === "materials" ? madeOf(o.ids) : [...new Set((o.kind === "parts" ? selection : o.kind === "faces" ? faces : exposed).map((k) => k.split(".")[0]!))]);
   const covering = target?.kind === "exposed";
   // What you've asked for shows at once, and each tap builds on the last, whether or not the design has caught up.
   const [held, setHeld] = useState<Cover | null>(null);
@@ -452,13 +484,15 @@ export function FinishPanel({
     if (finish && look === "plain") onShowFinished();
     const what =
       target?.kind === "materials"
-        ? target.key.startsWith("species:")
-          ? `all ${SPECIES[target.key.slice(8)]?.name ?? "of it"}`
-          : `all ${material?.name ?? target.ids[0]}`
+        ? target.key === "whole"
+          ? "the whole piece"
+          : target.key.startsWith("species:")
+            ? `all ${SPECIES[target.key.slice(8)]?.name ?? "of it"}`
+            : `all ${material?.name ?? target.ids[0]}`
         : targets.length === 1
           ? targets[0]
           : target?.kind === "parts"
-            ? `${plural(selection.length, "piece")}${allFaces ? "" : ` (${faceFilter.join(", ")})`}`
+            ? `${plural(selection.length, "part")}${allFaces ? "" : ` (${faceFilter.join(", ")})`}`
             : plural(targets.length, "face");
     const label = finish ? `Finish ${what} with ${finishLabel(finish)}` : `Take the finish off ${what}`;
     await send(opsFor(finish), label);
@@ -517,24 +551,19 @@ export function FinishPanel({
       <div className="target-list" role="radiogroup" aria-label="What a colour goes on">
         {options.map((o) => {
           const k = keyOf(o);
-          const label =
-            o.kind === "faces"
-              ? `Selected faces · ${faces.length}`
-              : o.kind === "parts"
-                ? `Selected: ${selection.slice(0, 3).join(", ")}${selection.length > 3 ? ` and ${selection.length - 3} more` : ""}`
-                : o.kind === "exposed"
-                  ? `Every exposed surface · ${exposed.length}`
-                  : o.label;
           return (
             <button
               key={k}
               role="radio"
               aria-checked={target !== null && keyOf(target) === k}
               className={`target-option ${target && keyOf(target) === k ? "on" : ""}`}
-              data-place={`target:${k}`}
-              onClick={() => setChosen(k)}
+              data-place={`target:${k === "whole" && everything.length === 1 ? `material:${everything[0]}` : k}`}
+              onClick={() => {
+                setChosen(k);
+                onAim(partsOf(o));
+              }}
             >
-              {label}
+              {nameOf(o)}
             </button>
           );
         })}
@@ -617,29 +646,41 @@ export function FinishPanel({
         {target?.kind !== "materials" && !covering && current && (
           <>
             {" "}
-            <button className="link" onClick={() => void apply(null)} title="Clear these, so they take their piece's or material's finish">
-              use the piece or material finish
+            <button className="link" onClick={() => void apply(null)} title="Clear these, so they take their part's or material's finish">
+              use the part or material finish
             </button>
           </>
         )}
       </p>
       {target?.kind === "materials" && hidden.length > 0 && (
         <p className="muted small">
-          {plural(new Set(hidden.map((k) => k.split(/[.#]/)[0])).size, "piece")} in it {hidden.length === 1 ? "has" : "have"} a colour of {hidden.length === 1 ? "its" : "their"} own. A colour here replaces {hidden.length === 1 ? "it" : "them"} too, so everything matches.
+          {plural(new Set(hidden.map((k) => k.split(/[.#]/)[0])).size, "part")} in it {hidden.length === 1 ? "has" : "have"} a colour of {hidden.length === 1 ? "its" : "their"} own. A colour here replaces {hidden.length === 1 ? "it" : "them"} too, so everything matches.
         </p>
       )}
       {!cover && <div className="row">
         <span className="muted small">Clicking the model picks</span>
         <div className="seg" role="group" aria-label="What a click on the model picks">
-          <button className={faceMode ? "" : "on"} onClick={() => onFaceMode(false)} title="A click picks the whole piece">
-            Whole pieces
-          </button>
-          <button className={faceMode ? "on" : ""} onClick={() => onFaceMode(true)} title="A click picks just the face under it">
-            Single faces
-          </button>
+          {(
+            [
+              ["whole", "Whole piece", "A click picks the whole piece. Shift-click picks a part"],
+              ["part", "One part", "A click picks the part under it"],
+              ["face", "One face", "A click picks just the face under it"],
+            ] as const
+          ).map(([to, name, title]) => (
+            <button key={to} className={clicks === to ? "on" : ""} aria-pressed={clicks === to} data-place={`clicks:${to}`} title={title} onClick={() => onClicks(to)}>
+              {name}
+            </button>
+          ))}
         </div>
       </div>}
-      {faceMode && !cover && <p className="muted small">Click faces to pick them; shift-click adds or removes one. In Box mode, dragging takes every face inside, hidden ones too.</p>}
+      {clicks === "whole" && !cover && offer && parts.some((p) => p.id === offer) && (
+        <p className="muted small">
+          <button className="link" data-place="only-part" onClick={() => onOffer(offer)}>
+            Only {offer}, which you clicked
+          </button>
+        </p>
+      )}
+      {clicks === "face" && !cover && <p className="muted small">Click faces to pick them; shift-click adds or removes one. In Box mode, dragging takes every face inside, hidden ones too.</p>}
       {error && <p className="form-error">{error}</p>}
       <div className="row">
         <span className="muted small">Finish with</span>
@@ -746,6 +787,13 @@ export function FinishPanel({
       )}
       <input className="finish-search" placeholder="Search colours by name or number" value={search} onChange={(e) => setSearch(e.target.value)} />
       <h4>Finishes</h4>
+      {target && (
+        <p className="small" data-place="goes-on">
+          Goes on <strong>{covering ? "every exposed surface" : target.kind === "materials" ? (target.key === "whole" ? "the whole piece" : target.label) : nameOf(target).replace("Selected: ", "").replace("Selected faces", "the selected faces")}</strong>
+          {cover?.off.length ? ` but ${cover.off.length}` : ""}
+          {target.kind === "parts" && !allFaces ? `, ${faceFilter.length ? `${faceFilter.join(", ")} only` : "no faces"}` : ""}
+        </p>
+      )}
       <p className="muted small swatch-legend">
         {photographed
           ? `Left: on ${species.name}, estimated · Right: ${photographed.maker}'s photo on ${SPECIES[photographed.photographed_on!]?.name}`

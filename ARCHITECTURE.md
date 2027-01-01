@@ -913,6 +913,13 @@ the finish goes on, and each is stored as its own face. That way you can take
 one off again. A part added later isn't covered until you put the finish on
 again, and the Finish tab counts it among the surfaces left off.
 
+A click on the model picks one part everywhere else, but in the Finish tab it
+means the whole piece, because that's what most colours are for. The panel
+names what the next colour goes on, beside the colours. The part you
+clicked is offered beside it, and the tab can pick single parts or faces
+instead. One part picked before you open the tab is offered the same way.
+Several stay picked, since choosing several is deliberate.
+
 ## Colour variations share one piece
 
 A design can hold several sets of colours to compare, up to eight. They're

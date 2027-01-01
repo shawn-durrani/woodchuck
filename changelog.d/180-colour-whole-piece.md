@@ -1,0 +1,1 @@
+- The Finish tab now opens ready to colour the whole piece, and a click on the model picks the whole piece. One part or one face is a click away, and the panel names what a colour will go on. (#180)

@@ -918,6 +918,7 @@ function Part({
   p,
   selected,
   highlighted,
+  aimed = false,
   faded = false,
   outlined = false,
   xray,
@@ -930,6 +931,8 @@ function Part({
   scene: SceneColours;
   selected: boolean;
   highlighted: boolean;
+  /** Outlined for a moment to show what a colour will go on. Pictures leave it out. */
+  aimed?: boolean;
   /** A part a suggested change moves or takes away, faded where it is now. */
   faded?: boolean;
   /** A part a suggested change moves or adds, outlined in the ghost's colour. */
@@ -992,6 +995,7 @@ function Part({
           userData={{ uiOnly: !!wood && !outlined }}
         />
       )}
+      {aimed && <Edges color={scene.pickEdge} lineWidth={2} userData={{ uiOnly: true }} />}
     </mesh>
   );
 }
@@ -1086,6 +1090,7 @@ export function Viewport({
   hardware,
   selection,
   highlight,
+  aim,
   view,
   xray,
   fitKey,
@@ -1103,6 +1108,7 @@ export function Viewport({
   onFaces,
   focus,
   onClickFace,
+  onPickAll,
   onTapFace,
   marks = [],
   photo,
@@ -1126,6 +1132,8 @@ export function Viewport({
   hardware: DerivedHardware[];
   selection: string[];
   highlight: string[];
+  /** Parts to outline for a moment, to show what a colour will go on. */
+  aim?: string[];
   view: CameraView;
   xray: boolean;
   fitKey: string;
@@ -1148,6 +1156,8 @@ export function Viewport({
   focus?: Box;
   /** Told the face under every selecting click, as "part.face". */
   onClickFace?: (face: string) => void;
+  /** A click picks the whole piece, and says which part was under it. Shift still picks parts. */
+  onPickAll?: (id: string) => void;
   /** When set, a click on a face goes here and picks nothing. */
   onTapFace?: (face: string) => void;
   /** Faces to show in blue without selecting them, as "part.face". */
@@ -1282,6 +1292,7 @@ export function Viewport({
       return;
     }
     if (face) onClickFace?.(`${id}.${face}`);
+    if (onPickAll && !add) return onPickAll(id);
     if (faceMode) {
       if (!face) return;
       const key = `${id}.${face}`;
@@ -1372,6 +1383,7 @@ export function Viewport({
               scene={scene}
               selected={sel.has(p.id)}
               highlighted={hl.has(p.id)}
+              aimed={aim?.includes(p.id) ?? false}
               faded={faded}
               outlined={lined.has(p.id)}
               xray={xray}
@@ -1424,7 +1436,7 @@ export function Viewport({
       {hovered && !jointHover && (
         <Moved id={hovered.id} spread={spread}>
           <Html position={hovered.nominal.max.map((v, i) => (v + hovered.nominal.min[i]!) / 2) as [number, number, number]} center>
-            <div className="hover-tag">{hovered.id}</div>
+            <div className="hover-tag">{onPickAll && !onTapFace ? "The whole piece" : hovered.id}</div>
           </Html>
         </Moved>
       )}

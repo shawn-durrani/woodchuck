@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { facesOf, finishTargets, partsInRect } from "../src/select.js";
+import { facesOf, finishTargets, partsInRect, startFinish } from "../src/select.js";
 
 // A straight-on front view: 1 mm is 1 px, and y runs down the screen.
 const front = (p: [number, number, number]) => ({ x: p[0], y: 1000 - p[1], behind: p[2] > 5000 });
@@ -39,5 +39,16 @@ describe("faces", () => {
       { id: "front#2", source: "front", copy: 2 },
     ];
     expect(finishTargets(["side", "front", "front#2.top", "front.left"], parts)).toEqual(["side", "front#1", "front#2.top", "front#1.left"]);
+  });
+});
+
+describe("opening the Finish tab", () => {
+  it("is ready for the whole piece, and offers the one part you'd picked", () => {
+    expect(startFinish([])).toEqual({ clicks: "whole", selection: [], offer: null });
+    expect(startFinish(["door"])).toEqual({ clicks: "whole", selection: [], offer: "door" });
+  });
+
+  it("keeps several parts you'd picked", () => {
+    expect(startFinish(["door", "top"])).toEqual({ clicks: "part", selection: ["door", "top"], offer: null });
   });
 });
