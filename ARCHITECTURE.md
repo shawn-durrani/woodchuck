@@ -1247,7 +1247,16 @@ the cabinet stands, since a fitted slide could block a part going in.
 A drawer slide's place is measured from its model to the edges of the part
 it's fixed to, in `packages/core/src/slidePositions.ts`. A slide with no model, or
 one that isn't against a part, has no place to give. The sheet then says so
-and points to the maker's sheet. Screw holes for a slide are never drawn.
+and points to the maker's sheet.
+
+Its screw holes come from two of the maker's figures in its spec. One is the
+height of the line of holes, from the slide's underside. The other is how
+far back each hole is. The front of the model stands for the maker's zero.
+Holes print only where one part of the cabinet carries the slide, and never
+on a drawer. That part has to be joined to another and have no cuts. What
+touches that part has to reach the slide's own underside and front end. A
+figure that's missing or can't be read plainly, or a hole that would miss
+the slide or the part, leaves them all to the maker's sheet.
 
 ## A piece comes apart the way it goes together
 
