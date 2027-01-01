@@ -110,8 +110,8 @@ held to giving the same brace mortise the same setup. The Domino tests
 hold a joint's tight and loose mortises to sharing their centres.
 
 The rule for a part's face side and face edge is held on invented boxes.
-The drawings tool and the window's tick are held to putting the notes on,
-the same each time they're asked. Every example's sheets, with the notes
+The drawings tool and the Print window's tick are held to putting the notes
+on, the same each time they're asked. Every example's sheets, with the notes
 and without, are held to no text printed over other text, to nothing
 written past the frame, and to writing at least 2.8 mm high. Their part
 sheets are held to no two narrow gaps side by side in a row, except at
@@ -564,6 +564,11 @@ to a second page. The server tests hold the plan's PDF route, Claude's
 `set_stock` tool and the plan `get_cut_list` reads back. They send
 `woodchuck_stock` the same list twice, and the second send changes
 nothing.
+
+Printing some of the set is held to keeping the order, numbering the sheets
+as printed and naming no sheet that's left out. The Print window is held to
+asking for just what's ticked, and opening it over MCP twice changes nothing
+more.
 
 ### Edits Claude nearly got right
 

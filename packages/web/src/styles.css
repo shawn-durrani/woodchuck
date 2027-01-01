@@ -1453,21 +1453,101 @@ li.version {
   pointer-events: none;
 }
 
-/* Workshop drawings: the paper choice is kept beside the PDF. */
-.cut-drawings {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
+/* The Print window: what to print, the paper and the notes, then the PDF. */
+.print-window {
+  width: min(420px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 0;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px var(--wc-shadow);
 }
-/* The drawings' machining notes, off unless ticked */
-.drawings-notes {
+/* It takes the focus when it opens, and needs no ring of its own. */
+.print-window:focus-visible {
+  outline: none;
+}
+.print-window::backdrop {
+  background: var(--wc-shadow);
+}
+.print-body {
+  padding: 16px;
+}
+.print-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.print-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.print-choices {
+  border: 0;
+  margin: 10px 0;
+  padding: 0;
+}
+.print-choices label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+.print-choices label:last-of-type {
+  border-bottom: 1px solid var(--line);
+}
+.print-choices label > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.print-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.print-options label {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 12px;
-  color: var(--muted);
-  cursor: pointer;
+  gap: 6px;
+}
+.print-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.print-actions > .button,
+.print-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 18px;
+}
+.print-why {
+  margin: 8px 0 0;
+}
+/* On a phone it rises from the bottom, as the sheet does. */
+.app.phone .print-window {
+  width: 100%;
+  max-width: none;
+  margin: auto 0 0;
+  max-height: calc(100dvh - var(--phone-top));
+  border-radius: 14px 14px 0 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.app.phone .print-actions > .button,
+.app.phone .print-actions > button {
+  flex: 1 1 100%;
+  height: 52px;
+  font-size: 17px;
 }
 
 /* A part whose pull request was closed without merging: its note and the two ways forward */
@@ -2116,8 +2196,7 @@ input[aria-invalid="true"] {
 .menu-item.danger {
   color: var(--bad);
 }
-.menu kbd,
-.menu-aside {
+.menu kbd {
   margin-left: 18px;
   font: inherit;
   font-size: 11px;
@@ -2198,13 +2277,12 @@ input[aria-invalid="true"] {
   height: 30px;
   padding: 0 12px;
 }
-.plan-head .cut-drawings .button,
-.plan-head .cut-drawings button {
+.plan-head .print-button {
   height: 30px;
   display: inline-flex;
   align-items: center;
 }
-/* The drawings link, over the 2D view and in Make, looks like the app's main buttons. */
+/* A link that looks like the app's main buttons. */
 a.primary-link {
   background: var(--t-btn);
   border-color: var(--t-btn);
@@ -3505,29 +3583,28 @@ a.primary-link:hover {
     flex-wrap: wrap;
   }
 
-  /* Make: the drawings first and biggest, then the paper and the CSV, then the switch. */
+  /* Make: Print first and biggest, then the CSV, then the switch. */
   .app.phone .make-head {
     align-items: stretch;
     padding: 10px 14px 8px;
   }
   .app.phone .make-downloads {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
-  .app.phone .make-downloads .cut-drawings {
-    display: contents;
-  }
-  .app.phone .make-downloads .cut-drawings > :first-child {
-    grid-column: 1 / -1;
+  .app.phone .make-downloads .print-button {
+    justify-content: center;
     height: 56px;
     border-radius: 10px;
     font-size: 17px;
     font-weight: 600;
   }
   .app.phone .make-downloads .button,
-  .app.phone .make-downloads button {
+  .app.phone .make-downloads button:not(.print-button) {
     height: auto;
+    min-height: 44px;
+    justify-content: center;
     font-size: 15px;
   }
   .app.phone .make-head .seg {

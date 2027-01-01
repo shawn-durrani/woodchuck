@@ -46,6 +46,7 @@ import {
   whyNothingOpens,
   workshopDrawings,
   cuttingPlan,
+  drawingsFileName,
   type Op,
   STANDS,
   type Stands,
@@ -76,7 +77,7 @@ import {
   type ReadPart,
   listed,
 } from "./answers.js";
-import { drawingsPdf, paperOf } from "./pdf.js";
+import { drawingsPdf, onlyOf, paperOf } from "./pdf.js";
 import { progress, type Item } from "./progress.js";
 import { scriptFromFile } from "./scripted.js";
 import { editSummary } from "./tools.js";
@@ -375,6 +376,12 @@ export function createApp(opts: {
     }
   }
 
+  /** The workshop drawings a request asks for, by its paper, notes and only. */
+  function drawingsAsked(q: URLSearchParams) {
+    const project = store.project;
+    return workshopDrawings(project.design, derive(project.design), { ...paperOf(q.get("paper")), notes: q.get("notes") === "1", ...onlyOf(q.get("only")) });
+  }
+
   /** The chat app a tool call came from, as its MCP server names it, for undo labels and the window's notes. */
   function callerOf(b: Record<string, unknown>) {
     const name = typeof b.caller === "string" && b.caller.trim() ? b.caller.trim().slice(0, 40) : "another app";
@@ -525,11 +532,11 @@ export function createApp(opts: {
         case "GET /api/mcp/colours":
           return json(200, { text: colourCards() });
         case "GET /api/mcp/sheets": {
-          const sheets = workshopDrawings(project.design, derive(project.design), { ...paperOf(url.searchParams.get("paper")), notes: url.searchParams.get("notes") === "1" });
+          const sheets = drawingsAsked(url.searchParams);
           return json(200, { name: project.design.name, titles: sheets.map((x) => x.title) });
         }
         case "GET /api/mcp/sheet.png": {
-          const sheets = workshopDrawings(project.design, derive(project.design), { ...paperOf(url.searchParams.get("paper")), notes: url.searchParams.get("notes") === "1" });
+          const sheets = drawingsAsked(url.searchParams);
           const n = Number(url.searchParams.get("n"));
           const one = Number.isInteger(n) ? sheets[n - 1] : undefined;
           if (!one) return fail(404, `${project.design.name}'s drawings have ${sheets.length} sheets, so there's no sheet ${url.searchParams.get("n")}.`);
@@ -1104,12 +1111,13 @@ export function createApp(opts: {
           return json(200, { ok: true, closed });
         }
         case "GET /api/drawings.pdf": {
-          const sheets = workshopDrawings(project.design, derive(project.design), { ...paperOf(url.searchParams.get("paper")), notes: url.searchParams.get("notes") === "1" });
+          const { only } = onlyOf(url.searchParams.get("only"));
+          // Opens in the browser, ready to print.
           res.writeHead(200, {
             "content-type": "application/pdf",
-            "content-disposition": `attachment; filename="${project.slug}-drawings.pdf"`,
+            "content-disposition": `inline; filename="${drawingsFileName(project.slug, only)}"`,
           });
-          return res.end(drawingsPdf(sheets, { title: project.design.name }));
+          return res.end(drawingsPdf(drawingsAsked(url.searchParams), { title: project.design.name }));
         }
         case "GET /api/cutting-plan.pdf": {
           // Opens in the browser, ready to print and take to the saw.

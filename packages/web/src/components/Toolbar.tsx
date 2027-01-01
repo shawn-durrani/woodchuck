@@ -27,7 +27,7 @@ export interface ToolbarActions {
   onRender: () => void;
   onPhoto: () => void;
   onFull: () => void;
-  onDrawings: () => void;
+  onPrint: () => void;
 }
 
 const after = (id: string) => id.slice(id.indexOf(".") + 1);
@@ -141,8 +141,7 @@ function ShareItems({ state, pick, a }: { state: ToolbarState; pick: (fn: () => 
           disabled={c.disabled}
           title={c.tip}
           control={c.id}
-          {...(c.id === "share.drawings" ? { aside: state.paper } : {})}
-          onSelect={pick({ "share.render": a.onRender, "share.photo": a.onPhoto, "share.full": a.onFull, "share.drawings": a.onDrawings }[c.id]!)}
+          onSelect={pick({ "share.render": a.onRender, "share.photo": a.onPhoto, "share.full": a.onFull, "share.print": a.onPrint }[c.id]!)}
         >
           {c.label}
         </MenuItem>

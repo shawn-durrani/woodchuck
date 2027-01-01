@@ -5,7 +5,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { readViewCommand, type Openable, type ViewCommand } from "@woodchuck/core";
+import { readViewCommand, type Openable, type ViewCommand, describeView } from "@woodchuck/core";
 import { Toolbar, type ToolbarActions, type ToolbarMenu } from "../src/components/Toolbar.js";
 import {
   allControls,
@@ -34,7 +34,6 @@ const base: ToolbarState = {
   hasPhoto: false,
   full: false,
   empty: false,
-  paper: "A4",
   exploded: false,
   opened: false,
   nothingOpens: null,
@@ -150,7 +149,7 @@ describe("one toolbar row", () => {
 
     const empty = { ...base, empty: true };
     const shareOpen = html(empty, "share");
-    for (const id of ["share.render", "share.photo", "share.drawings"]) {
+    for (const id of ["share.render", "share.photo", "share.print"]) {
       expect(drawn(shareOpen)).toContain(id);
       expect(greyed(shareOpen, id), id).toBe(true);
       expect(allControls(empty).get(id)!.tip).toMatch(/Ask Claude to build something first/);
@@ -181,7 +180,7 @@ describe("one toolbar row", () => {
   it("names the menus' items as the phone layout does", () => {
     expect(cameraMenu(base).map((c) => c.label)).toEqual(["Iso", "Front", "Top", "Left", "Right", "Back"]);
     expect(lookMenu(base).flatMap((s) => s.items.map((c) => c.label))).toEqual(["Plain", "Finished", "Daylight", "Evening", "Workshop", "Against a wall", "Free in the room", "3D", "2D views", "Colours", "Versions"]);
-    expect(shareMenu(base).map((c) => c.label)).toEqual(["Render", "Photo", "Full screen", "Workshop drawings (PDF)"]);
+    expect(shareMenu(base).map((c) => c.label)).toEqual(["Render", "Photo", "Full screen", "Print…"]);
   });
 
   it("puts each shortcut in its control's tooltip", () => {
@@ -210,7 +209,7 @@ describe("one toolbar row", () => {
 });
 
 const view: ViewState = { mode: "3d", look: "plain", lighting: "daylight", view: "iso", planView: "front", xray: false, photo: false, full: false, explode: 0, focusJoint: null, open: null, compare: null };
-const rest = { pointMode: "pick" as PointMode, hasPhoto: true, empty: false, paper: "A4" as const };
+const rest = { pointMode: "pick" as PointMode, hasPhoto: true, empty: false };
 /** What opens in an invented cabinet: a door with a drawer behind it, and a drawer above. */
 const opens: Openable[] = [
   { id: "top_front", kind: "drawer", label: "Top drawer", parts: ["top_front"], hardware: [], needs: [], slide_mm: [0, 0, 300] },
@@ -256,7 +255,9 @@ describe("view commands reach the toolbar", () => {
     const open = readViewCommand({ open: 1, openParts: ["door"] });
     // The photo bar's lens, shadow and blend, issue #69.
     const photoBar = readViewCommand({ photoLens: 55, photoShadow: 0.4, blend: true });
-    const routed = [...Object.keys(every), ...Object.keys(orbit), ...Object.keys(tab), ...Object.keys(apart), ...Object.keys(open), ...Object.keys(row), ...Object.keys(versions), ...Object.keys(photoBar)].filter((k) => k !== "from" && k !== "note");
+    // The Print window, which leaves the view as it is.
+    const printing = readViewCommand({ print: ["plan"] });
+    const routed = [...Object.keys(printing), ...Object.keys(every), ...Object.keys(orbit), ...Object.keys(tab), ...Object.keys(apart), ...Object.keys(open), ...Object.keys(row), ...Object.keys(versions), ...Object.keys(photoBar)].filter((k) => k !== "from" && k !== "note");
     expect(routed.sort()).toEqual(Object.keys(ROUTES).sort());
     const ids = [...allControls(base).keys()];
     for (const [key, home] of Object.entries(ROUTES)) {
@@ -395,6 +396,19 @@ describe("view commands reach the toolbar", () => {
     expect(after({ fill: true }).controls.get("share.full")!.on).toBe(true);
     expect(after({ fill: false }, { ...view, full: true }).controls.get("share.full")!.on).toBe(false);
     expect(after({ render: true }).effects.render).toBe(true);
+  });
+
+  it("opens and closes the Print window, and leaves the view as it is", () => {
+    const flat = { ...view, mode: "2d" as const };
+    const open = applyView(flat, readViewCommand({ print: ["lists", "plan"], from: "Crossband" }), false);
+    expect(open.effects.print).toEqual(["plan", "lists"]);
+    expect(open.state).toEqual(flat);
+    expect(applyView(flat, readViewCommand({ print: "close" }), false).effects.print).toBe("close");
+    // Asked twice, it says the same.
+    expect(applyView(open.state, readViewCommand({ print: ["lists", "plan"] }), false)).toEqual(open);
+    expect(describeView(readViewCommand({ print: ["plan"] }))).toBe("the Print window open");
+    expect(describeView(readViewCommand({ print: "close" }))).toBe("the Print window closed");
+    for (const print of [[], ["cutlist"], ["plan", "cutlist"], "plan", true]) expect(() => readViewCommand({ print }), JSON.stringify(print)).toThrow(/print must be/);
   });
 
   it("turns, zooms, picks parts and opens the drawer on the model itself", () => {

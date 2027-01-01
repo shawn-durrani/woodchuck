@@ -350,9 +350,17 @@ face edge at the top or the bottom, and the V says which.
 Each part sheet can end with numbered notes, one line per cut, with
 balloons tying each cut on the face view to its note. They're left off
 unless asked, which leaves their room to the details. The With notes tick
-beside the drawings download asks for them, and so does `notes` on the
-PDF's address or on the drawings tool another chat calls. The part sheets
-another chat reads in words always have their notes.
+in the Print window asks for them, and so does `notes` on the PDF's address
+or on the drawings tool another chat calls. The part sheets another chat
+reads in words always have their notes.
+
+## Printing is one window
+
+Every way to print opens the same window, which ticks the cutting plan, the
+part drawings and the lists. It makes one PDF of what's ticked, numbered as
+printed. The cut, drilling and Domino lists drop their Sheet column when
+the part sheets aren't in it. The PDF's address and the drawings tool take
+the same choice as `only`.
 
 Domino mortises for one joint, cut at one setting, share a number and a
 note, such as "3 × Domino mortise", with every centre line in it. The

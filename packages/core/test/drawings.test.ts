@@ -172,6 +172,19 @@ describe("workshop drawings", () => {
     expect(texts(sheet).join(" ")).toContain("15 along, 86.7 from the face edge; 15 along, 260 from the face edge; 15 along, 433.3 from the face edge");
   });
 
+  it("doesn't send the reader to a part's sheet that isn't printed with the lists", () => {
+    const domino = jointExample("domino");
+    for (const [of, kind] of [
+      [design, "drilling"],
+      [domino, "domino"],
+    ] as const) {
+      const words = (only?: readonly ["lists"]) => texts(workshopDrawings(of, derive(of), { date: "3 October 2026", ...(only ? { only } : {}) }).find((s) => s.kind === kind)!).join(" ");
+      expect(words()).toMatch(/part's sheet/);
+      expect(words(["lists"])).not.toMatch(/part's sheet/);
+      expect(words(["lists"])).toContain("The part drawings show which end along is from.");
+    }
+  });
+
   it("lists dowel holes in both parts, and pocket holes as set by the jig", () => {
     const dowels = jointExample("dowels");
     const rows = drillingList(dowels, derive(dowels));

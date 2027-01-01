@@ -78,7 +78,6 @@ export interface ToolbarState {
   full: boolean;
   /** The design has no parts yet. */
   empty: boolean;
-  paper: Paper;
   /** The piece, or one of its joints, is pulled apart. */
   exploded: boolean;
   /** Its drawers and doors are open. */
@@ -156,7 +155,7 @@ export function toolbar(s: ToolbarState): Group[] {
         { id: "look", label: "Look", tip: "Plain or Finished, the lighting, where it stands, the 3D or 2D views, and side by side", disabled: false },
       ],
     },
-    { id: "share", label: "Share", controls: [{ id: "share", label: "Share", tip: "Render, Photo, Full screen and the workshop drawings", disabled: false }] },
+    { id: "share", label: "Share", controls: [{ id: "share", label: "Share", tip: "Render, Photo, Full screen and Print", disabled: false }] },
   ];
 }
 
@@ -286,7 +285,7 @@ export function lookMenu(s: ToolbarState): MenuSection[] {
   ];
 }
 
-/** The Share menu: a picture, the room photo, full screen and the workshop drawings. */
+/** The Share menu: a picture, the room photo, full screen and Print. */
 export function shareMenu(s: ToolbarState): Control[] {
   const flat = s.mode === "2d";
   return [
@@ -311,9 +310,9 @@ export function shareMenu(s: ToolbarState): Control[] {
     },
     { id: "share.full", label: "Full screen", tip: s.full ? "Bring back the chat and panels (Esc)" : "Fill the screen with the view", disabled: false, on: s.full },
     {
-      id: "share.drawings",
-      label: "Workshop drawings (PDF)",
-      tip: s.empty ? `Nothing to draw yet. ${NOTHING_YET}` : `Plans, a drawing of each part, and the cut, drilling and hardware lists, on ${s.paper} to print at 100%`,
+      id: "share.print",
+      label: "Print…",
+      tip: s.empty ? `Nothing to draw yet. ${NOTHING_YET}` : "Print the cutting plan, part drawings or lists",
       disabled: s.empty,
     },
   ];
@@ -360,6 +359,7 @@ export const ROUTES: Record<Exclude<keyof ViewCommand, "from" | "note">, string>
   select: "canvas",
   drawer: "drawer",
   tab: "tabs",
+  print: "share.print",
 };
 
 /** The view settings a command from outside can change. */
@@ -395,6 +395,8 @@ export interface ViewEffects {
   drawer: ViewCommand["drawer"] | null;
   /** The side panel tab to open, with the panel. */
   tab: ViewCommand["tab"] | null;
+  /** The Print window to open, with what's ticked, or to close. */
+  print: ViewCommand["print"] | null;
   /** A joint to frame, pulled apart. */
   focus: string | null;
 }
@@ -402,7 +404,7 @@ export interface ViewEffects {
 /**
  * A view command applied to the window's settings. A command shows the 3D
  * view unless it asks for the plan views, as it always has, but one that
- * only stops an orbit or opens a tab leaves the view as it is. A tab brings
+ * only stops an orbit, opens a tab or works the Print window leaves the view as it is. A tab brings
  * the panels back when the 3D view fills the window. Asking for the Finished
  * look's lighting, or where the piece stands in its room, brings the
  * Finished look, since they only show there. A camera view with the plan views picks that drawing too. An
@@ -418,7 +420,7 @@ export interface ViewEffects {
  */
 export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, openables: readonly Openable[] = []): { state: ViewState; effects: ViewEffects } {
   const keepsMode =
-    (v.orbit === "stop" || !!v.tab) && Object.keys(v).every((k) => k === "from" || k === "note" || k === "tab" || (k === "orbit" && v.orbit === "stop"));
+    (v.orbit === "stop" || !!v.tab || !!v.print) && Object.keys(v).every((k) => k === "from" || k === "note" || k === "tab" || k === "print" || (k === "orbit" && v.orbit === "stop"));
   const next: ViewState = { ...s, mode: v.mode === "plan" ? "2d" : keepsMode ? s.mode : "3d" };
   if (v.seeThrough !== undefined) next.xray = v.seeThrough;
   if (v.photo !== undefined) next.photo = v.photo && hasPhoto;
@@ -471,6 +473,7 @@ export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, opena
       select: v.select ?? null,
       drawer: v.drawer ?? null,
       tab: v.tab ?? null,
+      print: v.print ?? null,
       focus: next.focusJoint && v.focusJoint ? next.focusJoint : null,
     },
   };
@@ -479,7 +482,7 @@ export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, opena
 /** The toolbar's view of a window's settings. */
 export function toolbarState(
   v: ViewState,
-  rest: { pointMode: PointMode; hasPhoto: boolean; empty: boolean; paper: Paper; ghost?: boolean; exploded?: boolean; nothingOpens?: string | null; nothingToCompare?: Record<Comparing, string | null>; stands?: Stands },
+  rest: { pointMode: PointMode; hasPhoto: boolean; empty: boolean; ghost?: boolean; exploded?: boolean; nothingOpens?: string | null; nothingToCompare?: Record<Comparing, string | null>; stands?: Stands },
 ): ToolbarState {
   return {
     mode: v.mode,
@@ -493,7 +496,6 @@ export function toolbarState(
     hasPhoto: rest.hasPhoto,
     full: v.full,
     empty: rest.empty,
-    paper: rest.paper,
     exploded: rest.exploded ?? (v.explode > 0 || v.focusJoint !== null),
     opened: v.open !== null,
     nothingOpens: rest.nothingOpens ?? null,

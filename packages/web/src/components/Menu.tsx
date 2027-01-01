@@ -133,7 +133,6 @@ export function MenuItem({
   danger = false,
   control,
   badge,
-  aside,
 }: {
   children: ReactNode;
   onSelect: () => void;
@@ -143,8 +142,6 @@ export function MenuItem({
   checked?: boolean;
   /** A keyboard shortcut, at the right. */
   hint?: string;
-  /** A short note at the right, such as the paper size. */
-  aside?: string;
   danger?: boolean;
   control?: string;
   badge?: string;
@@ -167,7 +164,6 @@ export function MenuItem({
       </span>
       <span className="menu-label">{children}</span>
       {badge && <span className="badge warn">{badge}</span>}
-      {aside && <span className="menu-aside">{aside}</span>}
       {hint && <kbd>{hint}</kbd>}
     </button>
   );

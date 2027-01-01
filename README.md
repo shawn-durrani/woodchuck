@@ -119,10 +119,10 @@ would be lost.
   A drawer's bottom sits in grooves and its corners are rabbeted.
   Each says when it suits, which tools cut it and its usual proportions,
   and a worked example on two sample boards shows how it goes together.
-- **Workshop drawings print at true scale.** They come as a PDF on A4 or
-  A3, with the main views, a drawing of each part, the cut list, the
-  cutting plan, the drilling list, the Domino settings and the hardware
-  list. Every size on them matches the cut list to 0.1 mm.
+- **Workshop drawings print at true scale.** One Print window makes a PDF on
+  A4 or A3 of the lot, or just the cutting plan, the part drawings or the
+  cut, drilling, Domino and hardware lists. Sizes match the cut list to
+  0.1 mm.
 - **Cut layout buys the least timber.** Tell it the boards and sheets you
   already have, and it cuts from those first, ripping narrower parts from
   wider boards, and buys only the rest. It places every part a saw kerf

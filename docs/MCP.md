@@ -58,13 +58,13 @@ there. The finer points of a tool go in the descriptions of its inputs.
 | `woodchuck_variation` | Lists, adds, picks, renames and deletes the design's colour variations. Each is one undo step. |
 | `woodchuck_set_param` | Sets parameters the design already has straight away, mid-build too, as one undo step. A change over 20%, or to zero or less, waits for the woodworker's yes. Woodchuck's Claude is told after its current step. |
 | `woodchuck_colours` | Lists the Linolie and Osmo colours by number and name. |
-| `woodchuck_view` | Changes what the open window shows: the 3D or plan views, look, lighting, camera, orbit, see-through, exploding, opening doors, variations or named versions side by side, the room photo, highlights, the waiting preview, a worked joint, a panel tab and a render to download. |
+| `woodchuck_view` | Changes what the open window shows: the 3D or plan views, look, lighting, camera, orbit, see-through, exploding, opening doors, variations or named versions side by side, the room photo, highlights, the waiting preview, a worked joint, a panel tab, Print and a download. |
 | `woodchuck_status` | Sums up the design: its problems, timber, finishes, joint ids, what opens and latest changes by number. |
 | `woodchuck_undo` | Undoes the latest change, named by its number. |
 | `woodchuck_redo` | Puts back the change undone last, named by its number. |
 | `woodchuck_designs` | Lists, opens, starts, copies, renames, stars and deletes designs, as the design menu does, and links to the open one's file. |
 | `woodchuck_history` | Lists the design's saved versions by id, names one to keep, or restores one after the woodworker's yes. |
-| `woodchuck_drawings` | Lists the workshop drawings by sheet, on A4 or A3, and sends one sheet back as a picture. It links to the drawings as a PDF, the cutting plan on its own and the cut list as a spreadsheet file. |
+| `woodchuck_drawings` | Lists the workshop drawings by sheet, all or some, on A4 or A3, and sends one sheet back as a picture. It links to them as a PDF and to the cut list as a spreadsheet file. |
 | `woodchuck_stock` | Reads the cutting plan board by board, or sets the boards and sheets the woodworker already has, the widths and lengths the yard sells and the saw kerf, as one undo step. |
 | `woodchuck_photo` | Works the room photo bar: shows the design in its photo and sets the lens and shadow. The AI blend and removing the photo wait for the woodworker's yes. |
 | `woodchuck_design` | Reads the design in short lines: its parameters, materials, parts with their sizes in mm and their shapes, overall size and problems. |
@@ -261,6 +261,13 @@ door opens the door too, and closing the door closes the drawer. A name
 nothing has is refused with a list of what opens. The plan views, the room
 photo, `explode` and `focus_joint` can't go with `open`.
 
+## Opening the Print window
+
+`woodchuck_view` with `print` opens the window's Print window with what you
+name ticked: `plan` for the cutting plan, `parts` for the part drawings and
+`lists` for the cut, drilling and hardware lists. `print` as `"close"`
+closes it. Sending either twice changes nothing more.
+
 ## Opening a tab
 
 `woodchuck_view` with `tab` opens that tab of the side panel, by its name
@@ -363,8 +370,10 @@ can't show a tool's pictures.
 `woodchuck_drawings` lists the workshop drawings by sheet number. It
 sends one sheet back as a picture when `sheet` names it, drawn the same
 way as the PDF. A part sheet leaves its numbered notes off unless `notes`
-is true, as the window's With notes tick does. Its links to the PDF, the cutting plan and the cut list say
-when they open only on this computer. `woodchuck_read` gives the part
+is true, as the Print window's With notes tick does. `only` takes `plan`,
+`parts` and `lists`, as the window's ticks do, and the sheets are then
+numbered as they'd print. It links to a PDF of what was asked for. Its links
+say when they open only on this computer. `woodchuck_read` gives the part
 sheets in words.
 
 `woodchuck_screenshot` shows the calling model what the woodworker sees.

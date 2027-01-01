@@ -1,12 +1,12 @@
 // The side panel: five tabs for the open design, and one page for
 // everything outside it. Edit holds the part you picked over the sizes,
-// Make the drawings, the cut list and the cut layout, Check the problems
+// Make printing, the cut list and the cut layout, Check the problems
 // with ways to fix each one, and History every change and version in one
 // list. Designs, the parts library, missing tools and your workshop share
 // the All designs and parts page, opened from the design menu.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Issue, JointType, Rule, Severity } from "@woodchuck/core";
+import type { DrawingPart, Issue, JointType, Rule, Severity } from "@woodchuck/core";
 import { applyOps, post, type ServerState } from "../api";
 import { fixesFor, problemWords } from "../checkFixes";
 import type { PreviewResult } from "../ghost";
@@ -15,12 +15,13 @@ import { historyRows, type HistoryRow } from "../historyList";
 import { partNamer } from "../names";
 import { savedNote } from "../signals";
 import { ALL_SECTIONS, checkCount, MAKE_VIEWS, TABS, waitingIn, type MakeView, type Section, type Tab } from "../tabs";
-import { WAIT_FOR_CLAUDE, type Paper } from "../toolbar";
+import { WAIT_FOR_CLAUDE } from "../toolbar";
 import { CutLayoutPanel } from "./CutLayout";
 import { DesignsPanel } from "./DesignsPanel";
 import { Inspector } from "./Inspector";
 import { LibraryPanel } from "./LibraryPanel";
-import { CutListPanel, DrawingsLink, ParamsPanel, RequestsPanel } from "./Panels";
+import { CutListPanel, ParamsPanel, RequestsPanel } from "./Panels";
+import { PrintButton } from "./PrintWindow";
 import { WorkshopPanel } from "./WorkshopPanel";
 
 /** The five tabs along the top of the side panel. Check carries its count of problems. */
@@ -85,25 +86,20 @@ export function EditTab({
   );
 }
 
-/** Make: the drawings, the paper and the CSV at the top, then the cut list or the cut layout. */
+/** Make: Print and the CSV at the top, then the cut list or the cut layout. */
 export function MakeTab({
   state,
   view,
   onView,
-  paper,
-  onPaper,
-  notes,
-  onNotes,
+  onPrint,
   onSaved,
   onSelect,
 }: {
   state: ServerState;
   view: MakeView;
   onView: (v: MakeView) => void;
-  paper: Paper;
-  onPaper: (p: Paper) => void;
-  notes: boolean;
-  onNotes: (on: boolean) => void;
+  /** Opens the Print window, with these ticked or all of them. */
+  onPrint: (only?: DrawingPart[]) => void;
   onSaved: (text: string) => void;
   onSelect: (ids: string[]) => void;
 }) {
@@ -112,7 +108,7 @@ export function MakeTab({
     <div className="make-tab">
       <div className="make-head">
         <div className="make-downloads">
-          <DrawingsLink slug={state.project.slug} paper={paper} onPaper={onPaper} notes={notes} onNotes={onNotes} onSaved={onSaved} big empty={empty} />
+          <PrintButton empty={empty} onPrint={() => onPrint()} />
           {empty ? (
             <button disabled title="Nothing to cut yet. Ask Claude to build something first.">
               Download CSV
@@ -131,7 +127,7 @@ export function MakeTab({
           ))}
         </div>
       </div>
-      {view === "list" ? <CutListPanel state={state} onSelect={onSelect} /> : <CutLayoutPanel state={state} onSelect={onSelect} />}
+      {view === "list" ? <CutListPanel state={state} onSelect={onSelect} /> : <CutLayoutPanel state={state} onSelect={onSelect} onPrint={() => onPrint(["plan"])} />}
     </div>
   );
 }
