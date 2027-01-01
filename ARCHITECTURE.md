@@ -632,7 +632,9 @@ check measures a mortise at the length it's cut, play and all.
 A design can list the boards and sheets the woodworker already has, by
 material, with each size's length, width and count. The cutting layout
 places parts on those first and buys only the rest, so the buy list is
-the shortfall. A piece of your own is used as it is, with no trim, since
+the shortfall. When that would leave a part that no stock you can buy is
+big enough for, the plan gives those parts your own stock first. A piece of
+your own is used as it is, with no trim, since
 you cut its edges yourself.
 
 A part narrower than a board is ripped from it. Your own boards, and solid
@@ -668,9 +670,33 @@ nothing.
 
 Overlaps, parts nothing holds up, joints out of proportion, parts too big
 for your stock and your own rules are all checked each time the design
-changes. A design is ready to cut only when nothing is in error and no
-stand-in part is left. Claude runs the same checks before it says it's
-done.
+changes. Claude runs the same checks before it says it's done.
+
+A design is ready to cut only when nothing is in error and no blocking
+warning is left. `BLOCKING_WARNINGS` in `packages/core/src/checks.ts` lists
+those by code, each with its reason in plain words. A stand-in part is one,
+and so is a part that fits no sheet or board, yours included. The third is
+a drawer slide that doesn't suit its drawer or cabinet. Any other warning is
+yours to read and accept, such as a wide top that needs a glue-up. Check
+then says it's ready with warnings to read.
+
+A bought slide is held to the maker's own figures when its spec gives them.
+A plain `drawer_length_mm` or `box_length_mm` is the length the box is made
+to, so a box more than 3 mm off it either way is flagged. A least or a most
+is held to one way only, and so is a least cabinet depth. Any other name
+with drawer in it, such as the depth of a bottom's recess, is left alone.
+
+Without the maker's figures, the slide's length is held to the drawer box
+and the cabinet side it joins. A slide shorter than its box is normal. It
+can be 15 mm longer than the box, since some undermount runners are named
+longer than the drawer they take. When a length or a side isn't known, the check says nothing, because a false
+alarm would hold back a good design.
+
+The status pill and Check stay off green while Claude is working or waiting
+for an answer, since either can change the design. Check also says what the
+checks leave to you. They don't work out strength or load, and they don't
+cover the makers' fitting instructions. Claude's tools and the words another
+chat reads over MCP follow the same rule and give the same reasons.
 
 The same problem found twice shows once. Two different problems with the
 same parts both show, so a warning never hides an error.

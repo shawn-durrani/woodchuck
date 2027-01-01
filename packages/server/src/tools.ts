@@ -4,6 +4,7 @@
 // None of them runs arbitrary code. test/agent.test.ts pins this list.
 
 import type Anthropic from "@anthropic-ai/sdk";
+import { readyWords } from "./answers.js";
 import { recallChat } from "./recall.js";
 import type { RenderOptions } from "./render.js";
 import type { ChatItem } from "./store.js";
@@ -37,6 +38,7 @@ import {
   PALETTES,
   QueryError,
   runChecks,
+  whyNotReady,
   SPECIES_IDS,
   summarisePart,
   verifyPlan,
@@ -857,6 +859,9 @@ export interface ToolOutcome {
 
 const json = (v: unknown) => JSON.stringify(v, null, 1);
 
+/** Why it isn't ready to cut, beside ready_to_cut. Left out when it is. */
+const notReady = (report: CheckReport) => (report.ready_to_cut ? {} : { not_ready_because: whyNotReady(report) });
+
 function compactIssues(report: CheckReport, limit = 12) {
   return report.issues.slice(0, limit).map((i) => ({ severity: i.severity, message: i.message, ...(i.trace ? { working: i.trace } : {}) }));
 }
@@ -921,6 +926,8 @@ export function editSummary(beforeDesign: Design, afterDesign: Design) {
     errors: afterReport.errors,
     warnings: afterReport.warnings,
     ready_to_cut: afterReport.ready_to_cut,
+    /** The same in words, with what holds it back. */
+    ready_words: readyWords(afterReport),
     new: afterReport.issues.filter((i) => !oldKeys.has(i.key)).map((i) => ({ severity: i.severity, message: i.message })),
     fixed: beforeReport.issues.filter((i) => !newKeys.has(i.key)).map((i) => i.message),
   };
@@ -1074,7 +1081,7 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
             design,
             param_values: values,
             parts_including_copies: d.parts.length,
-            problems: { errors: report.errors, warnings: report.warnings, ready_to_cut: report.ready_to_cut },
+            problems: { errors: report.errors, warnings: report.warnings, ready_to_cut: report.ready_to_cut, ...notReady(report) },
           }),
         };
       }
@@ -1113,6 +1120,7 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
         return {
           content: json({
             ready_to_cut: report.ready_to_cut,
+            ...notReady(report),
             errors: report.errors,
             warnings: report.warnings,
             problems: compactIssues(report, 40),

@@ -402,6 +402,23 @@ the cabinet, builds the carcass and tries wax glides. The refusal sends it
 to runners, the checks pass, and the cut list has the runners and nothing
 to buy.
 
+### Ready to cut
+
+The core tests in `readyToCut.test.ts` hold an invented cabinet with one
+drawer to what makes it ready to cut. Each blocking warning holds it back
+with its reason pinned, and a failed warning rule, a loose part or a glue-up
+doesn't. A part too long for a bought sheet passes when one of your own
+sheets holds it, even when smaller parts would fill that sheet. Slides are
+tried fitting, too long for the drawer, too long for the cabinet and with
+the maker's own figures, under each name for them. Other sizes with drawer
+in their names, a divider and a box that isn't joined yet are left alone. An unknown length or side
+has to say nothing, and so do a slide between table legs and a box whose
+front covers its sides. The record console's slides have to fit.
+
+The web tests hold Check's line, the status pill's words and its colour
+while Claude works or waits. The server tests hold Claude's `check_design`
+and `get_design` and the words another chat reads to the same reasons.
+
 ### Where screws and dowels go
 
 The core tests hold an invented drawer, 400 mm wide and 120 mm high, with

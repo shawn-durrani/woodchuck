@@ -503,15 +503,26 @@ const lower = (a: number[], b: number[]) => {
  * Your own boards or sheets, used before anything is bought. A part goes
  * on a piece already started when one has room, and otherwise starts the
  * smallest of yours it fits. A part none of yours can hold is left to buy.
+ * When that leaves a part no stock you can buy would hold, it packs again
+ * with those parts first.
  */
-function packOwned(items: Item[], owned: OwnedStock[], m: Material, kerf: number): { stock: StockPiece[]; left: Item[] } {
+function packOwned(items: Item[], owned: OwnedStock[], m: Material, kerf: number, canBuy: (it: Item) => boolean): { stock: StockPiece[]; left: Item[] } {
   const bins = owned
     .flatMap((o) => Array.from({ length: Math.min(o.qty, 200) }, () => [o.length_mm, o.width_mm] as [number, number]))
     .sort((a, b) => a[0] * a[1] - b[0] * b[1] || a[0] - b[0]);
   const turns = m.grained ? [false] : [false, true];
   const solid = m.kind === "solid";
   let best: { open: { bin: number; sheet: Sheet }[]; left: Item[]; score: number[] } | null = null;
-  for (const { sorted, fit, rule } of packings(items)) {
+  const stuck = (left: Item[]) => left.reduce((t, it) => t + (canBuy(it) ? 0 : area(it)), 0);
+  // Parts only your own stock can hold, the ones with the fewest places to go first, then the rest.
+  const places = new Map(items.map((it) => [it, canBuy(it) ? Infinity : bins.filter(([L, W]) => turns.some((t) => (t ? it.width : it.length) <= L + EPS && (t ? it.length : it.width) <= W + EPS)).length]));
+  const rank = (it: Item) => places.get(it)!;
+  function* tries() {
+    yield* packings(items);
+    if (!best || !stuck(best.left)) return;
+    for (const p of packings(items)) yield { ...p, sorted: [...p.sorted].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b))) };
+  }
+  for (const { sorted, fit, rule } of tries()) {
     const open: { bin: number; sheet: Sheet }[] = [];
     const left: Item[] = [];
     for (const it of sorted) {
@@ -552,7 +563,8 @@ function packOwned(items: Item[], owned: OwnedStock[], m: Material, kerf: number
     // The least left to buy, then the fewest of yours cut into, then the biggest offcut.
     const offcuts = open.flatMap((o) => o.sheet.free.filter(solid ? keepableStrip : keepable).map((r) => r.w * r.h));
     const score = [left.reduce((t, it) => t + area(it), 0), open.length, -Math.max(0, ...offcuts)];
-    if (!best || lower(score, best.score)) best = { open, left, score };
+    const less = best ? stuck(best.left) - stuck(left) : 0;
+    if (!best || less > EPS || (less > -EPS && lower(score, best.score))) best = { open, left, score };
   }
   const open = [...(best?.open ?? [])].sort((a, b) => b.sheet.parts.length - a.sheet.parts.length || a.bin - b.bin);
   return {
@@ -851,7 +863,7 @@ export function cutLayout(design: Pick<Design, "materials" | "stock">, list: Cut
         for (const part of r.parts) items.push({ ...base, part });
       }
     }
-    const mine = owned.length && items.length ? packOwned(items, owned, m, kerf_mm) : { stock: [], left: items };
+    const mine = owned.length && items.length ? packOwned(items, owned, m, kerf_mm, (it) => (sheet_mm ? fitsSheet(m.grained, it.length, it.width, sheet_mm, trim_mm) : fitsLengths(it.length, lengths_mm!))) : { stock: [], left: items };
     const bought =
       m.kind === "sheet"
         ? layoutSheets(m, mine.left, sheet_mm!, kerf_mm, trim_mm)

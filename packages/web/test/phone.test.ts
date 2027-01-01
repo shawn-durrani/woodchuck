@@ -20,6 +20,7 @@ import {
   SHARES,
   sheetHeight,
   snapAt,
+  statusPill,
   statusWords,
   stripBottom,
   switched,
@@ -227,6 +228,28 @@ describe("the phone's header and notes", () => {
     expect(statusWords({ errors: 0, warnings: 1, ready_to_cut: false }, false, true)).toBe("1 warning");
     expect(statusWords(report(0, 0), false, true)).toBe("Ready to cut");
     expect(statusWords({ errors: 0, warnings: 0, ready_to_cut: false }, true, true)).toBe("Nothing to cut yet");
+  });
+
+  it("says ready with the warnings left, in words a phone has room for", () => {
+    expect(statusWords({ errors: 0, warnings: 2, ready_to_cut: true }, false, false)).toBe("Ready to cut, 2 warnings");
+    expect(statusWords({ errors: 0, warnings: 1, ready_to_cut: true }, false, true)).toBe("Ready, 1 warning");
+  });
+
+  it("keeps the pill from going green while Claude works or waits, and no longer than it was", () => {
+    const ready = { errors: 0, warnings: 0, ready_to_cut: true };
+    expect(statusPill(ready, { busy: false, waiting: [] }, false, true)).toEqual({ words: "Ready to cut", tone: "ok" });
+    expect(statusPill(ready, { busy: true, waiting: [] }, false, true)).toEqual({ words: "Claude is working", tone: "warn" });
+    for (const kind of ["plan", "question", "part", "preview"] as const) {
+      expect(statusPill(ready, { busy: false, waiting: [kind] }, false, true)).toEqual({ words: "Claude is waiting", tone: "warn" });
+    }
+    expect(statusPill(ready, { busy: false }, false, true).words).toBe("Ready to cut");
+    // Problems still show while Claude works.
+    expect(statusPill(report(2, 1), { busy: true, waiting: [] }, false, true)).toEqual({ words: "2 errors", tone: "bad" });
+    // A phone's header already holds "Nothing to cut yet", so nothing on the pill runs longer.
+    const most = "Nothing to cut yet".length;
+    for (const words of ["Claude is working", "Claude is waiting", statusWords({ errors: 0, warnings: 12, ready_to_cut: true }, false, true)]) expect(words.length).toBeLessThanOrEqual(most);
+    // The design's name is what shrinks, or a long one pushes the pill off the screen.
+    expect(read("../src/styles.css")).toContain(".app.phone .topbar-group:not(.design-group) {\n    flex-shrink: 0;");
   });
 
   it("notes an undo with Redo, and clears the note on a redo, a new change or another design", () => {
