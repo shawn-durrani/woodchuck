@@ -1,8 +1,9 @@
 // The Finish tab: choose what to finish (the faces or pieces you've
 // selected, all of one timber, or everything in a material), then click a
 // colour. Each click
-// is one undoable change, and Claude hears about it. A fade takes two or
-// three colours, and the grain two. The model shows each as you choose it, and
+// is one undoable change, and Claude hears about it. A fade takes two
+// to four colours, spread evenly or each with settings of its own, and the
+// grain two. The model shows each as you choose it, and
 // a drag on a slider saves once, when you let go. Every
 // exposed surface can take one finish at once, and then a click on the model
 // takes a surface off it or puts it back. Also sets each
@@ -24,8 +25,11 @@ import {
   coverOf,
   type Cover,
   exposedFaces,
+  evenEach,
+  fadeAmounts,
   fadeColour,
   fadeFinish,
+  fadeStops,
   finishOn,
   finishSchedule,
   finishesWithin,
@@ -39,6 +43,7 @@ import {
   speciesOf,
   type Face,
   type Fade,
+  type FadeReach,
   type FinishColour,
   type FinishPalette,
   type GrainFinish,
@@ -73,8 +78,18 @@ const facing = (key: string) => key.slice(key.lastIndexOf(".") + 1) as Face;
 /** A strip of a fade as it looks on a timber, for a CSS background. */
 function fadeStrip(speciesId: string, f: Fade): string {
   const s = SPECIES[speciesId]!;
-  return `linear-gradient(to right, ${Array.from({ length: 21 }, (_, i) => `${fadeColour(s, f, i / 20)} ${i * 5}%`).join(", ")})`;
+  return `linear-gradient(to right, ${fadeStops(f).map(({ offset, along }) => `${fadeColour(s, f, along)} ${(offset * 100).toFixed(2)}%`).join(", ")})`;
 }
+
+/** Where one colour of a fade goes and how thickly, as a CSS background: its full colour on the timber, more see-through where it's thinner. */
+function reachStrip(speciesId: string, f: Fade, i: number): string {
+  const colour = finishedColour(speciesId, f.colours[i]);
+  return `linear-gradient(to right, ${fadeStops(f)
+    .map(({ offset, along }) => `color-mix(in srgb, ${colour} ${(fadeAmounts(f, along)[i]! * 100).toFixed(1)}%, transparent) ${(offset * 100).toFixed(2)}%`)
+    .join(", ")})`;
+}
+
+const ORDER = ["On first", "On second", "On third", "On fourth"];
 
 /** A strip of two colours in the grain as it looks on a timber. */
 function grainStrip(speciesId: string, g: GrainFinish): string {
@@ -122,6 +137,17 @@ function Slider({ min, value, onMove }: { min: number; value: number; onMove: (v
         onMove(Number(e.target.value), true);
       }}
     />
+  );
+}
+
+/** A slider with its name and its value. */
+function Setting({ name, min = 0, value, onMove }: { name: string; min?: number; value: number; onMove: (value: number, moving: boolean) => void }) {
+  return (
+    <label className="fade-slider small">
+      <span>{name}</span>
+      <Slider min={min} value={value} onMove={onMove} />
+      <span className="muted">{value}%</span>
+    </label>
   );
 }
 
@@ -274,6 +300,8 @@ export function FinishPanel({
   const [grainDraft, setGrainDraft] = useState<GrainFinish | null>(null);
   const [slotAt, setSlot] = useState(0);
   const dragging = useRef(false);
+  /** The even spread you last left, to come back to. */
+  const wasEven = useRef<Partial<Fade>>({});
   /** The finish last sent, until the design has it. */
   const sent = useRef<string | null>(null);
   const seen = useRef<string | null>(null);
@@ -284,6 +312,7 @@ export function FinishPanel({
   };
   useEffect(() => {
     dragging.current = false;
+    wasEven.current = {};
     clearDrafts();
     setSlot(0);
   }, [targetKey]);
@@ -315,13 +344,13 @@ export function FinishPanel({
   const start = current && current !== "mixed" && !has && !hasGrain ? current : RAW;
   const fade: Fade =
     draft ?? has ?? { ...FADE_DEFAULTS, colours: [start, start === RAW ? "satin_wood_oil/natur" : RAW], across: target?.kind === "materials" || covering ? "piece" : "part" };
-  const softest = (colours: string[]) => (colours.length > 2 ? MIN_SOFT_THROUGH_PCT : 0);
+  const softest = (f: Pick<Fade, "colours" | "each">) => (f.colours.length > 2 && !f.each ? MIN_SOFT_THROUGH_PCT : 0);
   const slot = Math.min(slotAt, shown === "fade" ? fade.colours.length - 1 : 1);
   const isSaved = (finish: string) => !sending && finish === inDesign && (sent.current === null || sent.current === finish);
   /** Changes the fade and shows it on the model. It saves too, unless a slider is still moving. */
   const editFade = (f: Partial<Fade>, moving = false) => {
     const next = { ...fade, ...f };
-    const ready = { ...next, soft_pct: Math.max(next.soft_pct, softest(next.colours)) };
+    const ready = { ...next, soft_pct: Math.max(next.soft_pct, softest(next)) };
     dragging.current = moving;
     setMode("fade");
     setGrainDraft(null);
@@ -331,6 +360,35 @@ export function FinishPanel({
     // Back where it started, there's nothing to save.
     if (isSaved(fadeFinish(ready))) return clearDrafts();
     void apply(fadeFinish(ready));
+  };
+  const reach = fade.each?.[slot];
+  /** Changes the settings of the colour you've picked. It always ends after it starts. */
+  const editReach = (r: Partial<FadeReach>, moving: boolean) => {
+    if (!fade.each || !reach) return;
+    const next = { ...reach, ...r };
+    if (r.from_pct !== undefined) next.from_pct = Math.min(r.from_pct, reach.to_pct - 1);
+    if (r.to_pct !== undefined) next.to_pct = Math.max(r.to_pct, reach.from_pct + 1);
+    editFade({ each: fade.each.map((e, i) => (i === slot ? next : e)) }, moving);
+  };
+  /** Adds a colour: between the ends of an even fade, or over the rest when each has its own settings. */
+  const addColour = () => {
+    const at = fade.each ? fade.colours.length : fade.colours.length - 1;
+    editFade({ colours: fade.colours.toSpliced(at, 0, RAW), ...(fade.each && { each: [...fade.each, { from_pct: 30, to_pct: 70, soft_pct: 30, strength_pct: 100 }] }) });
+    setSlot(at);
+  };
+  const spreadEach = () => {
+    wasEven.current = { at_pct: fade.at_pct, soft_pct: fade.soft_pct };
+    editFade({ each: evenEach(fade) });
+  };
+  const removeColour = () => {
+    editFade({ colours: fade.colours.toSpliced(slot, 1), ...(fade.each && { each: fade.each.toSpliced(slot, 1) }) });
+    setSlot(Math.max(0, slot - 1));
+  };
+  /** Puts the colour you've picked on one place later, so it lies over the next. Its settings go with it. */
+  const putOver = () => {
+    const swap = <T,>(a: T[]) => a.map((v, i) => (i === slot ? a[slot + 1]! : i === slot + 1 ? a[slot]! : v));
+    editFade({ colours: swap(fade.colours), ...(fade.each && { each: swap(fade.each) }) });
+    setSlot(slot + 1);
   };
   const editGrain = (g: GrainFinish) => {
     setMode("grain");
@@ -619,23 +677,29 @@ export function FinishPanel({
           <div className="fade-colours" role="radiogroup" aria-label="Which colour of the fade a swatch sets">
             {fade.colours.map((c, i) => (
               <button key={i} role="radio" aria-checked={slot === i} className={`fade-colour ${slot === i ? "on" : ""}`} onClick={() => setSlot(i)}>
-                <span className="muted small">{i === 0 ? "From" : i === fade.colours.length - 1 ? "To" : "Through"}</span>
+                <span className="muted small">{fade.each ? ORDER[i] : i === 0 ? "From" : i === fade.colours.length - 1 ? "To" : "Through"}</span>
                 <span>{c === RAW ? "Bare timber" : finishLabel(c)}</span>
+                <span className="fade-reach" style={c === RAW ? undefined : { background: reachStrip(species.id, fade, i) }} />
               </button>
             ))}
           </div>
           <p className="muted small">
-            Pick one, then a colour below.{" "}
-            <button
-              className="link"
-              onClick={() => {
-                const three = fade.colours.length === MAX_FADE_COLOURS;
-                editFade({ colours: three ? [fade.colours[0]!, fade.colours[2]!] : [fade.colours[0]!, RAW, fade.colours[1]!] });
-                setSlot(three ? 0 : 1);
-              }}
-            >
-              {fade.colours.length === MAX_FADE_COLOURS ? "Take out the middle colour" : "Add a middle colour"}
-            </button>
+            Pick one, then a colour below. Each goes over the one before it.{" "}
+            {fade.colours.length < MAX_FADE_COLOURS && (
+              <button className="link" onClick={addColour}>
+                Add a colour
+              </button>
+            )}{" "}
+            {fade.colours.length > 2 && (
+              <button className="link" onClick={removeColour}>
+                Take this one out
+              </button>
+            )}{" "}
+            {fade.each && slot < fade.colours.length - 1 && (
+              <button className="link" onClick={putOver} title="Put this colour on after the next one, so it lies over it">
+                Put it over the next
+              </button>
+            )}
           </p>
           <div className="fade-way" role="radiogroup" aria-label="Which way the fade runs">
             {TOWARDS.map(([f, name]) => (
@@ -651,16 +715,33 @@ export function FinishPanel({
               <option value="piece">The whole piece</option>
             </select>
           </label>}
-          <label className="fade-slider small">
-            <span>Where it changes</span>
-            <Slider min={0} value={fade.at_pct} onMove={(v, moving) => editFade({ at_pct: v }, moving)} />
-            <span className="muted">{fade.at_pct}%</span>
-          </label>
-          <label className="fade-slider small">
-            <span>How soft</span>
-            <Slider min={softest(fade.colours)} value={fade.soft_pct} onMove={(v, moving) => editFade({ soft_pct: v }, moving)} />
-            <span className="muted">{fade.soft_pct}%</span>
-          </label>
+          <div className="row">
+            <span className="muted small">Colours spread</span>
+            <div className="seg" role="group" aria-label="How the colours spread along the fade">
+              <button className={fade.each ? "" : "on"} aria-pressed={!fade.each} data-place="spread:even" onClick={() => fade.each && editFade({ ...wasEven.current, each: undefined })} title="One change, shared evenly between the colours">
+                Evenly
+              </button>
+              <button className={fade.each ? "on" : ""} aria-pressed={!!fade.each} data-place="spread:each" onClick={() => !fade.each && spreadEach()} title="Set where each colour starts and ends, how soft it is and how strong">
+                Each its own way
+              </button>
+            </div>
+          </div>
+          {!fade.each ? (
+            <>
+              <Setting name="Where it changes" value={fade.at_pct} onMove={(v, moving) => editFade({ at_pct: v }, moving)} />
+              <Setting name="How soft" min={softest(fade)} value={fade.soft_pct} onMove={(v, moving) => editFade({ soft_pct: v }, moving)} />
+            </>
+          ) : reach && fade.colours[slot] !== RAW ? (
+            <>
+              <Setting name="Starts at" value={reach.from_pct} onMove={(v, moving) => editReach({ from_pct: v }, moving)} />
+              <Setting name="Ends at" value={reach.to_pct} onMove={(v, moving) => editReach({ to_pct: v }, moving)} />
+              <Setting name="Soft edges" value={reach.soft_pct} onMove={(v, moving) => editReach({ soft_pct: v }, moving)} />
+              <Setting name="Strength" value={reach.strength_pct} onMove={(v, moving) => editReach({ strength_pct: v }, moving)} />
+            </>
+          ) : (
+            <p className="muted small">Bare timber shows wherever the other colours don't reach, so it has nothing to set.</p>
+          )}
+          <p className="muted small">Where colours overlap, the lower one shows through. That's an estimate, so try a sample first.</p>
         </div>
       )}
       <input className="finish-search" placeholder="Search colours by name or number" value={search} onChange={(e) => setSearch(e.target.value)} />

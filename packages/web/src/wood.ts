@@ -6,14 +6,16 @@
 // pigment, as in @woodchuck/core's finishes.ts. A box finds each face by
 // the way it points. A shaped part's geometry names the face each triangle
 // counts as (shapeMesh.ts), so a sloped top takes the top's finish. A fade
-// mixes the wood under two colours by how far along the fade a point is.
+// lays its colours over the wood in order, each as thick as it is at that
+// point, as layFilms in finishes.ts does.
 
 import * as THREE from "three";
 import {
   FACES,
+  FILM_LIGHT,
   LATE_SHARE,
   MAX_FADE_COLOURS,
-  fadeBand,
+  fadeFilms,
   fadeSpan,
   lookupFinish,
   parseFade,
@@ -23,6 +25,7 @@ import {
   type Box,
   type Design,
   type DerivedPart,
+  type FadeFilm,
   type Species,
   finishOn,
   speciesOf,
@@ -45,7 +48,7 @@ export interface ColourLook {
   rough: number;
 }
 
-/** What one face looks like: one colour, a fade through two or three, or two in the grain. */
+/** What one face looks like: one colour, a fade through several, or two in the grain. */
 export interface FaceLook {
   /** In order for a fade. For the grain, the colour between the lines comes first and the lines' own second. */
   colours: ColourLook[];
@@ -53,8 +56,8 @@ export interface FaceLook {
   grain?: true;
   /** How far along its fade a point is: a slope for each of x, y and z in the part's own space, then an offset. */
   along: [number, number, number, number];
-  /** Where along the fade the change starts and stops. */
-  band: [number, number];
+  /** Where along the fade each colour goes, and how thickly. Empty for anything but a fade. */
+  films: FadeFilm[];
 }
 
 export interface WoodLook {
@@ -85,16 +88,16 @@ export function woodLookOf(design: Pick<Design, "materials" | "finishes">, p: De
   const faces = FACES.map((face): FaceLook => {
     const id = finishOn(design, p, face);
     const grain = parseGrain(id);
-    if (grain) return { colours: [colourLook(grain.between), colourLook(grain.lines)], grain: true, along: [0, 0, 0, 0], band: [0, 1] };
+    if (grain) return { colours: [colourLook(grain.between), colourLook(grain.lines)], grain: true, along: [0, 0, 0, 0], films: [] };
     const fade = parseFade(id);
-    if (!fade) return { colours: [colourLook(id)], along: [0, 0, 0, 0], band: [0, 1] };
+    if (!fade) return { colours: [colourLook(id)], along: [0, 0, 0, 0], films: [] };
     const { axis, from, to } = fadeSpan(fade, p, piece);
     const run = Math.abs(to - from) < 1e-6 ? 1 : to - from;
     // A part's mesh is centred on its box, and the fade is placed in the piece.
     const centre = (p.nominal.min[axis] + p.nominal.max[axis]) / 2;
     const along: FaceLook["along"] = [0, 0, 0, (centre - from) / run];
     along[axis] = 1 / run;
-    return { colours: fade.colours.map(colourLook), along, band: fadeBand(fade) };
+    return { colours: fade.colours.map(colourLook), along, films: fadeFilms(fade).map((r, i) => (lookupFinish(fade.colours[i]!) ? r : { ...r, strength: 0 })) };
   });
   return { species, faces };
 }
@@ -102,7 +105,7 @@ export function woodLookOf(design: Pick<Design, "materials" | "finishes">, p: De
 /** A key that changes whenever the look does, so materials update only then. */
 export function lookKey(l: WoodLook): string {
   return `${l.species.id}|${l.faces
-    .map((f) => `${f.grain ? "grain " : ""}${f.colours.map((c) => `${c.raw ? "raw" : "oiled"}:${c.tint.join(",")}:${c.cover}:${c.pigment.join(",")}:${c.rough}`).join(">")}@${f.along.join(",")}:${f.band.join(",")}`)
+    .map((f) => `${f.grain ? "grain " : ""}${f.colours.map((c) => `${c.raw ? "raw" : "oiled"}:${c.tint.join(",")}:${c.cover}:${c.pigment.join(",")}:${c.rough}`).join(">")}@${f.along.join(",")}:${f.films.map((r) => `${r.from},${r.to},${r.soft},${r.strength}`).join(">")}`)
     .join("|")}`;
 }
 
@@ -137,6 +140,8 @@ float wFbm(vec3 p) {
 /** Faces times the most colours each can have. */
 const SLOTS = FACES.length * MAX_FADE_COLOURS;
 
+const FILM_LIGHT_GLSL = FILM_LIGHT.map((v) => v.toFixed(5)).join(", ");
+
 const WOOD = /* glsl */ `
 uniform vec3 uL; uniform vec3 uW; uniform vec3 uT;
 uniform vec3 uSize; uniform vec3 uSeed;
@@ -144,7 +149,10 @@ uniform vec3 uEarly; uniform vec3 uLate; uniform vec3 uRawEarly; uniform vec3 uR
 uniform float uRing; uniform float uWave; uniform float uPores; uniform float uPly; uniform float uFibre; uniform float uHold;
 // Each face has ${MAX_FADE_COLOURS} slots, one for each colour. Tint carries how much the pigment covers, and pigment whether the wood starts bare.
 uniform vec4 uTint[${SLOTS}]; uniform vec4 uPigment[${SLOTS}]; uniform float uRough[${SLOTS}];
-uniform vec4 uAlong[6]; uniform vec3 uBand[6];
+// Where along a fade each slot's colour starts and ends, how long its edges are and how thick it is.
+uniform vec4 uFilm[${SLOTS}];
+// How many colours each face has, or -1 for two in the grain.
+uniform vec4 uAlong[6]; uniform float uCount[6];
 // Whether this face has two colours in its grain, how much of the grain lines' own colour shows at this point, set as the wood is worked out,
 // and how far one pixel steps across the board, in mm.
 bool wInGrain = false; float wLines = 0.0; vec2 wStepX = vec2(0.0); vec2 wStepY = vec2(0.0);
@@ -200,6 +208,43 @@ vec3 finished(int slot, vec3 g, bool edge, bool endGrain) {
   vec3 wood = woodColour(g, edge, endGrain, bare ? uRawEarly : uEarly, bare ? uRawLate : uLate, bare ? 0.9 : 0.78);
   return wood * tint.rgb * (1.0 - tint.w) + pigment.rgb * tint.w;
 }
+float pastEdge(float along, float at, float soft) {
+  return soft < 0.000001 ? step(at, along) : smoothstep(0.0, 1.0, (along - at) / soft + 0.5);
+}
+// The wood with a fade's colours laid over it in order, and how rough that leaves it. layFilms in finishes.ts says how.
+vec3 faded(int first, int count, float along, vec3 g, bool edge, bool endGrain, out float rough) {
+  float on[${MAX_FADE_COLOURS}];
+  float all = 0.0; float dry = 1.0;
+  for (int i = 0; i < count; i++) {
+    vec4 film = uFilm[first + i];
+    on[i] = film.w > 0.0 ? pastEdge(along, film.x, film.z) * (1.0 - pastEdge(along, film.y, film.z)) : 0.0;
+    all += on[i];
+    if (uPigment[first + i].w < 0.5) dry -= on[i] * film.w;
+  }
+  all = min(all, 1.0); dry = max(dry, 0.0);
+  vec3 wood = vec3(1.0); vec3 colour = vec3(0.0);
+  for (int i = 0; i < count; i++) {
+    if (on[i] <= 0.0) continue;
+    vec4 tint = uTint[first + i];
+    float strength = uFilm[first + i].w;
+    vec3 whole = clamp(1.0 - strength * (1.0 - tint.rgb * (1.0 - tint.w)), ${FILM_LIGHT_GLSL});
+    vec3 through = pow(1.0 - all * (1.0 - whole), vec3(on[i] / all));
+    wood *= through;
+    colour = colour * through + uPigment[first + i].rgb * tint.w * strength * (1.0 - through) / (1.0 - whole);
+  }
+  // The films share the surface, the last ones on first, and what's left is bare.
+  float left = 1.0; rough = 0.0;
+  for (int i = count - 1; i >= 0; i--) {
+    float part = min(left, on[i] * uFilm[first + i].w);
+    rough += part * uRough[first + i];
+    left -= part;
+  }
+  rough += left * ${BARE.rough};
+  // The wood is worked out once, from as much bare and as much oiled timber as shows.
+  vec3 bare = min(vec3(dry), wood) * (endGrain ? 0.9 : 1.0);
+  vec3 oiled = max(wood - dry, 0.0) * (endGrain ? 0.78 : 1.0);
+  return woodColour(g, edge, endGrain, uRawEarly * bare + uEarly * oiled, uRawLate * bare + uLate * oiled, 1.0) + colour;
+}
 `;
 
 const FRAGMENT_MAIN = /* glsl */ `
@@ -218,23 +263,19 @@ const FRAGMENT_MAIN = /* glsl */ `
   bool edge = abs(dot(wn, uT)) < 0.99;
   vec2 wBoard = vec2(dot(vWoodPos, uW), dot(vWoodPos, uT));
   wStepX = dFdx(wBoard); wStepY = dFdy(wBoard);
-  // The two colours this point is between, and how far it is from the first to the second.
-  int wA = wFace * ${MAX_FADE_COLOURS}; int wB = wA; float wMix = 0.0;
-  vec3 wBand = uBand[wFace];
-  wInGrain = wBand.z < 0.0;
-  if (wBand.z > 1.5) {
-    float along = dot(uAlong[wFace], vec4(vWoodPos, 1.0));
-    float share = wBand.y - wBand.x < 0.0001 ? step(wBand.x, along) : clamp((along - wBand.x) / (wBand.y - wBand.x), 0.0, 1.0);
-    float at = share * (wBand.z - 1.0);
-    int first = min(int(at), int(wBand.z + 0.5) - 2);
-    wA += first; wB = wA + 1; wMix = smoothstep(0.0, 1.0, at - float(first));
-  }
-  vec3 wood = finished(wA, g, edge, endGrain);
-  if (wInGrain) { wB = wA + 1; wMix = wLines * uHold; }
-  float fRough = uRough[wA];
-  if (wMix > 0.0) {
-    wood = mix(wood, finished(wB, g, edge, endGrain), wMix);
-    fRough = mix(fRough, uRough[wB], wMix);
+  int wSlot = wFace * ${MAX_FADE_COLOURS};
+  float wCount = uCount[wFace];
+  wInGrain = wCount < 0.0;
+  vec3 wood; float fRough = uRough[wSlot];
+  if (wCount > 1.5) {
+    wood = faded(wSlot, int(wCount + 0.5), dot(uAlong[wFace], vec4(vWoodPos, 1.0)), g, edge, endGrain, fRough);
+  } else {
+    wood = finished(wSlot, g, edge, endGrain);
+    float held = wInGrain ? wLines * uHold : 0.0;
+    if (held > 0.0) {
+      wood = mix(wood, finished(wSlot + 1, g, edge, endGrain), held);
+      fRough = mix(fRough, uRough[wSlot + 1], held);
+    }
   }
   diffuseColor.rgb = wood;
 `;
@@ -265,7 +306,8 @@ export function makeWoodMaterial(faces = false): THREE.MeshStandardMaterial {
     uTint: { value: Array.from({ length: SLOTS }, () => new THREE.Vector4(1, 1, 1, 0)) },
     uPigment: { value: Array.from({ length: SLOTS }, () => new THREE.Vector4(0, 0, 0, 1)) },
     uAlong: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) },
-    uBand: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 1, 1)) },
+    uFilm: { value: Array.from({ length: SLOTS }, () => new THREE.Vector4(0, 1, 0, 0)) },
+    uCount: { value: Array.from({ length: 6 }, () => 1) },
   };
   const m = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0 });
   m.userData.uniforms = uniforms;
@@ -312,9 +354,11 @@ export function setWood(m: THREE.MeshStandardMaterial, p: DerivedPart, look: Woo
   m.userData.changed = ((m.userData.changed as number | undefined) ?? 0) + 1;
   look.faces.forEach((f, i) => {
     u.uAlong.value[i]!.set(...f.along);
-    u.uBand.value[i]!.set(...f.band, f.grain ? -1 : f.colours.length);
+    u.uCount.value[i] = f.grain ? -1 : f.colours.length;
     f.colours.forEach((c, k) => {
       const slot = i * MAX_FADE_COLOURS + k;
+      const r = f.films[k];
+      if (r) u.uFilm.value[slot]!.set(r.from, r.to, r.soft, r.strength);
       u.uRough.value[slot] = c.rough;
       u.uTint.value[slot]!.set(...c.tint, c.cover);
       u.uPigment.value[slot]!.set(...c.pigment, c.raw ? 1 : 0);

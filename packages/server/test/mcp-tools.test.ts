@@ -204,6 +204,18 @@ describe("woodchuck_finish with a fade", () => {
     expect(await state()).toEqual(after);
   });
 
+  it("gives each of four colours its own settings, and sent twice makes one change", async () => {
+    const ops = [{ op: "define_material", id: "oak40", name: "40 mm oak", kind: "solid", thickness_mm: 40, grained: true, species: "white_oak" }];
+    await fetch(`${url()}/api/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops }) });
+    const fade = { colours: ["moskva", "gent", "delft", "raw"], each: [{ from_pct: 0, to_pct: 50 }, { from_pct: 30, to_pct: 70, strength_pct: 60 }, {}, {}] };
+    const once = await tool("woodchuck_finish", { targets: ["material:oak40"], fade });
+    expect(once.text).toMatch(/^Done: material:oak40 now finished with a fade going down over the whole piece, laid on in order: 47 Moskva from 0 to 50% .* then 30 Gent from 30 to 70% .* at 60% strength, then 32 Delft/);
+    const after = await state();
+    expect(after.design.finishes!["material:oak40"]).toBe("fade:piece:bottom:each:0,50,33,100>30,70,33,60>50,83,33,100>83,100,33,100:satin_wood_oil/moskva>satin_wood_oil/gent>satin_wood_oil/delft>raw");
+    expect((await tool("woodchuck_finish", { targets: ["material:oak40"], fade })).text).toMatch(/^That's already so: .* Nothing changed\.$/);
+    expect(await state()).toEqual(after);
+  });
+
   it("puts two colours in the grain, sent twice makes one change, and warns when the lines will be faint", async () => {
     const ops = [{ op: "define_material", id: "ply15", name: "15 mm birch ply", kind: "sheet", thickness_mm: 15, grained: true, species: "birch_ply" }];
     await fetch(`${url()}/api/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops }) });

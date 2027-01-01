@@ -13,7 +13,7 @@
 
 import { AXIS_INDEX, type Box, type DeriveResult, type DerivedPart, type Vec3 } from "./derive.js";
 import { fmt } from "./expr.js";
-import { fadeBand, fadeColour, fadeSpan, finishedFaceColour, finishOn, grainColours, parseFade, parseGrain, pieceBox } from "./finishes.js";
+import { fadeStops, fadeColour, fadeSpan, finishedFaceColour, finishOn, grainColours, parseFade, parseGrain, pieceBox } from "./finishes.js";
 import { speciesOf } from "./species.js";
 import { solidOf, type Solid, type SolidCap, type SolidRecess, type SolidWall } from "./outline.js";
 import { clipHalfPlane, signedArea, sliceIntervals, type Pt } from "./shape.js";
@@ -596,9 +596,6 @@ function viewBody(view: ViewName, d: DeriveResult, opts: ViewOptions, w: number,
   return (defs.length ? `<defs>${defs.join("")}</defs>` : "") + out.join("\n");
 }
 
-/** Colours a fade is drawn with. Between them the picture runs straight from one to the next. */
-const FADE_STOPS = 16;
-
 /**
  * A fade across one face as an SVG gradient, or null when the face takes a
  * single colour. The view is flat, so how far along the fade a point is
@@ -634,10 +631,7 @@ function fadeGradient(id: string, view: ViewName, p: DerivedPart, f: ViewFace, f
   const point = (c: number): P2 => [start[0] + across[0] * k * (c - f.plane!.at[axis]), start[1] + across[1] * k * (c - f.plane!.at[axis])];
   const [p0, p1] = [point(from), point(to)];
   const s = speciesOf(finished.materials.find((m) => m.id === p.material));
-  const [lo, hi] = fadeBand(fade);
-  // Two stops at one place make the hard line of a fade with no softness.
-  const places = fade.soft_pct === 0 ? [[lo, lo - 1], [lo, lo + 1]] : Array.from({ length: FADE_STOPS + 1 }, (_, i) => lo + ((hi - lo) * i) / FADE_STOPS).filter((t) => t > 0 && t < 1).concat(0, 1).sort((x, y) => x - y).map((t) => [t, t]);
-  const stops = places.map(([at, t]) => `<stop offset="${at!.toFixed(4)}" stop-color="${shade(fadeColour(s, fade, t!), f.light)}"/>`).join("");
+  const stops = fadeStops(fade).map(({ offset, along }) => `<stop offset="${offset.toFixed(4)}" stop-color="${shade(fadeColour(s, fade, along), f.light)}"/>`).join("");
   const xy = (q: P2, i: number) => `x${i}="${q[0].toFixed(2)}" y${i}="${q[1].toFixed(2)}"`;
   return { id, svg: `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" ${xy(p0, 1)} ${xy(p1, 2)}>${stops}</linearGradient>` };
 }

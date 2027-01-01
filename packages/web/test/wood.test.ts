@@ -43,7 +43,7 @@ describe("the wood's finish", () => {
     setWood(m, r.byId.get("low")!, look("low"));
     const u = m.userData.uniforms;
     // Below zero marks the grain rather than a fade.
-    expect(u.uBand.value[front].z).toBe(-1);
+    expect(u.uCount.value[front]).toBe(-1);
     expect(u.uPigment.value[front * MAX_FADE_COLOURS].w).toBe(1);
     expect(u.uPigment.value[front * MAX_FADE_COLOURS + 1].w).toBe(0);
     expect(u.uHold.value).toBe(1);
@@ -57,11 +57,29 @@ describe("the wood's finish", () => {
     const m = makeWoodMaterial();
     setWood(m, r.byId.get("low")!, look("low"));
     const u = m.userData.uniforms;
-    expect(u.uBand.value[front].toArray().map((v: number) => Math.round(v * 100) / 100)).toEqual([0.3, 0.5, 3]);
+    expect(u.uCount.value[front]).toBe(3);
+    const film = (k: number) => u.uFilm.value[front * MAX_FADE_COLOURS + k].toArray().map((v: number) => Math.round(v * 100) / 100);
+    expect(film(0)).toEqual([-100, 0.35, 0.1, 1]);
+    expect(film(2)).toEqual([0.45, 100, 0.1, 1]);
+    // Bare timber puts nothing on, so its film has no thickness.
+    expect(film(1)).toEqual([0.35, 0.45, 0.1, 0]);
     // The middle colour is bare timber, which starts from the bare wood.
     expect(u.uPigment.value[front * MAX_FADE_COLOURS + 1].w).toBe(1);
     expect(u.uPigment.value[front * MAX_FADE_COLOURS].w).toBe(0);
     const keys = [{}, { at_pct: 40 }, { soft_pct: 20 }, { towards: "top" }].map((f) => lookKey(with_(f).look("low")));
     expect(new Set(keys).size).toBe(4);
+  });
+
+  it("takes four colours with settings of their own, and changes its key with any of them", () => {
+    const colours = ["moskva", "gent", "delft", "raw"];
+    const with_ = (last: object) => build({ op: "set_finish", targets: ["low"], fade: { colours, each: [{}, {}, { from_pct: 50, to_pct: 90, soft_pct: 10, strength_pct: 60, ...last }, {}] } });
+    const { r, look } = with_({});
+    const m = makeWoodMaterial();
+    setWood(m, r.byId.get("low")!, look("low"));
+    const u = m.userData.uniforms;
+    expect(u.uCount.value[front]).toBe(4);
+    expect(u.uFilm.value[front * MAX_FADE_COLOURS + 2].toArray()).toEqual([0.5, 0.9, 0.1, 0.6]);
+    const keys = [{}, { from_pct: 40 }, { to_pct: 80 }, { soft_pct: 20 }, { strength_pct: 70 }].map((f) => lookKey(with_(f).look("low")));
+    expect(new Set(keys).size).toBe(5);
   });
 });
