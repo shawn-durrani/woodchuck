@@ -1667,6 +1667,9 @@ function crossesBox([a, b]: [Pt, Pt], [x0, y0, x1, y1]: TextBox): boolean {
   return hi - lo > 1e-9;
 }
 
+/** To a thousandth of a millimetre, since computers differ in the last digit of a sine and a sheet should be the same from any of them. */
+const fine = (v: number) => Math.round(v * 1000) / 1000;
+
 /**
  * Writes each cut's size inside it or beside it with a leader, clear of
  * everything written already. It keeps off every line where it can. Where
@@ -1680,7 +1683,7 @@ function writeCutSizes(pen: Pen, cuts: { at: Rect; text: string }[], within: Tex
   for (const { at: [x, y, w, h], text } of cuts) {
     const long = textWidth_mm(text, TEXT);
     const spots = [0.5, 0.25, 0.75, 0.1, 0.9].map((k): Pt => (w >= h ? [x + w * k, y + h / 2] : [x + w / 2, y + h * k]));
-    const places = [0, 5, 8, 11, 15, 20, 26, 34].flatMap((r) => (r ? Array.from({ length: 16 }, (_, k): Pt => [r * Math.cos((k * Math.PI) / 8), r * Math.sin((k * Math.PI) / 8)]) : [[0, 0] as Pt]));
+    const places = [0, 5, 8, 11, 15, 20, 26, 34].flatMap((r) => (r ? Array.from({ length: 16 }, (_, k): Pt => [fine(r * Math.cos((k * Math.PI) / 8)), fine(r * Math.sin((k * Math.PI) / 8))]) : [[0, 0] as Pt]));
     let best: { cost: number; box: TextBox; middle: Pt; vertical: boolean; from: Pt | null; ground: boolean } | null = null;
     for (const vertical of [false, true]) {
       const [bw, bh] = vertical ? [tall, long] : [long, tall];
@@ -2781,7 +2784,7 @@ function explodedSheet(design: Design, d: DeriveResult, order: Assembly, paper: 
   const top = area.y + 15;
   const room = { x: area.x + column + 6, y: top, w: area.w - 2 * column - 12, h: area.y + area.h - top };
   const k = Math.min(room.w / Math.max(x1 - x0, 1), room.h / Math.max(y1 - y0, 1));
-  const at = (q: Pt): Pt => [room.x + room.w / 2 + (q[0] - (x0 + x1) / 2) * k, room.y + room.h / 2 + (q[1] - (y0 + y1) / 2) * k];
+  const at = (q: Pt): Pt => [fine(room.x + room.w / 2 + (q[0] - (x0 + x1) / 2) * k), fine(room.y + room.h / 2 + (q[1] - (y0 + y1) / 2) * k)];
   const onPaper = faces.map((f) => ({ ...f, pts: f.pts.map(at), ...(f.holes ? { holes: f.holes.map((h) => h.map(at)) } : {}) }));
   for (const f of onPaper) pen.shape(f.pts, { stroke_mm: f.hardware ? FINE : THIN, fill: f.hardware ? "#dfe3e6" : "#ffffff", ...(f.holes ? { holes: f.holes } : {}) });
 
