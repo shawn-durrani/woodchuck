@@ -194,6 +194,12 @@ describe("oil for a fade", () => {
     const bare = table({ op: "set_finish", targets: ["leg"], fade: { colours: ["moskva", "raw"] } });
     expect(finishSchedule(bare, derive(bare).parts).map((u) => u.finish)).toEqual([RED]);
   });
+
+  it("says which colours need their maker's coat over them, in a fade too", () => {
+    const d = table({ op: "set_finish", targets: ["leg"], fade: { colours: ["delft", "gent"] } });
+    const needs = Object.fromEntries(finishSchedule(d, derive(d).parts).map((u) => [u.finish, u.topcoat]));
+    expect(needs).toEqual({ "satin_wood_oil/delft": "Linolie's Lakpolish", "satin_wood_oil/gent": undefined });
+  });
 });
 
 describe("settings on each colour", () => {

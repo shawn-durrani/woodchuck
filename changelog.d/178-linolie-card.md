@@ -1,0 +1,1 @@
+- Delft and Moskva now say they need Linolie's Lakpolish over them on furniture, and colour 37 is spelt Mumbai, as on Linolie's card. (#178)

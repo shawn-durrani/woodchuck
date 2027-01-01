@@ -164,6 +164,11 @@ describe("Satin Wood Oil on other timber", () => {
 });
 
 describe("naming a finish", () => {
+  it("finds Mumbai by either spelling", () => {
+    for (const name of ["Mumbai", "Mombai", "37", "satin_wood_oil/mombai"]) expect(normaliseFinish(name), name).toBe("satin_wood_oil/mombai");
+    expect(finishLabel("satin_wood_oil/mombai")).toContain("Mumbai");
+  });
+
   it("takes a name, a number or the full id", () => {
     expect(normaliseFinish("Amsterdam")).toBe("satin_wood_oil/amsterdam");
     expect(normaliseFinish("satin_wood_oil/13")).toBe("satin_wood_oil/amsterdam");
