@@ -876,6 +876,31 @@ describe("woodchuck_stock", () => {
   });
 });
 
+describe("where the piece stands", () => {
+  const url = () => process.env.WOODCHUCK_URL!;
+  const state = async () => (await (await fetch(`${url()}/api/state`)).json()) as { project: { slug: string }; stands: string; history: unknown[]; design: unknown };
+  const post = async (body: unknown) => (await fetch(`${url()}/api/stands`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status;
+
+  it("is kept with the design, sent twice or once, and changes nothing else", async () => {
+    const before = await state();
+    expect(before.stands).toBe("wall");
+    for (const [stands, said] of [["free", "the piece free in the room"], ["wall", "the piece against a wall"]] as const)
+      for (let i = 0; i < 2; i++) {
+        expect((await tool("woodchuck_view", { stands })).text).toContain(`The design keeps ${said}`);
+        expect((await state()).stands).toBe(stands);
+      }
+    // The Look menu keeps it the same way.
+    const { slug } = before.project;
+    for (let i = 0; i < 2; i++) expect(await post({ slug, stands: "free" })).toBe(200);
+    expect(await post({ slug: "another", stands: "wall" })).toBe(409);
+    for (const stands of ["attic", 1, null]) expect(await post({ slug, stands })).toBe(400);
+    const after = await state();
+    expect(after).toMatchObject({ stands: "free", design: before.design });
+    expect(after.history).toHaveLength(before.history.length);
+    await post({ slug, stands: "wall" });
+  });
+});
+
 describe("the space between pieces side by side", () => {
   const url = () => process.env.WOODCHUCK_URL!;
   const state = async () => (await (await fetch(`${url()}/api/state`)).json()) as { project: { slug: string }; spacing_mm: number | null; history: unknown[]; design: unknown };

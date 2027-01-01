@@ -166,6 +166,11 @@ small lights standing in for a window or a lamp have to add up to the whole
 of it, and come out the same every time. How it looks on screen is checked
 by eye.
 
+A piece free in the room has to get the same light on its back as on its
+front, and on one end as on the other, with clear floor all round. Check the
+switch by eye too: change it with the window open, let the view settle, and
+the shadows should be as soft as they are after a reload.
+
 #### Fades, grain and exposed surfaces
 
 Fades are tested on an invented table and post. A fade has to start on its

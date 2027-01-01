@@ -91,6 +91,7 @@ export function RenderOnly({ params }: { params: URLSearchParams }) {
         design={shown.design}
         look={look}
         lighting={lighting}
+        stands={state.stands}
         faceMode={false}
         faces={[]}
         onFaces={noop}

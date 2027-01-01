@@ -6,7 +6,7 @@
 // same menus under the same names. Kept free of React so the tests can
 // hold the structure.
 
-import { openAfter, ORBIT_SPEED, type Openable, type OpenNow, type ViewCommand } from "@woodchuck/core";
+import { openAfter, ORBIT_SPEED, type Openable, type OpenNow, type Stands, type ViewCommand } from "@woodchuck/core";
 import type { CameraView, Look, PointMode } from "./components/Viewport";
 import { LIGHTINGS, type Lighting } from "./lighting";
 
@@ -68,6 +68,8 @@ export interface ToolbarState {
   xray: boolean;
   look: Look;
   lighting: Lighting;
+  /** Against a wall, or free in the room. */
+  stands: Stands;
   /** The design sits in its room photo now. */
   inPhoto: boolean;
   /** A room photo is kept with the design. */
@@ -151,7 +153,7 @@ export function toolbar(s: ToolbarState): Group[] {
         },
         explodeControl(s),
         openControl(s),
-        { id: "look", label: "Look", tip: "Plain or Finished, the lighting, the 3D or 2D views, and side by side", disabled: false },
+        { id: "look", label: "Look", tip: "Plain or Finished, the lighting, where it stands, the 3D or 2D views, and side by side", disabled: false },
       ],
     },
     { id: "share", label: "Share", controls: [{ id: "share", label: "Share", tip: "Render, Photo, Full screen and the workshop drawings", disabled: false }] },
@@ -229,14 +231,14 @@ export function cameraMenu(s: ToolbarState): Control[] {
 }
 
 export interface MenuSection {
-  id: "look" | "lighting" | "views" | "compare";
+  id: "look" | "lighting" | "stands" | "views" | "compare";
   label: string;
   items: Control[];
   /** Why a section's choices are off, when they are. */
   note?: string;
 }
 
-/** The Look menu: Plain or Finished, the lighting, 3D or the 2D views, and what stands side by side. */
+/** The Look menu: Plain or Finished, the lighting, where the piece stands, 3D or the 2D views, and what stands side by side. */
 export function lookMenu(s: ToolbarState): MenuSection[] {
   const flat = s.mode === "2d";
   const finished = s.look === "finished" || s.inPhoto;
@@ -262,6 +264,15 @@ export function lookMenu(s: ToolbarState): MenuSection[] {
       label: "Lighting",
       items: LIGHTINGS.map((l) => ({ id: `lighting.${l.id}`, label: l.label, tip: l.tip, disabled: !lit, on: s.lighting === l.id })),
       ...(lit ? {} : { note: flat ? "Lighting is for the 3D view." : "Lighting shows in the Finished look." }),
+    },
+    {
+      id: "stands",
+      label: "Stands",
+      items: [
+        { id: "stands.wall", label: "Against a wall", tip: "With its back to a wall, as it would be at home", disabled: !lit || s.inPhoto, on: s.stands === "wall" },
+        { id: "stands.free", label: "Free in the room", tip: "In the middle of the floor, lit from both sides, to turn and see all round", disabled: !lit || s.inPhoto, on: s.stands === "free" },
+      ],
+      ...(lit && !s.inPhoto ? {} : { note: flat ? "This is for the 3D view." : s.inPhoto ? "The photo is the room." : "The room shows in the Finished look." }),
     },
     {
       id: "views",
@@ -324,6 +335,7 @@ export const ROUTES: Record<Exclude<keyof ViewCommand, "from" | "note">, string>
   mode: "views",
   look: "look",
   lighting: "lighting",
+  stands: "stands",
   view: "camera",
   fit: "fit",
   turn: "canvas",
@@ -392,8 +404,8 @@ export interface ViewEffects {
  * view unless it asks for the plan views, as it always has, but one that
  * only stops an orbit or opens a tab leaves the view as it is. A tab brings
  * the panels back when the 3D view fills the window. Asking for the Finished
- * look's lighting brings the Finished look, since lighting only shows
- * there. A camera view with the plan views picks that drawing too. An
+ * look's lighting, or where the piece stands in its room, brings the
+ * Finished look, since they only show there. A camera view with the plan views picks that drawing too. An
  * orbit stops for a camera view, the plan views or the room photo, as it
  * does when you choose them yourself. A joint to focus on comes fully
  * apart unless the command says how far, and going back to the whole
@@ -411,7 +423,7 @@ export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, opena
   if (v.seeThrough !== undefined) next.xray = v.seeThrough;
   if (v.photo !== undefined) next.photo = v.photo && hasPhoto;
   if (v.look) next.look = v.look;
-  else if (v.lighting) next.look = "finished";
+  else if (v.lighting || v.stands) next.look = "finished";
   if (v.lighting) next.lighting = v.lighting;
   if (v.view) {
     next.view = v.view;
@@ -440,6 +452,8 @@ export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, opena
     next.photo = false;
     if (!v.look) next.look = "finished";
   } else if (v.explode || v.focusJoint || v.seeThrough) next.compare = null;
+  // The photo is a room of its own, so asking for one of these puts it away.
+  if (v.stands && !v.photo && !v.blend) next.photo = false;
   // The blend relights the piece in its photo, so the photo shows.
   if (v.blend && hasPhoto) next.photo = true;
   if (next.photo && hasPhoto && (v.photo || v.blend)) {
@@ -465,7 +479,7 @@ export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, opena
 /** The toolbar's view of a window's settings. */
 export function toolbarState(
   v: ViewState,
-  rest: { pointMode: PointMode; hasPhoto: boolean; empty: boolean; paper: Paper; ghost?: boolean; exploded?: boolean; nothingOpens?: string | null; nothingToCompare?: Record<Comparing, string | null> },
+  rest: { pointMode: PointMode; hasPhoto: boolean; empty: boolean; paper: Paper; ghost?: boolean; exploded?: boolean; nothingOpens?: string | null; nothingToCompare?: Record<Comparing, string | null>; stands?: Stands },
 ): ToolbarState {
   return {
     mode: v.mode,
@@ -474,6 +488,7 @@ export function toolbarState(
     xray: v.xray,
     look: v.look,
     lighting: v.lighting,
+    stands: rest.stands ?? "wall",
     inPhoto: v.photo && rest.hasPhoto && v.mode === "3d",
     hasPhoto: rest.hasPhoto,
     full: v.full,

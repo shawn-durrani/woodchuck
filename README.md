@@ -133,7 +133,7 @@ would be lost.
   Oil or Osmo Polyx-Oil colour for a material, a part or a single face, and
   the Finished look draws its grain in a room lit by a window, an evening
   lamp or workshop tubes. Hold still and the shadows soften as they would
-  in the real room.
+  in the real room. Stand it by a wall, or free to see from every side.
 - **Fade a colour across the piece.** Run a fade through up to four colours
   or bare timber, set where each goes and how strong it is, and the lower
   one shows through an overlap. Or put one colour in the grain and another

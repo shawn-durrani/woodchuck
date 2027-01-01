@@ -14,6 +14,9 @@ import { JOINT_TYPES, type JointType } from "./types.js";
 
 export const LOOKS = ["plain", "finished"] as const;
 export const LIGHTINGS_ALLOWED = ["daylight", "evening", "workshop"] as const;
+/** Where the piece stands in the Finished look's room: with its back to a wall, or free, to be seen from every side. */
+export const STANDS = ["wall", "free"] as const;
+export type Stands = (typeof STANDS)[number];
 export const CAMERA_VIEWS = ["iso", "front", "top", "left", "right", "back"] as const;
 
 /**
@@ -48,6 +51,8 @@ export interface ViewCommand {
   mode?: "3d" | "plan";
   look?: (typeof LOOKS)[number];
   lighting?: (typeof LIGHTINGS_ALLOWED)[number];
+  /** Against a wall, or free in the room. The design keeps it. */
+  stands?: Stands;
   view?: (typeof CAMERA_VIEWS)[number];
   /** Bring the whole model back into view. */
   fit?: boolean;
@@ -116,9 +121,11 @@ export function readViewCommand(input: unknown): ViewCommand {
   if (mode) c.mode = mode;
   const look = oneOf(o.look, LOOKS, "look");
   const lighting = oneOf(o.lighting, LIGHTINGS_ALLOWED, "lighting");
+  const stands = oneOf(o.stands, STANDS, "stands");
   const view = oneOf(o.view, CAMERA_VIEWS, "view");
   if (look) c.look = look;
   if (lighting) c.lighting = lighting;
+  if (stands) c.stands = stands;
   if (view) c.view = view;
   if (o.fit === true) c.fit = true;
   if (o.turn !== undefined && o.turn !== null) {
@@ -228,7 +235,7 @@ export function readViewCommand(input: unknown): ViewCommand {
   if (typeof o.from === "string" && o.from.trim()) c.from = o.from.trim().slice(0, 40);
   if (typeof o.note === "string" && o.note.trim()) c.note = o.note.trim().slice(0, 160);
   if (Object.keys(c).filter((k) => k !== "from").length === 0) {
-    throw new Error("Say what to change: mode, look, lighting, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, version, spacingMm, photo, photoLens, photoShadow, blend, fill, select, drawer, tab or render");
+    throw new Error("Say what to change: mode, look, lighting, stands, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, version, spacingMm, photo, photoLens, photoShadow, blend, fill, select, drawer, tab or render");
   }
   return c;
 }
@@ -239,6 +246,7 @@ export function describeView(c: ViewCommand, nameOf: (id: string) => string = (i
   if (c.mode) parts.push(c.mode === "plan" ? "the plan views" : "the 3D view");
   if (c.look) parts.push(c.look === "finished" ? "the Finished look" : "the Plain look");
   if (c.lighting) parts.push(`${c.lighting} light`);
+  if (c.stands) parts.push(c.stands === "free" ? "the piece free in the room" : "the piece against a wall");
   if (c.view) parts.push(c.view === "iso" ? "the iso view" : `the ${c.view} view`);
   if (c.fit) parts.push("the whole model in view");
   if (c.turn) parts.push(`turned ${Math.abs(c.turn)}° to the ${c.turn > 0 ? "right" : "left"}`);

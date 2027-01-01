@@ -29,6 +29,7 @@ const base: ToolbarState = {
   xray: false,
   look: "plain",
   lighting: "daylight",
+  stands: "wall",
   inPhoto: false,
   hasPhoto: false,
   full: false,
@@ -166,17 +167,20 @@ describe("one toolbar row", () => {
     }
     expect(plain).toContain("Lighting shows in the Finished look.");
     const finished = html({ ...base, look: "finished" }, "look");
-    for (const id of ["lighting.daylight", "lighting.evening", "lighting.workshop"]) expect(greyed(finished, id), id).toBe(false);
+    for (const id of ["lighting.daylight", "lighting.evening", "lighting.workshop", "stands.wall", "stands.free"]) expect(greyed(finished, id), id).toBe(false);
     // A photo always shows the Finished look, so Plain waits and lighting works.
     const photo = lookMenu({ ...base, inPhoto: true, hasPhoto: true }).flatMap((s) => s.items);
     expect(photo.find((c) => c.id === "look.plain")!.disabled).toBe(true);
     expect(photo.find((c) => c.id === "lighting.evening")!.disabled).toBe(false);
-    expect(lookMenu(base).map((s) => s.label)).toEqual(["Look", "Lighting", "Views", "Side by side"]);
+    // The photo is the room, so there's no wall to choose.
+    expect(photo.find((c) => c.id === "stands.free")!.disabled).toBe(true);
+    expect(lookMenu({ ...base, look: "finished", stands: "free" })[2]!.items.map((c) => c.on)).toEqual([false, true]);
+    expect(lookMenu(base).map((s) => s.label)).toEqual(["Look", "Lighting", "Stands", "Views", "Side by side"]);
   });
 
   it("names the menus' items as the phone layout does", () => {
     expect(cameraMenu(base).map((c) => c.label)).toEqual(["Iso", "Front", "Top", "Left", "Right", "Back"]);
-    expect(lookMenu(base).flatMap((s) => s.items.map((c) => c.label))).toEqual(["Plain", "Finished", "Daylight", "Evening", "Workshop", "3D", "2D views", "Colours", "Versions"]);
+    expect(lookMenu(base).flatMap((s) => s.items.map((c) => c.label))).toEqual(["Plain", "Finished", "Daylight", "Evening", "Workshop", "Against a wall", "Free in the room", "3D", "2D views", "Colours", "Versions"]);
     expect(shareMenu(base).map((c) => c.label)).toEqual(["Render", "Photo", "Full screen", "Workshop drawings (PDF)"]);
   });
 
@@ -225,6 +229,7 @@ describe("view commands reach the toolbar", () => {
       mode: "plan",
       look: "finished",
       lighting: "evening",
+      stands: "free",
       view: "top",
       fit: true,
       turn: 20,
@@ -365,6 +370,7 @@ describe("view commands reach the toolbar", () => {
     expect(finished.controls.get("look.finished")!.on).toBe(true);
     expect(finished.controls.get("lighting.daylight")!.disabled).toBe(false);
     // Lighting brings the Finished look, where it shows.
+    expect(after({ stands: "free" }, { ...view, photo: true }).state).toMatchObject({ look: "finished", photo: false });
     const evening = after({ lighting: "evening" });
     expect(evening.controls.get("look.finished")!.on).toBe(true);
     expect(evening.controls.get("lighting.evening")!.on).toBe(true);

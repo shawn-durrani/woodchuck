@@ -43,6 +43,30 @@ describe("the rooms the Finished look stands a piece in", () => {
     });
   }
 
+  for (const { id } of LIGHTINGS) {
+    it(`lights every side of a piece free in the room in ${id}, and holds still as you walk round it`, () => {
+      for (const piece of [cabinet, row, { min: [0, 0, 0], max: [2400, 750, 1100] }, { min: [-50, -20, -900], max: [2500, 3100, 3000] }] as Box[]) {
+        const room = roomFor(id, piece, false, "free");
+        expect(roomFor(id, piece, true, "free")).toEqual(room);
+        expect(inside(piece.min, room) && inside(piece.max, room)).toBe(true);
+        for (const l of room.lights) for (const [a, b] of [[0, 0], [1, 1], [0.5, 0.5]] as const) expect(inside(pointOn(l, a, b), room)).toBe(true);
+        // A floor's width of clear space all round, so no wall is ever close behind it.
+        for (const k of [0, 2] as const) expect(Math.min(piece.min[k] - room.min[k], room.max[k] - piece.max[k])).toBeGreaterThan(1700);
+        const [x, y, z] = room.centre;
+        const [front, back, left, right] = [
+          litAt(room, [x, y, piece.max[2]], [0, 0, 1]),
+          litAt(room, [x, y, piece.min[2]], [0, 0, -1]),
+          litAt(room, [piece.min[0], y, z], [-1, 0, 0]),
+          litAt(room, [piece.max[0], y, z], [1, 0, 0]),
+        ] as [number, number, number, number];
+        expect(back).toBeCloseTo(front, 6);
+        expect(right).toBeCloseTo(left, 6);
+        expect(Math.min(front, left), `${piece.max}`).toBeGreaterThan(0.35);
+        expect(Math.max(front, left)).toBeLessThan(1.6);
+      }
+    });
+  }
+
   it("leaves a cabinet hung on the wall above the floor", () => {
     for (const { id } of LIGHTINGS) expect(roomFor(id, { min: [0, 1500, 0], max: [900, 2100, 300] }).min[1]).toBe(0);
   });

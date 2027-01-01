@@ -30,7 +30,7 @@ import { NamedVersionList, VersionBar } from "./components/NamedVersions";
 import { NOW, useNamedVersions, versionEntries } from "./namedVersions";
 import { makeRow } from "./row";
 import { awayBoxes } from "./spread";
-import { describeView, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, type Openable, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type ViewCommand } from "@woodchuck/core";
+import { describeView, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, type Openable, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type Stands, type ViewCommand } from "@woodchuck/core";
 import { allControls, applyView, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState, type Comparing } from "./toolbar";
 import { shortcutFor, type Shortcut } from "./shortcuts";
 import { isFace } from "./select";
@@ -1031,6 +1031,7 @@ export function App() {
       planView,
       look: inPhoto ? "finished" : look,
       seeThrough: xray,
+      free: look === "finished" && !inPhoto && !xray && state.stands === "free",
       explode: explodeOn ? explode.amount : null,
       open: openOn ? { names: openables.filter((i) => opened!.ids.includes(i.id)).map((i) => i.label), amount: opened!.amount } : null,
       row: !row
@@ -1089,7 +1090,7 @@ export function App() {
   const empty = state.derived.parts.length === 0;
 
   const ghostOn = !!drawn?.ghost;
-  const tools = toolbarState(viewNow.current, { pointMode, hasPhoto: !!backdropUrl, empty, paper, ghost: ghostOn, exploded: explodeOn, nothingOpens, nothingToCompare: {
+  const tools = toolbarState(viewNow.current, { stands: state.stands, pointMode, hasPhoto: !!backdropUrl, empty, paper, ghost: ghostOn, exploded: explodeOn, nothingOpens, nothingToCompare: {
       colours: alone ? "Add a colour variation in the Finish tab first." : null,
       versions: unnamed ? "Name a version in the History tab first." : null,
     },
@@ -1123,6 +1124,9 @@ export function App() {
     const box = wholeBox();
     if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
   };
+  /** Keeps where the piece stands with the design, so its pictures and other windows match. */
+  const keepStands = async (stands: Stands) =>
+    say("view", await post("/api/stands", { slug: state.project.slug, stands }).catch(() => ({ ok: false, error: "Woodchuck didn't answer, so the piece stays where it is" })));
   /** Keeps the space between pieces with the design, so its pictures and other windows have it too. */
   const keepSpacing = async (mm: number | "usual") => {
     const busy = spacingBusy.current;
@@ -1480,6 +1484,7 @@ export function App() {
           onOpen={toggleOpen}
           onLook={setLook}
           onLighting={setLighting}
+          onStands={(stands) => void keepStands(stands)}
           onMode={setMode}
           onCompare={toggleCompare}
           onRender={() => void saveRender()}
@@ -1535,6 +1540,7 @@ export function App() {
                   design={trying && trying.on === drawn!.design.variation && !drawn!.ghost ? { ...drawn!.design, finishes: trying.finishes } : drawn!.design}
                   look={look}
                   lighting={lighting}
+                  stands={state.stands}
                   faceMode={faceMode && (pointMode === "pick" || pointMode === "box")}
                   faces={faces}
                   onFaces={selectFaces}

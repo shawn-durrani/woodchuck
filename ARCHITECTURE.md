@@ -1063,6 +1063,16 @@ a window or tubes along its whole length, so every piece in it gets about
 the same light and the colours compare fairly. From behind, the room turns
 about, so the back is never in the dark.
 
+A wall suits a cabinet and not a piece you walk round, so each design says
+where it stands: against a wall, or free in the room. Free, it's in the
+middle of a bigger floor. The lights come in pairs, one across the piece
+from the other, so front and back get the same light and so do the two
+ends. The room holds still as you turn, and a wall between you and the
+piece isn't drawn. Nor is a lampshade that would stand in front of it,
+though its light stays. Like the space in a row, the choice sits in the
+design's `settings.json`, so every window and every picture matches, and
+it adds no step to undo.
+
 This was tried beside a path tracer, which follows each ray of light and is
 the more exact way. The two looked much alike. The path tracer took over a
 minute a picture where this takes about a second, so it suits a saved

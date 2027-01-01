@@ -11,7 +11,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import type { Box, Vec3 } from "@woodchuck/core";
+import type { Box, Stands, Vec3 } from "@woodchuck/core";
 import type { Lighting } from "../lighting";
 import { bounceFrom, pointOn, pointStrength, roomFor, spreadPair, type Room } from "../room";
 
@@ -224,6 +224,8 @@ class Rig {
     for (const p of this.points) {
       p.color.setRGB(...room.tint);
       p.shadow.camera.far = reach;
+      // A room of another size needs its shadows drawn to the new distance too.
+      p.shadow.camera.updateProjectionMatrix();
     }
     const s = this.round.shadow;
     const half = this.radius * 2.2;
@@ -263,6 +265,23 @@ class Rig {
 
   private evenly(share: number) {
     this.scene.environmentIntensity = share;
+  }
+
+  /** Takes a lampshade that would stand between you and the piece out of view as you walk round. Its light stays. */
+  clear(camera: THREE.Camera, free: boolean) {
+    const room = this.room;
+    if (!room) return;
+    const to = new THREE.Vector3(...room.centre).sub(camera.position);
+    const far = to.length();
+    to.normalize();
+    room.lights.forEach((l, i) => {
+      const at = new THREE.Vector3(...l.at).sub(camera.position);
+      const ahead = at.dot(to);
+      const aside = Math.sqrt(Math.max(0, at.lengthSq() - ahead * ahead));
+      // As wide as the piece looks from here, with room for the shade.
+      const inTheWay = ahead < far && aside < ((this.radius + 2 * (l.kind === "shade" ? l.radius : 0)) * Math.max(ahead, 300)) / Math.max(far, 1);
+      this.glows[i]!.visible = !(free && l.kind === "shade" && inTheWay);
+    });
   }
 
   /** For a moving view: each light from its middle, and the bounced light evenly. moved redraws the shadows too. */
@@ -386,7 +405,7 @@ function around(boxes: readonly Box[]): Box {
 }
 
 /** boxes are all that stands in the room, with the drawers and doors as far out as they go. It draws the view itself, in place of the canvas. */
-export function RoomLights({ lighting, boxes, paused, lightRef }: { lighting: Lighting; boxes: readonly Box[]; paused: boolean; lightRef: React.MutableRefObject<RoomLight | null> }) {
+export function RoomLights({ lighting, stands, boxes, paused, lightRef }: { lighting: Lighting; stands: Stands; boxes: readonly Box[]; paused: boolean; lightRef: React.MutableRefObject<RoomLight | null> }) {
   const { gl, scene, camera: anyCamera, invalidate } = useThree();
   const camera = anyCamera as THREE.PerspectiveCamera;
   const small = useMemo(() => matchMedia("(pointer: coarse)").matches || noCard(gl), [gl]);
@@ -395,7 +414,7 @@ export function RoomLights({ lighting, boxes, paused, lightRef }: { lighting: Li
   // Adding up needs targets that hold fine fractions. Without them it stays on the quick light.
   const able = useMemo(() => gl.extensions.has("EXT_color_buffer_float"), [gl]);
   const piece = around(boxes);
-  const key = `${lighting}:${piece.min.join()}:${piece.max.join()}`;
+  const key = `${lighting}:${stands}:${piece.min.join()}:${piece.max.join()}`;
   const now = useRef({ key: "", away: false, scene: 0, camera: 0, still: 0, fade: 0, done: false, each: 2, last: 0 });
   const sum = useRef<Sum | null>(null);
 
@@ -414,12 +433,16 @@ export function RoomLights({ lighting, boxes, paused, lightRef }: { lighting: Li
   /** Stands the room round the piece as it's looked at now. True when that changed something. */
   const stand = () => {
     const n = now.current;
-    const away = camera.position.z < piece.min[2];
-    if (n.key === key && n.away === away) return false;
-    n.key = key;
-    n.away = away;
-    rig.set(roomFor(lighting, piece, away), piece);
-    return true;
+    const away = stands === "wall" && camera.position.z < piece.min[2];
+    const fresh = n.key !== key || n.away !== away;
+    if (fresh) {
+      n.key = key;
+      n.away = away;
+      rig.set(roomFor(lighting, piece, away, stands), piece);
+    }
+    // After it's set out, so a new lampshade is never drawn in the way even once.
+    rig.clear(camera, stands === "free");
+    return fresh;
   };
   /** Sums take a lot of graphics memory, so none is kept once it's shown or while another is made. */
   const drop = () => {

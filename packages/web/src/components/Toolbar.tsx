@@ -5,6 +5,7 @@
 // in the menus.
 
 import type { CameraView, Look, PointMode } from "./Viewport";
+import type { Stands } from "@woodchuck/core";
 import type { Lighting } from "../lighting";
 import { cameraMenu, compactToolbar, lookMenu, shareMenu, toolbar, type Comparing, type Control, type Mode, type ToolbarState } from "../toolbar";
 import { Menu, MenuChoice, MenuDivider, MenuItem, MenuSection } from "./Menu";
@@ -21,6 +22,7 @@ export interface ToolbarActions {
   onCompare: (what: Comparing) => void;
   onLook: (l: Look) => void;
   onLighting: (l: Lighting) => void;
+  onStands: (s: Stands) => void;
   onMode: (m: Mode) => void;
   onRender: () => void;
   onPhoto: () => void;
@@ -106,6 +108,7 @@ export function Toolbar({
                     const v = after(c.id);
                     if (s.id === "look") a.onLook(v as Look);
                     else if (s.id === "lighting") a.onLighting(v as Lighting);
+                    else if (s.id === "stands") a.onStands(v as Stands);
                     // Switching between 3D and the drawings is a bigger step, so the menu gets out of the way.
                     else pick(() => (s.id === "compare" ? a.onCompare(v as Comparing) : a.onMode(v as Mode)))();
                   }}
@@ -165,7 +168,7 @@ function CompactToolbar({ state, menu, onMenu, ...a }: { state: ToolbarState; me
     onMenu(null);
     fn();
   };
-  const [lookSection, lighting, views, compare] = lookMenu(state);
+  const [lookSection, lighting, stands, views, compare] = lookMenu(state);
   const choices = (s: NonNullable<typeof lookSection>, on: (v: string) => void) => (
     <MenuSection key={s.id} label={s.label} {...(s.note ? { note: s.note } : {})}>
       {s.items.map((c) => (
@@ -188,6 +191,7 @@ function CompactToolbar({ state, menu, onMenu, ...a }: { state: ToolbarState; me
       <Menu id="look-menu" label={look.label} title={look.tip} open={menu === "look"} onOpen={opener("look")} control={look.id} className="look-menu" align="right">
         {choices(lookSection!, (v) => a.onLook(v as Look))}
         {choices(lighting!, (v) => a.onLighting(v as Lighting))}
+        {choices(stands!, (v) => a.onStands(v as Stands))}
         <MenuSection label="Camera" wide>
           {cameraMenu(state).map((c) => (
             <MenuChoice key={c.id} checked={!!c.on} disabled={c.disabled} title={c.tip} control={c.id} onSelect={pick(() => a.onCamera(after(c.id) as CameraView))}>
