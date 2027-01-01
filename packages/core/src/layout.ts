@@ -108,6 +108,8 @@ export interface MaterialLayout {
   waste_pct: number;
   /** Parts no stock is big enough for. */
   unplaced: UnplacedPart[];
+  /** What the buy list says of the unplaced parts, since nothing it counts covers them. */
+  not_counted?: string;
   /** Glue-ups, and anything else to know before cutting. */
   notes: string[];
 }
@@ -774,7 +776,7 @@ export function ripped(piece: StockPiece, p: PlacedPart, kind: MaterialKind): bo
 export function cuttingPlanText(layout: CutLayout): string[] {
   const out = [`Saw kerf ${fmt(layout.kerf_mm)} mm, sheet trim ${fmt(layout.trim_mm)} mm. Parts are named by cut-list row. A sheet to buy loses its trim at every edge first. Each size in the cuts is what to leave, measured from the edge before that cut.`];
   if (layout.from_stock.length) out.push(`From your stock: ${layout.from_stock.map((b) => b.text).join(", ")}.`);
-  out.push(layout.buy.length ? `To buy: ${layout.buy.map((b) => b.text).join(", ")}.` : "Nothing to buy.");
+  out.push(toBuyText(layout));
   for (const m of layout.materials) {
     for (const n of m.notes) out.push(`${n}.`);
     for (const s of m.stock) {
@@ -816,6 +818,41 @@ function buyLines(m: Material, stock: StockPiece[], owned = false): BuyLine[] {
         : `${l.qty} ${l.qty === 1 ? "length" : "lengths"} of ${fmt(l.width_mm)} × ${fmt(m.thickness_mm)} ${timberName(m.name)} at ${fmt(l.length_mm)}`;
   }
   return lines;
+}
+
+/**
+ * The line on the buy list for parts no stock holds: how many, and the least
+ * size that would. Without it the material would go missing from the list.
+ */
+function notCounted(m: Pick<MaterialLayout, "name" | "kind" | "grained" | "unplaced">, sheet_mm: readonly [number, number] | undefined, trim_mm: number): string | undefined {
+  const count = (us: UnplacedPart[]) => new Set(us.map((u) => u.part)).size;
+  const sized = m.unplaced.filter((u) => positive(u.length_mm) && positive(u.width_mm));
+  const n = count(sized);
+  const blank = count(m.unplaced) - n;
+  const says: string[] = [];
+  if (n) {
+    // With no grain a part can lie either way, so its longer side goes along the sheet.
+    const turns = m.kind === "sheet" && !m.grained;
+    const long = Math.max(...sized.map((u) => (turns ? Math.max(u.length_mm, u.width_mm) : u.length_mm)));
+    const wide = Math.max(...sized.map((u) => (turns ? Math.min(u.length_mm, u.width_mm) : u.width_mm)));
+    const need = sheet_mm
+      ? `no ${fmt(sheet_mm[0])} × ${fmt(sheet_mm[1])} sheet and ${n === 1 ? "needs" : "need"} one at least ${fmt(long + 2 * trim_mm)} × ${fmt(wide + 2 * trim_mm)} mm, trim included`
+      : `no length on offer and ${n === 1 ? "needs" : "need"} ${sized.length > 1 ? `${sized.length} boards` : "a board"} at least ${fmt(long)} mm long and ${fmt(wide)} mm wide`;
+    says.push(`${n} ${n === 1 ? "part fits" : "parts fit"} ${need}`);
+  }
+  if (blank) says.push(`${blank} ${blank === 1 ? "part has" : "parts have"} no size to cut yet`);
+  return says.length ? `${m.name}, not counted in the ${m.kind === "sheet" ? "sheets" : "lengths"}: ${says.join(", and ")}` : undefined;
+}
+
+/** Everything on the buy list, material by material: what to buy, then any parts that isn't enough for. */
+export function toBuy(layout: Pick<CutLayout, "materials">): string[] {
+  return layout.materials.flatMap((m) => [...m.buy.map((b) => b.text), ...(m.not_counted ? [m.not_counted] : [])]);
+}
+
+/** The buy list in one line, for the plan in words and on paper. */
+export function toBuyText(layout: Pick<CutLayout, "materials">): string {
+  const all = toBuy(layout);
+  return all.length ? `To buy: ${all.join(layout.materials.some((m) => m.not_counted) ? "; " : ", ")}.` : "Nothing to buy.";
 }
 
 /** The cutting layout for every material on the cut list. */
@@ -894,6 +931,8 @@ export function cutLayout(design: Pick<Design, "materials" | "stock">, list: Cut
       unplaced: [...empty, ...unplaced],
       notes,
     };
+    const not_counted = notCounted(out, sheet_mm, trim_mm);
+    if (not_counted) out.not_counted = not_counted;
     if (sheet_mm) out.sheet_mm = sheet_mm;
     if (lengths_mm) out.lengths_mm = lengths_mm;
     if (widths_mm) out.widths_mm = widths_mm;

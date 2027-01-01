@@ -149,6 +149,18 @@ group("woodchuck_read's words", () => {
     expect(all).toContain("No machining. Cut it to size.");
   });
 
+  it("reads what to buy for parts no sheet holds, and warns of a slide count that suits no drawer", () => {
+    // Issue #194: the material went missing, and 12 slides a drawer passed.
+    const design = applyOps(s.design, [
+      { op: "set_stock", material: "carcass_30", sheet_mm: [900, 600] },
+      { op: "set_hardware", id: "slides", kind: "drawer_slide", name: "AcmeCo slide", connects: ["drawer_side_l", "drawer_side_r", "bottom"], qty: 12, spec: { length_mm: 450 } },
+    ]);
+    const now = { ...s, design };
+    expect(readText(now, "cutting_plan")).toMatch(/\nTo buy: .*30 mm carcass panel, not counted in the sheets: 1 part fits no 900 × 600 sheet and needs one at least 2020 × 540 mm, trim included/);
+    expect(readText(now, "hardware")).toContain("- AcmeCo slide: 60. 5 drawers need 5 pairs (10 runners). Spec: length_mm 450");
+    expect(readText(now, "checks")).toContain("- Warning: The hardware list has 60 of AcmeCo slide (slides), for 5 drawers. That's neither 5 pairs nor 10 single runners.");
+  });
+
   it("narrows to a part by its id, an array copy, its row number or its name", () => {
     expect(readText(s, "parts", "3")).toBe(readText(s, "parts", "right_side"));
     expect(readText(s, "parts", "Right side")).toBe(readText(s, "parts", "right_side"));
@@ -174,7 +186,7 @@ group("woodchuck_read's words", () => {
     expect(lines("drilling")).toContain(
       "- 12. Top ×1: 3 screw holes each for left_side, Ø4, right through, in the top face. Centres: 15 along, 86.7 from the face edge; 15 along, 260 from the face edge; 15 along, 433.3 from the face edge.",
     );
-    expect(lines("hardware")[1]).toMatch(/^- Side-mount slide pair, 450 mm: 5/);
+    expect(lines("hardware")[1]).toBe("- Side-mount slide pair, 450 mm: 5. 5 pairs (10 runners), for 5 drawers. Spec: clearance_per_side_mm 12.7, length_mm 450, load_kg 45");
     expect(lines("checks")).toEqual([
       "Checks for Record console: 1 error and no warnings, not ready to cut yet:",
       "- Error: 12-inch LPs need at least lp_clear inside each drawer (rule lp_fit)",

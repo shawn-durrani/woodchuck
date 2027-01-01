@@ -109,8 +109,9 @@ describe("the drawings PDF", () => {
 // the sheets are laid out to read at the bench. Since #185 the cutting
 // plan numbers its cuts. Since #191 the note on a design that is not ready to
 // cut names the Check tab.
+// Since #194 the record console's hardware list says what its slides come to.
 const BEFORE_SHAPES: Record<string, string> = {
-  "record console": "8d101545a5a8b8d9781cb32e15e3ed32ca9601074a5ed28d39338835fa8ecf61",
+  "record console": "12d4528cb10b07980b9de13bad984adc87fcfd0a003280c430369127353ca5d7",
   butt: "366055ed3cc1f9ca5dfa32b4a5223e51af74413aabe7df6c6956a9ee641ca075",
   screws: "aa18941a027cb87d3d3475a1bfe46d85542823735c45d78841a30d1ac2e2fde7",
   pocket_screws: "49e5184e605335f3426373a2ba041d5d262258d6bd188086166cff902b8f10f6",

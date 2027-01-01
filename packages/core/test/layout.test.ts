@@ -9,6 +9,8 @@ import {
   cutList,
   cuttingPlan,
   cuttingPlanText,
+  toBuy,
+  toBuyText,
   derive,
   diffDesigns,
   emptyDesign,
@@ -390,5 +392,54 @@ describe("the order of cuts", () => {
     const marks = cuttingPlan(d, derive(d)).flatMap((x) => x.marks).flatMap((m) => (m.kind === "text" ? [m.text] : []));
     expect(["1", "2", "3"].map((n) => marks.filter((t) => t === n).length)).toEqual(steps.map((x) => x.cuts.length));
     expect(marks.some((t) => t.startsWith("1 rip 600 (2 times);"))).toBe(true);
+  });
+});
+
+// Issue #194: a material whose parts fit no stock went missing from the buy list.
+describe("parts that fit no stock, on the buy list", () => {
+  const small = (...extra: Op[]): Design => applyOps(emptyDesign("Fairhaven shelf"), [...materials, ...extra]);
+
+  it("keeps the material there, with how many parts and the least size that holds them", () => {
+    const l = layoutOf(small(part("top_1", "ply18", 2600, 400), part("top_2", "ply18", 2500, 800, 3000), part("rail", "fir", 4000, 90, 6000)));
+    expect(l.buy).toEqual([]);
+    expect(toBuy(l)).toEqual([
+      "18 mm birch ply, not counted in the sheets: 2 parts fit no 2400 × 1200 sheet and need one at least 2620 × 820 mm, trim included",
+      "42 mm Douglas fir, not counted in the lengths: 1 part fits no length on offer and needs a board at least 4000 mm long and 90 mm wide",
+    ]);
+    // A wide top is glued up from several boards, and every one of them has to be bought.
+    const top = toBuy(layoutOf(small(part("top", "fir", 4000, 700))));
+    expect(top).toEqual(["42 mm Douglas fir, not counted in the lengths: 1 part fits no length on offer and needs 3 boards at least 4000 mm long and 234 mm wide"]);
+    expect(toBuyText(l)).toBe(`To buy: ${toBuy(l).join("; ")}.`);
+    expect(cuttingPlanText(l)).toContain(toBuyText(l));
+  });
+
+  it("gives a size that does hold them, turned or not", () => {
+    const parts = [part("mdf_1", "mdf16", 1300, 2500), part("mdf_2", "mdf16", 2700, 600, 3000)];
+    expect(toBuy(layoutOf(small(...parts)))[0]).toContain("at least 2720 × 1320 mm");
+    const l = layoutOf(small(...parts, { op: "set_stock", material: "mdf16", sheet_mm: [2720, 1320] }));
+    expect(of(l, "mdf16").unplaced).toEqual([]);
+    expect(toBuy(l)).toEqual(l.buy.map((b) => b.text));
+  });
+
+  it("says so beside the sheets that are counted, when only some fit", () => {
+    const l = layoutOf(small(part("side", "ply18", 1800, 300), part("top", "ply18", 2600, 300, 3000)));
+    expect(toBuy(l)).toEqual([
+      "1 sheet of 18 mm birch ply 2400 × 1200",
+      "18 mm birch ply, not counted in the sheets: 1 part fits no 2400 × 1200 sheet and needs one at least 2620 × 320 mm, trim included",
+    ]);
+  });
+
+  it("leaves out what your own stock holds", () => {
+    const mine: Op = { op: "set_stock", material: "ply18", owned: [{ length_mm: 3000, width_mm: 500, qty: 1 }] };
+    const l = layoutOf(small(part("top", "ply18", 2600, 400), mine));
+    expect(toBuy(l)).toEqual([]);
+    expect(toBuyText(l)).toBe("Nothing to buy.");
+  });
+
+  it("prints it on the cutting plan, which doesn't call that nothing to cut", () => {
+    const d = small(part("top", "ply18", 2600, 400));
+    const words = cuttingPlan(d, derive(d)).flatMap((s) => s.marks.flatMap((m) => ("text" in m ? [m.text] : []))).join(" ");
+    expect(words).toContain("To buy: 18 mm birch ply, not counted in the sheets: 1 part fits no 2400 × 1200 sheet");
+    expect(words).not.toMatch(/Nothing to (buy|cut)/);
   });
 });

@@ -8,6 +8,7 @@ import { fmt } from "./expr.js";
 import { dominoSize, housingWord, type JointParam } from "./joints.js";
 import { cornerName, shapeKey } from "./profile.js";
 import { isRunner } from "./runners.js";
+import { hardwareKey, slideNotes, specText } from "./slideCount.js";
 import { FACE_AXIS, FACE_IS_MAX, type Design, type Face } from "./types.js";
 
 export interface CutRow {
@@ -33,6 +34,8 @@ export interface HardwareRow {
   qty: number;
   spec: string;
   ids: string[];
+  /** What a row of slides comes to, such as "3 pairs (6 runners), for 3 drawers", when it can be worked out. */
+  note?: string;
 }
 
 export interface CutList {
@@ -254,20 +257,18 @@ export function cutList(design: Design, d: DeriveResult): CutList {
 
   const hw = new Map<string, HardwareRow>();
   for (const h of d.hardware) {
-    const spec = Object.entries(h.spec)
-      .map(([k, v]) => `${k} ${v}`)
-      .join(", ");
-    const key = `${h.kind}|${h.name}|${spec}`;
+    const key = hardwareKey(h);
     const row = hw.get(key);
     if (row) {
       row.qty += h.qty;
       row.ids.push(h.id);
     } else {
-      const row: HardwareRow = { name: h.name, kind: h.kind, qty: h.qty, spec, ids: [h.id] };
+      const row: HardwareRow = { name: h.name, kind: h.kind, qty: h.qty, spec: specText(h), ids: [h.id] };
       if (h.library_part) row.library_part = h.library_part;
       hw.set(key, row);
     }
   }
+  for (const [key, note] of slideNotes(d)) hw.get(key)!.note = note;
   // Dominos are bought, so each size is a library part on the list, counted from the tenons the joints place.
   for (const j of d.joints) {
     const size = j.type === "domino" ? dominoSize(j.params.thickness, j.params.length) : undefined;
@@ -310,8 +311,8 @@ export function cutListCsv(list: CutList): string {
   }
   if (list.hardware.length) {
     lines.push("");
-    lines.push(["Hardware", "Kind", "Qty", "Spec"].join(","));
-    for (const h of list.hardware) lines.push([h.name, h.kind, h.qty, h.spec].map(csvCell).join(","));
+    lines.push(["Hardware", "Kind", "Qty", "Spec", "Note"].join(","));
+    for (const h of list.hardware) lines.push([h.name, h.kind, h.qty, h.spec, h.note ?? ""].map(csvCell).join(","));
   }
   if (list.notes?.length) {
     lines.push("");

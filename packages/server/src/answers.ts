@@ -334,7 +334,7 @@ export function readText(s: AppState, what: ReadPart, part?: string): string {
     }
     case "hardware":
       if (!list.hardware.length) return "There's no hardware to buy.";
-      return [`${of} hardware to buy:`, ...list.hardware.map((h) => `- ${h.name}: ${h.qty}${h.spec ? `, ${h.spec}` : ""}`)].join("\n");
+      return [`${of} hardware to buy:`, ...list.hardware.map((h) => `- ${h.name}: ${h.qty}${h.note ? `. ${h.note}` : ""}${h.spec ? `${h.note ? ". Spec: " : ", "}${h.spec}` : ""}`)].join("\n");
     case "checks": {
       const report = runChecks(design, d);
       const counts = `${plural(report.errors, "error")} and ${plural(report.warnings, "warning")}`;

@@ -564,6 +564,16 @@ library or carries the maker's figures, such as a slide's length.
 glides can't reach the list. A design that already holds one gets a
 warning that says what to do.
 
+Slides can be listed in pairs, as single runners, or as an item for each
+side, and the design doesn't have to say which. The app finds the drawers
+the way Open does and adds up the slides that carry them. A drawer takes two
+runners, or one when its slide mounts in the centre. The hardware list then
+says what each row comes to, such as "3 pairs (6 runners), for 3 drawers".
+A quantity that suits neither pairs nor single runners is a warning. It's
+never an error, since an unusual piece can have its reasons. If the app
+can't tell which drawers a slide carries, it says nothing, because a false
+warning teaches you to skip the real ones.
+
 A drawer with no slides runs on wooden runners. A runner is an ordinary
 part tagged `runner`, such as a strip fixed to the carcass side or a shelf.
 It's on the cut list with its size like any part, and the cut list says to
@@ -636,6 +646,10 @@ the shortfall. When that would leave a part that no stock you can buy is
 big enough for, the plan gives those parts your own stock first. A piece of
 your own is used as it is, with no trim, since
 you cut its edges yourself.
+
+Parts too big for any stock can't be counted in sheets or lengths, and the
+buy list still names their material. It says how many parts that is and the
+least size that would hold them, so nobody comes home without the timber.
 
 A part narrower than a board is ripped from it. Your own boards, and solid
 timber bought at the widths a material says the yard sells, pack the way

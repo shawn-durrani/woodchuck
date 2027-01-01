@@ -7,9 +7,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { applyOps, cutLayout, cutList, derive, emptyDesign, type Design, type Op, type OwnedStock } from "@woodchuck/core";
+import { applyOps, cutLayout, cutList, derive, emptyDesign, recordConsoleOps, type Design, type Op, type OwnedStock } from "@woodchuck/core";
 import type { ServerState } from "../src/api.js";
 import { boardDepthPx, CutLayoutPanel, labelTries } from "../src/components/CutLayout.js";
+import { CutListPanel } from "../src/components/Panels.js";
 import {
   addOwned,
   EMPTY_ROW,
@@ -23,6 +24,7 @@ import {
   stockCount,
   widthsLabel,
 } from "../src/stockEditor.js";
+import { stateOf } from "./bench.js";
 
 const part = (id: string, name: string, material: string, length: number, width: number, at: number): Op => ({
   op: "add_panel",
@@ -138,8 +140,22 @@ describe("what the panel says about the stock", () => {
     expect(nothingToBuy(covered)).toBe("Nothing to buy: your own stock covers it.");
     const tooBig = layoutOf(bench(own("pine", [{ length_mm: 1500, width_mm: 90, qty: 2 }]), own("ply", [{ length_mm: 1200, width_mm: 600, qty: 1 }]), part("top", "Top", "ply", 3000, 500, 30000)));
     expect(tooBig.buy).toEqual([]);
-    expect(nothingToBuy(tooBig)).toBe("Nothing to buy.");
-    expect(nothingToBuy({ from_stock: [], materials: [] })).toBe("Nothing fits the stock yet.");
+    expect(nothingToBuy({ from_stock: [] })).toBe("Nothing to buy.");
+  });
+});
+
+// Issue #194.
+describe("what the lists say to buy", () => {
+  it("keeps a material whose parts fit no sheet on the To buy card", () => {
+    const html = render(bench(own("pine", [{ length_mm: 1500, width_mm: 90, qty: 2 }]), own("ply", [{ length_mm: 1200, width_mm: 600, qty: 1 }]), part("top", "Top", "ply", 3000, 500, 30000)));
+    expect(html).toContain("<li>12 mm ply, not counted in the sheets: 1 part fits no 2400 × 1200 sheet and needs one at least 3020 × 520 mm, trim included</li>");
+    expect(html).not.toContain("Nothing to buy");
+  });
+
+  it("says under a row of slides what it comes to", () => {
+    const d = applyOps(emptyDesign("t"), recordConsoleOps());
+    const html = renderToStaticMarkup(createElement(CutListPanel, { state: stateOf(d), onSelect: () => {} }));
+    expect(html).toContain("5 pairs (10 runners), for 5 drawers");
   });
 });
 
