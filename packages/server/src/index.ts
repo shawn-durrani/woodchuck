@@ -356,6 +356,7 @@ export function createApp(opts: {
         chat: (item: ChatItem) => send({ type: "chat", item }),
         delta: (id, text) => send({ type: "delta", id, text }),
         changed: broadcastState,
+        view: showInWindows,
       },
       (project, views, o) => renderPng(project.design, views, o),
       { list: () => library.list().parts, get: (id) => library.get(id), propose: (input) => library.propose(input) },

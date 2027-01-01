@@ -354,6 +354,15 @@ in the Print window asks for them, and so does `notes` on the PDF's address
 or on the drawings tool another chat calls. The part sheets another chat
 reads in words always have their notes.
 
+## Claude makes no files
+
+Nothing Claude is given can make a file. Asked to print, it opens the Print
+window with the right sheets ticked, and the app makes the PDF from the
+design. Its web tools are called directly, never from code it runs. Called
+from code, they bring a computer on Anthropic's side, and Claude once made
+a PDF there and said it was attached, where nobody could open it. The cost
+is that web results arrive whole, with no code to trim them.
+
 ## Printing is one window
 
 Every way to print opens the same window, which ticks the cutting plan, the

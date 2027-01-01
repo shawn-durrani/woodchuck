@@ -520,6 +520,10 @@ A joint's section shares the drawer's joint slot, beside a preview.
 The server tests hold `show_joint` with a joint's id, the card it leaves
 in the chat and the refusal of a joint the design doesn't have.
 
+The print tool tests hold `open_print` to the sheets asked for, to saying
+so when no window is open, and to never claiming a PDF. They also check
+that nothing Claude is given can make a file.
+
 ### Drawers and doors that open
 
 The core tests open an invented cabinet and a box with a lid. Two stacked
