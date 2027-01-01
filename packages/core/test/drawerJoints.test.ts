@@ -146,8 +146,8 @@ describe("an invented drawer box with its bottom in grooves", () => {
     const sheets = workshopDrawings(d, derive(d), { date: "6 October 2026", notes: true });
     const sheet = (title: string) => sheets.find((s) => s.title === title)!;
     const notes = (title: string) => sheet(title).marks.flatMap((m) => (m.kind === "text" && /^(groove|rabbet)/.test(m.text) ? [m.text] : []));
-    // The side: the groove is 10 up and 6 wide, and runs its whole length.
-    expect(sheet("Part 1: Side").dims).toContainEqual({ view: "face", along: "width", kind: "chain", values_mm: [10, 6, 104] });
+    // The side: the groove is 10 up and 6 wide, and runs its whole length. Seen with its back end on the left, its bottom edge is at the top of the sheet.
+    expect(sheet("Part 1: Side").dims).toContainEqual({ view: "face", along: "width", kind: "chain", values_mm: [104, 6, 10] });
     expect(notes("Part 1: Side")).toEqual(["groove 6 wide × 6 deep × 438 long in the right face for bottom. At 0 to 438 along, 104 to 110 from the face edge."]);
     // The front: a rabbet as wide as each side at each end, and the groove between them. It's turned over, so the groove is 10 from its top on the sheet.
     expect(sheet("Part 3: Box front").dims).toContainEqual({ view: "face", along: "length", kind: "chain", values_mm: [6, 6, 376, 6, 6] });

@@ -196,7 +196,7 @@ describe("the workshop drawings of a shaped part", () => {
   const sheet = (name: string) => sheets.find((s) => s.kind === "part" && s.title.endsWith(name))!;
 
   it("size a slope's angle and the height left at the right end", () => {
-    const side = sheet("Tray side, left");
+    const side = sheet("Tray side, right");
     expect(side.dims).toContainEqual({ view: "face", along: "top edge", kind: "angle", values_mm: [380, 70], angle_deg: 10.4 });
     expect(side.dims).toContainEqual({ view: "face", along: "right end", kind: "chain", values_mm: [80, 70] });
     expect(texts(side)).toContain("10.4°");
@@ -204,9 +204,9 @@ describe("the workshop drawings of a shaped part", () => {
     expect(texts(side)).toContain("Machining and shape");
   });
 
-  it("turn the slope over with the part when its work is on the far face", () => {
-    const side = sheet("Tray side, right");
-    // It's still the top edge in the piece, though the sheet draws it at the bottom.
+  it("turn the slope over where that's what you see, with the back end on the left", () => {
+    const side = sheet("Tray side, left");
+    // Look at a left side's inside face with its back end on your left, and it's upside down. It's still the top edge in the piece, though the sheet draws it at the bottom.
     expect(side.dims).toContainEqual({ view: "face", along: "top edge", kind: "angle", values_mm: [380, 70], angle_deg: 10.4 });
     expect(side.dims).toContainEqual({ view: "face", along: "right end", kind: "chain", values_mm: [70, 80] });
     expect(texts(side)).toContain("Top edge cut on a slope from 0 along, 150 from the face edge, to 380 along, 80 from it, 10.4°.");
@@ -222,8 +222,8 @@ describe("the workshop drawings of a shaped part", () => {
     const face = shapes(panel).find((m) => m.holes_mm)!;
     expect(face.holes_mm).toHaveLength(2);
     expect(panel.dims).toContainEqual({ view: "face", along: "length", kind: "chain", values_mm: [50, 250, 20, 16, 84] });
-    expect(panel.dims).toContainEqual({ view: "face", along: "width", kind: "chain", values_mm: [70, 290] });
-    expect(panel.dims).toContainEqual({ view: "face", along: "right end", kind: "chain", values_mm: [90, 70, 140, 60] });
+    expect(panel.dims).toContainEqual({ view: "face", along: "width", kind: "chain", values_mm: [290, 70] });
+    expect(panel.dims).toContainEqual({ view: "face", along: "right end", kind: "chain", values_mm: [60, 140, 70, 90] });
     expect(texts(panel)).toEqual(
       expect.arrayContaining([
         "Shape",
@@ -255,25 +255,26 @@ describe("the workshop drawings of a shaped part", () => {
 // every Domino gets a detail with its machine setup. Since #98 the Domino
 // example's drawings name its settings in Festool's words and list them on
 // a sheet of their own. Since #128 the record console's drawer fronts are
-// screwed on from inside the box, near the corners.
+// screwed on from inside the box, near the corners. Since #183 a part
+// that was drawn as a mirror image is turned the right way round.
 const BEFORE_SHAPES: Record<string, [string, string]> = {
-  "record console": ["cfde13a57e142d8c201a8797ad9267db3e04ab6af1dddc516c711cf696445979", "dd0ec96420187490925f19dfb9ae4e719f36d9880067077aa14ad22a0eb5c121"],
-  butt: ["7247cd9ea1ca5482186c13ba2922a186ed4b2fb8b483748ea28cd347965d83b0", "9b477fa608f3d7fe70f3bedf1dc4fd9fdd38ed32e321770911497ab2e3b97632"],
-  screws: ["80c80001aeb814d1522da28ab2a6f58e1810c3ea5a3f9dceb6184aaa2067e5bf", "3abcd906f43e46b78020899437ee7ea246420e3ec20654ab4e71abe5d3754921"],
-  pocket_screws: ["579504124c9069ea76bce798f33c7192bbd38abad4673dd8ae8dd4a2f860309b", "4fee21709f5ab536126c42f92c1cdea19ff1a0155f4a41ca1570a3c2990a1107"],
-  dowels: ["0c0a4b4f4380a39ccb0d1ba2415ecbebd90393c8b99710c345159e1fde911fba", "4fb2647f9d9e7cd6334e4a5a3fc3ea460c048f8fee8e4b2cdbaa124a0c3aadcb"],
+  "record console": ["cfde13a57e142d8c201a8797ad9267db3e04ab6af1dddc516c711cf696445979", "5bb221900771cc296a6ff692a623cbb880f4827bac573457bfcadf2cdb63b397"],
+  butt: ["7247cd9ea1ca5482186c13ba2922a186ed4b2fb8b483748ea28cd347965d83b0", "66cad40e10c2f78fafccb5da2a0c8830057c0746c5125bc7cf9f5cc897bc0ac0"],
+  screws: ["80c80001aeb814d1522da28ab2a6f58e1810c3ea5a3f9dceb6184aaa2067e5bf", "c30f02fd8f365435ccd722d054f538293c69f27f633be88fa71000ded6b2a6cc"],
+  pocket_screws: ["579504124c9069ea76bce798f33c7192bbd38abad4673dd8ae8dd4a2f860309b", "1efd3879a0fd5731e61cde204de51b88341000b19151872bbbb6c8df7a2049c2"],
+  dowels: ["0c0a4b4f4380a39ccb0d1ba2415ecbebd90393c8b99710c345159e1fde911fba", "a787ff7870e63ee0e9fef591f8d6d7c824e38f20bc7b20393aebe8ce0b373967"],
   // Added with the joint, after shapes were drawn.
-  domino: ["c3ceb112931e849d0b2cf7b662ca9325e9c6ba6c928214105e0f62b684cb9ac2", "8a59b2baed4b0072f182189e44e14bbaae867c834e4f3413bd4eb685e05c397e"],
-  dado: ["68d3800fbe2b97ccd10fa5144e851a6f9a799b760a3f5027cf81869fd55af310", "cceef1323896a845d6a2048ac7b13f04b64ff9aa3aedb56e2d37686e3ee626fa"],
-  groove: ["5f4bbabe437e152dbd4b6fe2ad2854ac202ab14231be19a2bf57dc4e97d773ec", "c80988ca25b9ccdc8827e6a2fe998e95cd7cf2a810ed4d04dad32b8ed1e5ef15"],
-  rabbet: ["8166246aaa16084cfd00e3aa7010ec809511d0d5ba1224800eeb4571e130e593", "f218ed69fc0e675d9b242e2ed9cc0172476545668568394b1fcf0f3e526d63fa"],
-  tongue: ["b21ea74097ee2200876f66074e78786ef80440a202aeacd27bda7c44b5543054", "0849198977fae69d62bcece2d3b953afe96f05adf7deac5f7964f28c559a0363"],
+  domino: ["c3ceb112931e849d0b2cf7b662ca9325e9c6ba6c928214105e0f62b684cb9ac2", "f64a1dfd4ac03b874c6a156c416be6346571d9a861397e473d83e0f34a325a3a"],
+  dado: ["68d3800fbe2b97ccd10fa5144e851a6f9a799b760a3f5027cf81869fd55af310", "cb60d965902a68f36981580b410bff32014495f32f50964eff47501ec58b6845"],
+  groove: ["5f4bbabe437e152dbd4b6fe2ad2854ac202ab14231be19a2bf57dc4e97d773ec", "f111306ef4c43dcc9370074914ff0aefc85d43d1a91091820404e39f99efc39d"],
+  rabbet: ["8166246aaa16084cfd00e3aa7010ec809511d0d5ba1224800eeb4571e130e593", "38d008b53c8d82eab614cc10c1d224b285d95c62e5cecc82835e33c731c44f36"],
+  tongue: ["b21ea74097ee2200876f66074e78786ef80440a202aeacd27bda7c44b5543054", "8f844e8fa0b17587b7ad59b70d174d590d211abe1d2c03c3ae9de9b674157066"],
   // Added with the joint, after shapes were drawn.
-  dado_rabbet: ["94dde0ba7aebd3eb1c63ae186c10183b72e6e8fd61dec69978c736fd73c6d595", "a87da142c06172d2c1f53fdadbe8faecd8f6efc63559c6bebdb09e27937efcef"],
+  dado_rabbet: ["94dde0ba7aebd3eb1c63ae186c10183b72e6e8fd61dec69978c736fd73c6d595", "a26d1178aba8da1a34940094dd4dd66ae8ca96b70fea753a6535539e2877a597"],
   mortise_tenon: ["6db2fca2304fd851370cedb9f100cfda9f1d4ed0e588259609cd951a83408a77", "c02c7e121dba2d4e69b220013fb111df2b5e3032499d7360133a0ad8d02785c3"],
-  half_lap: ["a5d3209d053cd81ff12af550185b21751a687d67f5a739f79d5ae256eed3d388", "0fad32e28724530510fb4b3a36ac2e5177e07e216d9eee6f669dc1059249ed8b"],
-  box_joint: ["fec73086083b6fa9e781d5588388d310c88ab815d9e5e4ddf4586fdbd464ee34", "1db8a300f3e9ed3708387ffc506e7439b0cc6764de60c797c0056ad525a86202"],
-  through_slot: ["c76c7ef6bbb6a76a811e341b39cf52ac606bf7d67e16c5286afa0a490c77b536", "5b6b9002a0ba4eac6e61fae7c95afcc3bedbae020ba10c02e10b0a885fd75a83"],
+  half_lap: ["a5d3209d053cd81ff12af550185b21751a687d67f5a739f79d5ae256eed3d388", "4929d9f76b9ea998b6f082a6edc9b7c0b122e0779cf36ec53fdc40d6ed84ffe0"],
+  box_joint: ["fec73086083b6fa9e781d5588388d310c88ab815d9e5e4ddf4586fdbd464ee34", "d5e4437873fa592a14a114ec8038ebbd27d29a8312c08cbaa76244dd1fbd365c"],
+  through_slot: ["c76c7ef6bbb6a76a811e341b39cf52ac606bf7d67e16c5286afa0a490c77b536", "3a53c3fb57e8fd2f8d0f75acb0784f33eef593b41dafa5d53e46c8549a89cdae"],
 };
 
 describe("designs with no cuts", () => {
