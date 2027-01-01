@@ -829,6 +829,14 @@ export function FinishPanel({
       ) : (
         <p className="muted small">Nothing is finished yet.</p>
       )}
+      {schedule.map(
+        (u) =>
+          u.topcoat && (
+            <p key={u.finish} className="small" data-place={`topcoat:${u.finish}`}>
+              {u.label} needs {u.topcoat} over it on furniture, so the colour doesn't rub off. Ask the maker how to use it.
+            </p>
+          ),
+      )}
       <p className="muted small">
         Counts every finished face at each maker's coverage for two coats ({SHOWN.map((p) => `${p.maker} ${p.m2_per_litre} m² a litre`).join(", ")}). Buy a little extra for end grain, which drinks more.
       </p>

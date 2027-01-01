@@ -41,6 +41,8 @@ export interface FinishColour {
   sheen?: "matt" | "satin";
   /** A line on what it's for, when the name doesn't say. */
   note?: string;
+  /** What its maker says must go over it on furniture. */
+  topcoat?: string;
   /** How much of each of red, green and blue light the oil lets through, in linear light. */
   tint: [number, number, number];
   /** How much the pigment covers the wood, from 0 to 1. */
@@ -63,6 +65,9 @@ export interface FinishPalette {
   source: string;
   colours: FinishColour[];
 }
+
+/** Linolie's own coat for fixing its richest colours. */
+const LAKPOLISH = "Linolie's Lakpolish";
 
 const SATIN_WOOD_OIL: FinishColour[] = [
   { id: "wien", number: 1, name: "Wien", swatch: "#28312e", tint: [0.0336, 0.0487, 0.0433], cover: 0.3, pigment: "#284d52" },
@@ -96,12 +101,13 @@ const SATIN_WOOD_OIL: FinishColour[] = [
   { id: "berlin", number: 29, name: "Berlin", swatch: "#4f4943", tint: [0.1675, 0.1675, 0.1675], cover: 0.482, pigment: "#3e575b" },
   { id: "gent", number: 30, name: "Gent", swatch: "#465a6e", tint: [0.1368, 0.2283, 0.3482], cover: 0.503, pigment: "#366c91" },
   { id: "helsinki", number: 31, name: "Helsinki", swatch: "#98b4bb", tint: [1, 1, 1], cover: 0.881, pigment: "#8eb9c4" },
-  { id: "delft", number: 32, name: "Delft", swatch: "#242b44", tint: [0.028, 0.0383, 0.0916], cover: 0.3, pigment: "#244575" },
+  { id: "delft", number: 32, name: "Delft", swatch: "#242b44", tint: [0.028, 0.0383, 0.0916], cover: 0.3, pigment: "#244575", topcoat: LAKPOLISH, note: "On furniture it needs Linolie's Lakpolish over it, so the colour doesn't rub off" },
   { id: "blavand", number: 33, name: "Blåvand", swatch: "#739caf", tint: [1, 1, 1], cover: 0.867, pigment: "#599fb9" },
   { id: "aarhus", number: 34, name: "Aarhus", swatch: "#272834", tint: [0.0322, 0.0336, 0.0544], cover: 0.3, pigment: "#27405b" },
   { id: "toulouse", number: 35, name: "Toulouse", swatch: "#656879", tint: [0.4126, 0.4389, 0.6063], cover: 0.65, pigment: "#456e8e" },
   { id: "cairo", number: 36, name: "Cairo", swatch: "#939aac", tint: [1, 1, 1], cover: 0.839, pigment: "#839db8" },
-  { id: "mombai", number: 37, name: "Mombai", swatch: "#322c2d", tint: [0.0506, 0.0506, 0.0506], cover: 0.3, pigment: "#32434f" },
+  // Once spelt Mombai here. Saved designs hold the id, so that stays.
+  { id: "mombai", number: 37, name: "Mumbai", swatch: "#322c2d", tint: [0.0506, 0.0506, 0.0506], cover: 0.3, pigment: "#32434f" },
   { id: "dubrovnik", number: 38, name: "Dubrovnik", swatch: "#b7a9b8", tint: [1, 1, 1], cover: 0.832, pigment: "#b1afc5" },
   { id: "floriana", number: 39, name: "Floriana", swatch: "#cb3b5e", tint: [1, 0.6225, 1], cover: 0.797, pigment: "#ca2362" },
   { id: "honolulu", number: 40, name: "Honolulu", swatch: "#3e2e2d", tint: [0.0764, 0.0764, 0.0764], cover: 0.3, pigment: "#3e3e4d" },
@@ -111,7 +117,7 @@ const SATIN_WOOD_OIL: FinishColour[] = [
   { id: "sofia", number: 44, name: "Sofia", swatch: "#836c68", tint: [1, 1, 1], cover: 0.797, pigment: "#63646e" },
   { id: "havana", number: 45, name: "Havana", swatch: "#cd978b", tint: [1, 1, 1], cover: 0.888, pigment: "#cd9991" },
   { id: "beijing", number: 46, name: "Beijing", swatch: "#bc5b44", tint: [1, 0.8467, 0.7746], cover: 0.643, pigment: "#b03e45" },
-  { id: "moskva", number: 47, name: "Moskva", swatch: "#d5202e", tint: [1, 0.1192, 0.1923], cover: 0.65, pigment: "#d81334" },
+  { id: "moskva", number: 47, name: "Moskva", swatch: "#d5202e", tint: [1, 0.1192, 0.1923], cover: 0.65, pigment: "#d81334", topcoat: LAKPOLISH, note: "On furniture it needs Linolie's Lakpolish over it, so the colour doesn't rub off" },
   { id: "bilbao", number: 48, name: "Bilbao", swatch: "#964739", tint: [0.4835, 0.2573, 0.2165], cover: 0.3, pigment: "#964859" },
   { id: "lima", number: 49, name: "Lima", swatch: "#f4a984", tint: [1, 1, 1], cover: 0.846, pigment: "#faae8b" },
   { id: "rom", number: 50, name: "Rom", swatch: "#7a4237", tint: [0.3085, 0.2244, 0.2054], cover: 0.3, pigment: "#7a4256" },
@@ -848,6 +854,8 @@ export interface FinishUse {
   area_m2: number;
   /** Oil needed for the usual coats, rounded up to the next 0.05 L. */
   litres: number;
+  /** What its maker says must go over it on furniture. */
+  topcoat?: string;
 }
 
 /**
@@ -887,8 +895,10 @@ export function finishSchedule(design: Design, parts: DerivedPart[]): FinishUse[
   }
   return [...area]
     .map(([finish, m2]) => {
-      const rate = lookupFinish(finish)?.palette.m2_per_litre ?? 10;
-      return { finish, label: finishLabel(finish), area_m2: Math.round(m2 * 100) / 100, litres: Math.ceil((m2 / rate) * 20) / 20 };
+      const found = lookupFinish(finish);
+      const rate = found?.palette.m2_per_litre ?? 10;
+      const topcoat = found?.colour.topcoat;
+      return { finish, label: finishLabel(finish), area_m2: Math.round(m2 * 100) / 100, litres: Math.ceil((m2 / rate) * 20) / 20, ...(topcoat && { topcoat }) };
     })
     .sort((a, b) => b.area_m2 - a.area_m2);
 }
