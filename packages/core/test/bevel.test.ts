@@ -173,13 +173,15 @@ describe("the pictures and drawings of a bevel", () => {
     expect(partSheetTexts(both, derive(both))[0]!.reference).toBe("Face side: the front face. Face edge: the top edge.");
   });
 
-  it("share a row with a Domino's details", () => {
+  it("stay beside the views when a Domino's setup is in the notes", () => {
     const side: Op = { op: "add_panel", id: "side", name: "Drawer side", material: "ply18", thickness_axis: "x", grain_axis: "z", x: { start: { at: "0" } }, y: { start: { at: "0" }, size: "180" }, z: { end: { face: "front.back" }, size: "300" } };
     const withSide = design(bevel(), side, { op: "add_joint", id: "corner", type: "domino", host: "front", guest: "side" } as Op);
     const sheet = workshopDrawings(withSide, derive(withSide)).find((s) => s.kind === "part")!;
     const words = sheet.marks.flatMap((m) => (m.kind === "text" ? [m.text] : []));
     expect(words).toContain("Bevel on the top edge, 1:1");
-    expect(words.some((w) => w.startsWith("Detail A, 1:"))).toBe(true);
+    // There's no room for the mortises' details as well, so the sheet keeps its notes, and one number covers both mortises.
+    expect(words.filter((w) => w === "1")).toHaveLength(3);
+    expect(words.join(" ")).toContain("2 × Domino mortise");
   });
 
   it("count on the cut list's sheet", () => {

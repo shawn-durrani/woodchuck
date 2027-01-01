@@ -480,19 +480,20 @@ describe("the Domino's worked example", () => {
     const sheets = workshopDrawings(d, r, { date: "5 October 2026", notes: true });
     const sheet = (title: string) => sheets.find((s) => s.title === title)!;
     const texts = (title: string) => sheet(title).marks.flatMap((m) => (m.kind === "text" ? [m.text] : []));
-    // Issue #92: a Domino mortise is set out by its centre, the way the joiner lines up with a pencil mark.
-    expect(sheet("Part 2: Side").dims).toContainEqual({ view: "face", along: "width", kind: "chain", values_mm: [50, 100, 100, 50] });
+    // Issue #92: a Domino mortise is set out by its centre, the way the joiner lines up with a pencil mark. Each centre is given from the face edge, so a tape goes down once.
+    expect(sheet("Part 2: Side").dims).toContainEqual({ view: "face", along: "width", kind: "running", values_mm: [50, 150, 250] });
     // A mortise in an end has no place along the side to mark, and its depth is in the note.
-    expect(sheet("Part 2: Side").dims.some((x) => x.along === "length" && x.kind === "chain")).toBe(false);
+    expect(sheet("Part 2: Side").dims.some((x) => x.along === "length" && x.kind !== "overall")).toBe(false);
     // How far in its centre sits is the fence height.
-    expect(texts("Part 2: Side")).toContain("Domino mortise 6 wide × 19.8 long × 28 deep, width tight, in the top end for top. Fence on the left face at 9, centre line at 50 from the face edge.");
+    // Three mortises cut at one setting share a number and a note.
+    expect(texts("Part 2: Side").join(" ")).toContain("3 × Domino mortise 6 wide × 19.8 long × 28 deep, width tight, in the top end for top. Fence on the left face at 9, centre lines at 50, 150, 250 from the face edge.");
     // The top is turned over for its mortises, so its back is at the bottom of its face view, and the sheet says so.
     expect(texts("Part 1: Top")).toEqual(expect.arrayContaining(["Bottom face", "Back edge", "Right end", "Face side: the top face. Face edge: the front edge."]));
     expect(texts("Part 1: Top").join(" ")).toContain("Along is from the left end. Across is from the face edge and through is from the face side.");
     // The top's mortises are loose and the side's tight, but they share their centres.
-    expect(sheet("Part 1: Top").dims).toContainEqual({ view: "face", along: "width", kind: "chain", values_mm: [50, 100, 100, 50] });
-    expect(sheet("Part 1: Top").dims).toContainEqual({ view: "face", along: "length", kind: "chain", values_mm: [9, 391] });
-    expect(texts("Part 1: Top")).toContain("Domino mortise 6 wide × 25.8 long × 12 deep, width middle, in the bottom face for side. Fence on the left end at 9, centre line at 150 from the face edge.");
+    expect(sheet("Part 1: Top").dims).toContainEqual({ view: "face", along: "width", kind: "running", values_mm: [50, 150, 250] });
+    expect(sheet("Part 1: Top").dims).toContainEqual({ view: "face", along: "length", kind: "running", values_mm: [9] });
+    expect(texts("Part 1: Top").join(" ")).toContain("3 × Domino mortise 6 wide × 25.8 long × 12 deep, width middle, in the bottom face for side. Fence on the left end at 9, centre lines at 50, 150, 250 from the face edge.");
     expect(sheets.find((s) => s.kind === "hardware")!.marks.some((m) => m.kind === "text" && m.text === "Festool DOMINO tenon, beech, 6 × 40 mm")).toBe(true);
   });
 });
