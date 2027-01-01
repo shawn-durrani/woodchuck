@@ -13,6 +13,7 @@ import type { PreviewResult } from "../ghost";
 import { NameForm, restoreVersion } from "./NamedVersions";
 import { historyRows, type HistoryRow } from "../historyList";
 import { partNamer } from "../names";
+import { verdict } from "../ready";
 import { savedNote } from "../signals";
 import { ALL_SECTIONS, checkCount, MAKE_VIEWS, TABS, waitingIn, type MakeView, type Section, type Tab } from "../tabs";
 import { WAIT_FOR_CLAUDE } from "../toolbar";
@@ -134,11 +135,13 @@ export function MakeTab({
 
 /** Check: whether the design is ready to cut, and each problem with ways to fix it. */
 export function CheckTab({ state, onShowMe, onAsk }: { state: ServerState; onShowMe: (ids: string[]) => void; onAsk: (text: string) => void }) {
-  const { issues, ready_to_cut } = state.report;
+  const { issues } = state.report;
+  const ready = verdict(state.report, state);
   const name = useMemo(() => partNamer(state.derived.parts), [state.derived.parts]);
   return (
     <div className="panel-body check-tab">
-      <div className={`ready ${ready_to_cut ? "ok" : "no"}`}>{ready_to_cut ? "Ready to cut: every check passes." : "Not ready to cut yet."}</div>
+      <div className={`ready ${ready.ok ? "ok" : "no"}`}>{ready.text}</div>
+      <div className="muted small not-checked">{ready.note}</div>
       {issues.length === 0 && <div className="empty">No problems found.</div>}
       {issues.map((i) => (
         <Problem key={i.key} issue={i} state={state} name={name} onShowMe={onShowMe} onAsk={onAsk} />

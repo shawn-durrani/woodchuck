@@ -597,6 +597,9 @@ table.cut tbody tr:hover {
   background: var(--tint-warn);
   color: var(--warn);
 }
+.not-checked {
+  margin: 0 2px 10px;
+}
 .issue {
   border-left: 3px solid var(--warn);
   padding: 6px 8px;
@@ -3193,7 +3196,8 @@ a.primary-link:hover {
     color: var(--ink);
     text-align: left;
   }
-  .app.phone .topbar-group {
+  /* The design's name gives way, so the pill stays on the screen. */
+  .app.phone .topbar-group:not(.design-group) {
     flex-shrink: 0;
     gap: 6px;
   }

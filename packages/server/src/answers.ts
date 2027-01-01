@@ -21,6 +21,8 @@ import {
   PALETTES,
   partSheetTexts,
   refsOf,
+  heldBackBy,
+  NOT_CHECKED,
   runChecks,
   speciesOf,
   variationsOf,
@@ -29,6 +31,7 @@ import {
   type Design,
   type Op,
   type ParamUnit,
+  type ReadyReport,
 } from "@woodchuck/core";
 import type { Item } from "./progress.js";
 import type { EditSummary } from "./tools.js";
@@ -53,12 +56,23 @@ export interface Change {
   at: string;
 }
 
+/**
+ * Whether a design is ready to cut, in the words every answer uses. It names
+ * what holds it back when the count of errors beside it doesn't, and says
+ * when warnings are left to read.
+ */
+export function readyWords(report: ReadyReport): string {
+  if (report.ready_to_cut) return report.warnings ? `ready to cut, with ${plural(report.warnings, "warning")} to read first` : "ready to cut";
+  const why = heldBackBy(report);
+  return why.length ? `not ready to cut yet, because ${listed(why)}` : "not ready to cut yet";
+}
+
 export interface AppState {
   busy: boolean;
   waiting: string[];
   design: Design;
   project: { slug: string; name: string; example?: string };
-  report: { errors: number; warnings: number; ready_to_cut: boolean };
+  report: ReadyReport;
   chat: Item[];
   /** The changes that can be undone, latest last. */
   history?: Change[];
@@ -80,7 +94,9 @@ export function summarise(s: AppState): string {
   const d = s.design;
   const lines = [
     `Design: ${s.project.name}`,
-    s.report.ready_to_cut ? "Ready to cut." : `${s.report.errors} errors and ${s.report.warnings} warnings.`,
+    s.report.ready_to_cut
+      ? `It's ${readyWords(s.report)}.`
+      : `${s.report.errors} errors and ${s.report.warnings} warnings, ${readyWords(s.report)}.`,
     "Materials:",
     ...d.materials.map((m) => {
       const own = d.finishes?.[`material:${m.id}`];
@@ -230,7 +246,7 @@ export function designText(s: AppState): string {
   }
 
   const counts = `${plural(report.errors, "error")} and ${plural(report.warnings, "warning")}`;
-  lines.push(`Checks: ${counts}, ${report.ready_to_cut ? "ready to cut" : "not ready to cut yet"}${report.issues.length ? ":" : "."}`);
+  lines.push(`Checks: ${counts}, ${readyWords(report)}${report.issues.length ? ":" : "."}`);
   const issues = report.issues.map((i) => `- ${i.severity === "error" ? "Error" : "Warning"}: ${clip(i.message, 160)}`);
   lines.push(...capped(issues, DESIGN_LIMITS.problems));
   return lines.join("\n");
@@ -323,8 +339,10 @@ export function readText(s: AppState, what: ReadPart, part?: string): string {
       const report = runChecks(design, d);
       const counts = `${plural(report.errors, "error")} and ${plural(report.warnings, "warning")}`;
       return [
-        `Checks for ${s.project.name}: ${counts}, ${report.ready_to_cut ? "ready to cut" : "not ready to cut yet"}${report.issues.length ? ":" : "."}`,
+        `Checks for ${s.project.name}: ${counts}, ${readyWords(report)}${report.issues.length ? ":" : "."}`,
         ...report.issues.map((i) => `- ${i.severity === "error" ? "Error" : "Warning"}: ${i.message}`),
+        NOT_CHECKED,
+        ...claudeLines(s, false),
       ].join("\n");
     }
     case "file":
@@ -511,7 +529,7 @@ export function paramChangeText(planned: PlannedChange[], change: EditSummary, u
   if (change.added.length) lines.push(`${plural(change.added.length, "part")} added: ${listed(change.added, 6)}.`);
   if (change.removed.length) lines.push(`${plural(change.removed.length, "part")} removed: ${listed(change.removed, 6)}.`);
   const p = change.problems;
-  lines.push(`Checks: ${plural(p.errors, "error")} and ${plural(p.warnings, "warning")}, ${p.ready_to_cut ? "ready to cut" : "not ready to cut yet"}.`);
+  lines.push(`Checks: ${plural(p.errors, "error")} and ${plural(p.warnings, "warning")}, ${p.ready_words}.`);
   // Every new problem is named, up to a cap that keeps a broken change from flooding a voice model's context.
   const fresh = p.new.slice(0, NEW_PROBLEMS_SHOWN).map((i) => `- New ${i.severity}: ${clip(i.message, 200)}`);
   lines.push(...(fresh.length ? fresh : ["No new errors or warnings."]));

@@ -110,9 +110,9 @@ would be lost.
 - **Every size shows its working.** A dado lengthens the shelf it holds,
   and the cut list says so. Change one size and everything that depends on
   it moves.
-- **Checks run after every change.** They catch overlaps, parts nothing
-  holds up, joints out of proportion, parts too big for your stock and the
-  rules you set. A design is ready to cut only when nothing is in error.
+- **Checks run after every change.** They catch overlaps, joints out of
+  proportion and broken rules. A part that fits no sheet, or a slide too
+  long for its drawer, means the design isn't ready to cut.
 - **Joints come from a library of fourteen,** from butt joints and pocket
   screws to Dominos, mortise and tenons, half laps, box joints and through
   slots.

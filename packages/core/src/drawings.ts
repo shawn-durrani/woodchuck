@@ -20,7 +20,7 @@
 // drawn grey on the face it's cut from and dashed in the other views, and its
 // sheet always carries its notes, which give its size, depth and face.
 
-import { runChecks } from "./checks.js";
+import { runChecks, whyNotReady } from "./checks.js";
 import { AXIS_INDEX, DOMINO_MORTISE, type Box, type DeriveResult, type DerivedJoint, type DerivedPart, type Machining, type Vec3 } from "./derive.js";
 import { JOINT_LIBRARY } from "./joints.js";
 import { cutList, dominoWidth, machiningText, machiningWith, roundCut, sideName, type CutList, type CutRow } from "./cutlist.js";
@@ -689,7 +689,9 @@ function arrangement(design: Design, d: DeriveResult, paper: Paper): Sheet {
     const problems = [report.errors && `${report.errors} ${report.errors === 1 ? "error" : "errors"}`, report.warnings && `${report.warnings} ${report.warnings === 1 ? "warning" : "warnings"}`]
       .filter(Boolean)
       .join(" and ");
-    pen.text(area.x, area.y + 4, `Not ready to cut yet${problems ? `: the checks find ${problems}` : ""}. See the Problems tab.`, { size_mm: 3.5, bold: true });
+    // With no errors to count, say what holds it back.
+    const why = report.errors ? `the checks find ${problems}` : whyNotReady(report).join(", and ");
+    pen.text(area.x, area.y + 4, `Not ready to cut yet${why ? `: ${why}` : ""}. See the Check tab.`, { size_mm: 3.5, bold: true });
   }
   sheet.marks = pen.marks;
   return sheet;

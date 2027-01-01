@@ -178,6 +178,7 @@ group("woodchuck_read's words", () => {
     expect(lines("checks")).toEqual([
       "Checks for Record console: 1 error and no warnings, not ready to cut yet:",
       "- Error: 12-inch LPs need at least lp_clear inside each drawer (rule lp_fit)",
+      "The checks don't work out strength or load, and they don't cover the makers' fitting instructions.",
     ]);
     const file = lines("file");
     expect(file[0]).toBe("Record console's file, as JSON:");

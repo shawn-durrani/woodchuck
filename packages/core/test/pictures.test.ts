@@ -256,9 +256,10 @@ describe("the workshop drawings of a shaped part", () => {
 // screwed on from inside the box, near the corners. Since #183 a part
 // that was drawn as a mirror image is turned the right way round. Since #182
 // the sheets are laid out to read at the bench. Since #185 the cutting
-// plan numbers its cuts.
+// plan numbers its cuts. Since #191 the note on a design that is not ready to
+// cut names the Check tab.
 const BEFORE_SHAPES: Record<string, [string, string]> = {
-  "record console": ["cfde13a57e142d8c201a8797ad9267db3e04ab6af1dddc516c711cf696445979", "06bb510e2ea4684fd6415efff1a20dd0eabdbe7c53a1341112728e053f99ab42"],
+  "record console": ["cfde13a57e142d8c201a8797ad9267db3e04ab6af1dddc516c711cf696445979", "decc8782e6567941649c7ee6cb828b858263091c1907098a98f81b117453cfcd"],
   butt: ["7247cd9ea1ca5482186c13ba2922a186ed4b2fb8b483748ea28cd347965d83b0", "aa14dc8c7d68717171c63466ddb22bd76424166e7f6c7f1531557266428723a9"],
   screws: ["80c80001aeb814d1522da28ab2a6f58e1810c3ea5a3f9dceb6184aaa2067e5bf", "d8475d4cb2f8975fceec9b9defe5b7159439aa526ad9ea2ad84471db58d7ddc7"],
   pocket_screws: ["579504124c9069ea76bce798f33c7192bbd38abad4673dd8ae8dd4a2f860309b", "033ca3d56b4665539bb0dc7ea0a0f7f981744ed3e8b6f6920aa263fdc274f4a7"],

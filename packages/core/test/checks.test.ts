@@ -304,7 +304,11 @@ describe("the too-big check follows the stock you set", () => {
   it("still asks for a glue-up when a solid part is wider than the board", () => {
     const wide: Op = { op: "define_material", id: "oak", name: "30 mm oak", kind: "solid", thickness_mm: 30, grained: true, board_max_width_mm: 250 };
     const d = make([wide, flat("top", "oak", 1200, 600)]);
-    expect(tooBig(d).map((i) => i.message)).toEqual(["top is 600 mm wide, but the widest 30 mm oak board is 250 mm. It needs a glue-up"]);
+    const report = runChecks(d, derive(d));
+    expect(report.issues.filter((i) => i.code === "glue_up").map((i) => i.message)).toEqual(["top is 600 mm wide, but the widest 30 mm oak board is 250 mm. It needs a glue-up"]);
+    // The cutting plan cuts it from several boards, so it doesn't hold the design back.
+    expect(flagged(d)).toEqual([]);
+    expect(report.ready_to_cut).toBe(true);
   });
 
   it("flags the parts the cutting layout can't place, and no others", () => {

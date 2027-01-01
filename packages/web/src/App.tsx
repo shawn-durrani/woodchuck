@@ -48,7 +48,7 @@ import { BLEND_NEEDS_KEY, blendInputs, pasteBack, withLabel } from "./blend";
 import { nextSeen, savedNote, type ClaudeChange, type Seen } from "./signals";
 import { useFollow } from "./useFollow";
 import { FollowCaption, FollowChip, FollowSwitch } from "./components/Follow";
-import { layoutFor, statusWords } from "./phone";
+import { layoutFor, statusPill } from "./phone";
 import { useLayout, usePhoneShell, useUndoneNote } from "./components/PhoneShell";
 import { SheetBar, UndoneNote } from "./components/BottomSheet";
 import { isPicked, openHere, type WantedVersion } from "./rowOpen";
@@ -1110,7 +1110,7 @@ export function App() {
       fail(where, "That photo couldn't be read. Try a JPEG, PNG or WebP.");
     }
   };
-  const { errors, warnings, ready_to_cut } = state.report;
+  const pill = statusPill(state.report, state, state.derived.parts.length === 0, phone);
   /** Says how a request went, beside the control that sent it. */
   const say = (where: Where, r: { ok: boolean; error?: string }) => (r.ok ? clear(where) : fail(where, r.error ?? "That didn't work"));
   const errorAt = (where: Where) =>
@@ -1460,7 +1460,7 @@ export function App() {
           {errorAt("history")}
         </span>
         <button
-          className={`status ${ready_to_cut ? "ok" : errors ? "bad" : "warn"}`}
+          className={`status ${pill.tone}`}
           title="Open the Check tab"
           onClick={() => {
             setTab(PILL_TAB);
@@ -1469,7 +1469,7 @@ export function App() {
             if (full) toggleFull();
           }}
         >
-          {statusWords({ errors, warnings, ready_to_cut }, state.derived.parts.length === 0, phone)}
+          {pill.words}
         </button>
         {!phone && <FollowSwitch on={follow.enabled} onChange={follow.setEnabled} />}
         {!phone && <ThemeSwitch />}

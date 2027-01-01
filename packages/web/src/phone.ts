@@ -7,6 +7,8 @@
 // desktop layout with the chat folded at the start. Kept free of React so
 // the tests can hold it.
 
+import type { ReadyReport } from "@woodchuck/core";
+import { claudeWords, type ClaudeNow } from "./ready";
 import type { Tab } from "./tabs";
 
 /** One breakpoint, as in Crossband: narrower than this is a phone. */
@@ -140,9 +142,20 @@ export function stripBottom(s: Sheet, peek: number, screen: number, head: number
 /** The toolbar rides on the sheet when it's down or showing the tabs at half height. Over the chat or a tall sheet it steps aside. */
 export const toolbarShown = (s: Sheet): boolean => s.mode === "peek" || (s.mode === "panels" && !s.tall);
 
-/** The words on the status pill. A phone has room for the worst count only, and Check says the rest. */
-export function statusWords(report: { errors: number; warnings: number; ready_to_cut: boolean }, empty: boolean, short: boolean): string {
-  if (report.ready_to_cut) return "Ready to cut";
+/**
+ * The words on the status pill, and its colour. A phone has room for the
+ * worst count only, and Check says the rest. It's never green while Claude
+ * is working or waiting for an answer, since either can change the design.
+ */
+export function statusPill(report: ReadyReport, claude: ClaudeNow, empty: boolean, short: boolean): { words: string; tone: "ok" | "warn" | "bad" } {
+  const now = report.ready_to_cut ? claudeWords(claude) : null;
+  return { words: now ?? statusWords(report, empty, short), tone: now ? "warn" : report.ready_to_cut ? "ok" : report.errors ? "bad" : "warn" };
+}
+
+/** The pill's words from the checks alone. */
+export function statusWords(report: ReadyReport, empty: boolean, short: boolean): string {
+  if (report.ready_to_cut && !report.warnings) return "Ready to cut";
+  if (report.ready_to_cut) return `${short ? "Ready" : "Ready to cut"}, ${report.warnings} warning${report.warnings === 1 ? "" : "s"}`;
   if (empty) return "Nothing to cut yet";
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   if (!short) return `${count(report.errors, "error")}, ${count(report.warnings, "warning")}`;

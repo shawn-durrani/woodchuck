@@ -83,7 +83,7 @@ describe("workshop drawings", () => {
   });
 
   it("says on the arrangement when the design isn't ready to cut", () => {
-    expect(texts(sheets[0]!)).toContain("Not ready to cut yet: the checks find 1 error. See the Problems tab.");
+    expect(texts(sheets[0]!)).toContain("Not ready to cut yet: the checks find 1 error. See the Check tab.");
   });
 
   it("draws a part with its quantity, cut size and machining", () => {

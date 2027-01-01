@@ -7,17 +7,18 @@
 // is checked exactly as a set of boxes.
 
 import { AXIS_INDEX, OVERALL, overallWorking, type Box, type DeriveResult, type DeriveIssue, type DerivedPart } from "./derive.js";
-import { roundCut } from "./cutlist.js";
+import { cutList, roundCut } from "./cutlist.js";
 import { fmt, gapPartsOf, refsOf } from "./expr.js";
-import { fitsLengths, fitsSheet, materialStock, stockSettings } from "./layout.js";
+import { cutLayout, fitsLengths, fitsSheet, materialStock, ownedStock, stockSettings } from "./layout.js";
 import { JOINT_LIBRARY } from "./joints.js";
 import { bevelledAway } from "./bevel.js";
 import { pastFloor, recessedAway, recessHolding } from "./recess.js";
 import { partPrism } from "./profile.js";
 import { prismGap, prismsOverlap, rectLoop, uncutStretches, type Prism } from "./shape.js";
-import { AXES, FACE_AXIS, FACE_IS_MAX, FACES, hasPartToBuy, type Design, type Face } from "./types.js";
+import { AXES, FACE_AXIS, FACE_IS_MAX, FACES, hasPartToBuy, type Design, type Face, type Material } from "./types.js";
 import { parseFinishTarget } from "./finishes.js";
 import { RUNNER_TAG, runnerChecks } from "./runners.js";
+import { slideChecks } from "./slides.js";
 
 export interface Issue extends DeriveIssue {
   /** Stable key, so a change can report which problems it fixed or caused. */
@@ -28,8 +29,48 @@ export interface CheckReport {
   issues: Issue[];
   errors: number;
   warnings: number;
-  /** No errors and no unverified parts. */
+  /** Something to cut, no errors, and no warning in BLOCKING_WARNINGS. */
   ready_to_cut: boolean;
+}
+
+/**
+ * The warnings that hold a design back from ready to cut, by code, each with
+ * why in plain words. Every error holds it back too. A warning belongs here
+ * only when the piece can't be made as it's drawn. Anything a woodworker
+ * could read and accept, such as a glue-up or a joint out of proportion,
+ * stays off the list.
+ */
+export const BLOCKING_WARNINGS: Readonly<Record<string, string>> = {
+  /** A stand-in box that isn't a real part yet. */
+  unverified_present: "a stand-in part still needs replacing",
+  /** A part the cutting plan can't place, on any stock to buy or any you own. */
+  stock_too_small: "a part fits no sheet or board",
+  /** A bought slide that can't suit its drawer or cabinet side. */
+  slide_misfit: "a drawer slide doesn't fit",
+};
+
+/** Whether a problem means the design isn't ready to cut. */
+export const blocksCutting = (i: Pick<Issue, "severity" | "code">): boolean => i.severity === "error" || Object.hasOwn(BLOCKING_WARNINGS, i.code);
+
+/** What the checks leave to you, in one line. */
+export const NOT_CHECKED = "The checks don't work out strength or load, and they don't cover the makers' fitting instructions.";
+
+/** What the words about ready to cut read. */
+export type ReadyReport = Pick<CheckReport, "errors" | "warnings" | "ready_to_cut"> & { issues?: readonly Pick<Issue, "severity" | "code">[] };
+
+/** What holds a design back besides its errors, in plain words. */
+export function heldBackBy(report: ReadyReport): string[] {
+  if (report.ready_to_cut || !report.issues) return [];
+  const codes = new Set(report.issues.filter((i) => i.severity === "warning").map((i) => i.code));
+  const why = Object.entries(BLOCKING_WARNINGS).flatMap(([code, words]) => (codes.has(code) ? [words] : []));
+  // With no error and no blocking warning, only a design with nothing to cut isn't ready.
+  return why.length || report.errors ? why : ["there's nothing to cut"];
+}
+
+/** Why a design isn't ready to cut, its errors first. Empty when it's ready. */
+export function whyNotReady(report: ReadyReport): string[] {
+  const errors = report.ready_to_cut || !report.errors ? [] : [`${report.errors} error${report.errors === 1 ? "" : "s"} to fix`];
+  return [...errors, ...heldBackBy(report)];
 }
 
 const EPS = 0.01;
@@ -186,6 +227,9 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
   // A drawer on wooden runners has to be free to slide.
   out.push(...runnerChecks(d, solidOf));
 
+  // A drawer on bought slides needs ones that suit it.
+  out.push(...slideChecks(d));
+
   // Every part must be held up by something that reaches the floor.
   const parent = new Map<string, string>();
   const find = (x: string): string => {
@@ -256,6 +300,18 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
   // the material's, then the defaults.
   const materials = new Map(design.materials.map((m) => [m.id, m]));
   const { trim_mm } = stockSettings(design);
+  // A part too big for what you'd buy can still fit a board or sheet you own, and the cutting plan says whether it does.
+  const plans = new Map<string, Set<string>>();
+  const onYourOwn = (p: DerivedPart, m: Material): boolean => {
+    if (!ownedStock(design, m).length) return false;
+    let left = plans.get(m.id);
+    if (!left) {
+      const list = cutList(design, d);
+      const plan = cutLayout(design, { ...list, rows: list.rows.filter((r) => r.material === m.id) });
+      plans.set(m.id, (left = new Set(plan.materials.flatMap((x) => x.unplaced.map((u) => u.part)))));
+    }
+    return !left.has(p.id);
+  };
   for (const p of live) {
     if (p.decor || p.unverified) continue;
     const m = materials.get(p.material);
@@ -264,7 +320,7 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
     const L = roundCut(p.cut.length);
     const W = roundCut(p.cut.width);
     const stock = materialStock(design, m);
-    if (stock.sheet_mm && !fitsSheet(m.grained, L, W, stock.sheet_mm, trim_mm)) {
+    if (stock.sheet_mm && !fitsSheet(m.grained, L, W, stock.sheet_mm, trim_mm) && !onYourOwn(p, m)) {
       const [sl, sw] = stock.sheet_mm;
       out.push({
         severity: "warning",
@@ -273,7 +329,7 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
         parts: [p.id],
       });
     }
-    if (stock.lengths_mm && !fitsLengths(L, stock.lengths_mm)) {
+    if (stock.lengths_mm && !fitsLengths(L, stock.lengths_mm) && !onYourOwn(p, m)) {
       const longest = Math.max(...stock.lengths_mm);
       out.push({
         severity: "warning",
@@ -285,7 +341,7 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
     if (m.board_max_width_mm !== undefined && W > m.board_max_width_mm + EPS) {
       out.push({
         severity: "warning",
-        code: "stock_too_small",
+        code: "glue_up",
         message: `${p.id} is ${fmt(W)} mm wide, but the widest ${m.name} board is ${fmt(m.board_max_width_mm)} mm. It needs a glue-up`,
         parts: [p.id],
       });
@@ -357,7 +413,7 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
   const errors = issues.filter((i) => i.severity === "error").length;
   const warnings = issues.length - errors;
   const cuttable = live.some((p) => !p.decor && !p.unverified);
-  return { issues, errors, warnings, ready_to_cut: cuttable && errors === 0 && unverified.length === 0 };
+  return { issues, errors, warnings, ready_to_cut: cuttable && !issues.some(blocksCutting) };
 }
 
 function partsIn(expr: string): string[] {
