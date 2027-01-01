@@ -677,6 +677,11 @@ again and send a message. They check the request against the API's rules on
 tool calls, written out in the test. A chat waiting on your answer has to
 work as before, and a healthy chat has to go out byte for byte as saved.
 
+The look-up tests cut a chat part way through a web look-up, the way a
+summary does, and hold the request to the words the API refused it with.
+A stuck chat has to go through at the next message, with its saved
+messages unchanged.
+
 The backup tests run on a clock they're handed. They hold the app to a
 snapshot at every start, taken before the store touches the data, and to
 the interval by the wall clock across a computer's sleep. They check the

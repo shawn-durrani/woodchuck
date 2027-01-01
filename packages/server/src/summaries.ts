@@ -39,7 +39,7 @@ import {
   SUMMARY_INSTRUCTIONS,
   summaryBase,
   unsigned,
-  withoutSummaries,
+  wholeChat,
   type Asked,
   type MessagesClient,
 } from "./agent.js";
@@ -251,7 +251,7 @@ export class Summaries {
     if (failed && asked.size < failed.size + RETRY_GROWTH && this.clock() - failed.at < RETRY_AFTER_MS) return false;
     const whole = holdsUnsigned(asked.body.messages);
     if (whole && this.tooLong.has(project.slug)) return false;
-    const request = summaryRequest(asked.body, whole ? withoutSummaries(project.messages.slice(0, asked.upto)) : asked.body.messages);
+    const request = summaryRequest(asked.body, whole ? wholeChat(project.messages, asked.upto, project.refused) : asked.body.messages);
     const run: Running = { project, upto: asked.upto, base: asked.base, size: asked.size, whole, started: this.clock(), stream: null };
     this.running = run;
     this.events.changed();
