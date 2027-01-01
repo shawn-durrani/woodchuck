@@ -79,6 +79,7 @@ import {
   listed,
 } from "./answers.js";
 import { drawingsPdf, onlyOf, paperOf } from "./pdf.js";
+import { blenderFile, blenderSays, openAsked } from "./blender.js";
 import { progress, type Item } from "./progress.js";
 import { scriptFromFile } from "./scripted.js";
 import { editSummary } from "./tools.js";
@@ -546,6 +547,8 @@ export function createApp(opts: {
           res.writeHead(200, { "content-type": "image/png", "x-sheet-said": encodeURIComponent(said) });
           return res.end(sheetPng(one));
         }
+        case "GET /api/mcp/blender":
+          return json(200, { text: blenderSays(project.design.name, blenderFile(project.design, openAsked(url.searchParams))) });
         case "POST /api/mcp/params": {
           const b = await body();
           const caller = callerOf(b);
@@ -1120,6 +1123,15 @@ export function createApp(opts: {
             "content-disposition": `inline; filename="${drawingsFileName(project.slug, only)}"`,
           });
           return res.end(drawingsPdf(drawingsAsked(url.searchParams), { title: project.design.name }));
+        }
+        // The design for Blender, with the drawers and doors asked for open.
+        case "GET /api/blender.glb": {
+          const { glb } = blenderFile(project.design, openAsked(url.searchParams));
+          res.writeHead(200, {
+            "content-type": "model/gltf-binary",
+            "content-disposition": `attachment; filename="${project.slug}.glb"`,
+          });
+          return res.end(glb);
         }
         case "GET /api/cutting-plan.pdf": {
           // Opens in the browser, ready to print and take to the saw.

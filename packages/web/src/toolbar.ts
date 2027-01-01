@@ -155,7 +155,7 @@ export function toolbar(s: ToolbarState): Group[] {
         { id: "look", label: "Look", tip: "Plain or Finished, the lighting, where it stands, the 3D or 2D views, and side by side", disabled: false },
       ],
     },
-    { id: "share", label: "Share", controls: [{ id: "share", label: "Share", tip: "Render, Photo, Full screen and Print", disabled: false }] },
+    { id: "share", label: "Share", controls: [{ id: "share", label: "Share", tip: "Render, Photo, Full screen, Print and Blender file", disabled: false }] },
   ];
 }
 
@@ -285,7 +285,7 @@ export function lookMenu(s: ToolbarState): MenuSection[] {
   ];
 }
 
-/** The Share menu: a picture, the room photo, full screen and Print. */
+/** The Share menu: a picture, the room photo, full screen, Print and the Blender file. */
 export function shareMenu(s: ToolbarState): Control[] {
   const flat = s.mode === "2d";
   return [
@@ -315,7 +315,20 @@ export function shareMenu(s: ToolbarState): Control[] {
       tip: s.empty ? `Nothing to draw yet. ${NOTHING_YET}` : "Print the cutting plan, part drawings, lists or assembly sheets",
       disabled: s.empty,
     },
+    {
+      id: "share.blender",
+      label: "Blender file",
+      tip: s.empty ? `Nothing to send yet. ${NOTHING_YET}` : "Save the piece as a GLB file for Blender, true to size, with its drawers and doors as they are now",
+      disabled: s.empty,
+    },
   ];
+}
+
+/** Where the Blender file downloads from, with what's open in the window open in the file. */
+export function blenderUrl(open: { ids: readonly string[]; amount: number } | null): string {
+  const q = new URLSearchParams(open ? open.ids.map((id): [string, string] => ["open", id]) : []);
+  if (open) q.set("amount", String(open.amount));
+  return `/api/blender.glb${q.size ? `?${q}` : ""}`;
 }
 
 /** Every control the toolbar and its menus hold, by id. */

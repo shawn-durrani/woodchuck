@@ -715,6 +715,33 @@ describe("woodchuck_drawings, woodchuck_photo and woodchuck_history", () => {
     expect((await pdf("?paper=A4&notes=1")).length).toBeGreaterThan((await pdf("?paper=A4")).length);
   });
 
+  it("links to the design for Blender, shut or open as asked, the same each time", async () => {
+    // Issue #202: the Share menu's Blender file, for another chat.
+    expect((await post("/api/projects", { name: "Record console for Blender", example: "record_console" })).status).toBe(200);
+    const shut = (await tool("woodchuck_blender", {})).text;
+    expect(shut).toMatch(/^.+ for Blender, as one GLB file at true size, with \d+ parts\.\nParts: /);
+    expect(shut).toContain("\nDrawers and doors, each an empty that moves everything on it: ");
+    expect(shut).toContain(`\nThe file: ${process.env.WOODCHUCK_URL}/api/blender.glb\n`);
+    expect(shut.split("\n").at(-1)).toMatch(/^That link opens only on the computer Woodchuck runs on/);
+    expect((await tool("woodchuck_blender", {})).text).toBe(shut);
+    const open = (await tool("woodchuck_blender", { open: "all", amount: 0.5 })).text;
+    expect(open).toContain("/api/blender.glb?open=all&amount=0.5\n");
+    expect((await tool("woodchuck_blender", { open: "all", amount: 0.5 })).text).toBe(open);
+    expect((await tool("woodchuck_blender", { open: ["lid"] })).text).toMatch(/^Woodchuck couldn't make it: Nothing that opens is called "lid"\. Pick from /);
+
+    const file = async (q = "") => {
+      const r = await fetch(`${process.env.WOODCHUCK_URL}/api/blender.glb${q}`);
+      return { r, body: Buffer.from(await r.arrayBuffer()) };
+    };
+    const { r, body } = await file();
+    expect(r.headers.get("content-type")).toBe("model/gltf-binary");
+    expect(r.headers.get("content-disposition")).toMatch(/^attachment; filename="[a-z0-9-]+\.glb"$/);
+    expect(body.toString("latin1", 0, 4)).toBe("glTF");
+    expect((await file()).body.equals(body)).toBe(true);
+    expect((await file("?open=all")).body.equals(body)).toBe(false);
+    expect((await file("?open=all&amount=3")).r.status).toBe(400);
+  });
+
   it("prints only what's asked for, and links to that PDF, the same each time", async () => {
     const all = (await tool("woodchuck_drawings", {})).text.split("\n").filter((l) => l.startsWith("- Sheet "));
     const lists = (await tool("woodchuck_drawings", { only: ["lists"] })).text;

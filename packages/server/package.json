@@ -8,6 +8,7 @@
     "mcp": "tsx src/mcp.ts"
   },
   "devDependencies": {
+    "@types/three": "^0.186.0",
     "@types/ws": "^8.18.2"
   },
   "dependencies": {
@@ -15,6 +16,7 @@
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@resvg/resvg-js": "^2.6.2",
     "@simplewebauthn/server": "^14.0.3",
+    "three": "^0.186.1",
     "ws": "^8.22.0",
     "zod": "^4.6.5"
   }

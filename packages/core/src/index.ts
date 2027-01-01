@@ -6,6 +6,7 @@ export * from "./profile.js";
 export * from "./bevel.js";
 export * from "./recess.js";
 export * from "./outline.js";
+export * from "./mesh.js";
 export * from "./checks.js";
 export * from "./cutlist.js";
 export * from "./layout.js";

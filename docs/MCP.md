@@ -68,6 +68,7 @@ there. The finer points of a tool go in the descriptions of its inputs.
 | `woodchuck_stock` | Reads the cutting plan board by board, or sets the boards and sheets the woodworker already has, the widths and lengths the yard sells and the saw kerf, as one undo step. |
 | `woodchuck_photo` | Works the room photo bar: shows the design in its photo and sets the lens and shadow. The AI blend and removing the photo wait for the woodworker's yes. |
 | `woodchuck_design` | Reads the design in short lines: its parameters, materials, parts with their sizes in mm and their shapes, overall size and problems. |
+| `woodchuck_blender` | Lists what's in the design's file for Blender and links to it, with the drawers and doors shut or open. [BLENDER.md](BLENDER.md) says how to use it. |
 | `woodchuck_read` | Reads any part of the design as the app shows it: each part's sheet from the workshop drawings, the joints, the cut list, the cutting plan, the drilling and hardware lists, every check, or the design's file. |
 | `woodchuck_picture` | Draws the design, or a waiting preview, in the Finished look, and returns the picture to look at. |
 | `woodchuck_screenshot` | Returns what the open window shows right now, as pictures to look at, with a line saying what they show. |

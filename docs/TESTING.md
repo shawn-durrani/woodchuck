@@ -551,6 +551,15 @@ The print tool tests hold `open_print` to the sheets asked for, to saying
 so when no window is open, and to never claiming a PDF. They also check
 that nothing Claude is given can make a file.
 
+### The Blender file
+
+The Blender file's tests read the GLB back. They hold every part to its
+place and true size, each solid to being closed and facing out, and the
+faces, edges and end grain to materials of their own. They also hold the
+layout of the grain, each finish and fade, and every part of an open drawer
+or door to where the 3D view puts it. The MCP tests hold `woodchuck_blender`
+to the same answer each time. No test runs Blender itself.
+
 ### Drawers and doors that open
 
 The core tests open an invented cabinet and a box with a lid. Two stacked

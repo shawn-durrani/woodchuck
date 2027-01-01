@@ -382,6 +382,20 @@ sheets follow the last part's drawing, which keeps a part's sheet number
 the same on either paper, with the notes or without. Writing on
 a sheet is about 3 mm high or more, to read at arm's length.
 
+## Blender gets the piece, and builds the room
+
+A render that looks like a photo needs real materials and a room, and
+Blender already does both. Woodchuck hands over the piece as a GLB file
+and stops there, so it has no path tracer of its own. GLB is one file with
+its units fixed, and Blender reads it with nothing added.
+
+The file shows what the 3D view shows, from the same triangles and the same
+plan for what opens. Faces, cut edges and end grain get separate materials,
+because a photo of a board can't also be a photo of its plies. Each one is
+laid out in metres along the grain. The wood the Finished look draws is
+worked out on the graphics chip as it's shown, and a file can't carry that,
+so each material is the finish's flat colour for a real photo to go on.
+
 ## A Domino mortise is set out by its centre
 
 A Domino joiner lines up on a pencil mark at the centre of its mortise,

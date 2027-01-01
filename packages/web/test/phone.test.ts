@@ -330,7 +330,7 @@ describe("the four-button toolbar", () => {
   it("puts the camera views, See-through, Explode and Open in the Look menu, under the same names", () => {
     const look = drawn(compact(tools, "look"));
     for (const id of ["look.plain", "look.finished", "lighting.daylight", "camera.iso", "camera.front", "camera.back", "see-through", "explode", "open", "views.3d", "views.2d"]) expect(look).toContain(id);
-    expect(drawn(compact(tools, "share"))).toEqual(["tools", "fit", "look", "share", "share.render", "share.photo", "share.full", "share.print"]);
+    expect(drawn(compact(tools, "share"))).toEqual(["tools", "fit", "look", "share", "share.render", "share.photo", "share.full", "share.print", "share.blender"]);
   });
 
   it("greys out what can't act in the 2D views, and never hides it", () => {

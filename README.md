@@ -115,8 +115,7 @@ would be lost.
   long for its drawer, means the design isn't ready to cut.
 - **Joints come from a library of fourteen,** from butt joints and pocket
   screws to Dominos, mortise and tenons, half laps, box joints and through
-  slots.
-  A drawer's bottom sits in grooves and its corners are rabbeted.
+  slots. A drawer's bottom sits in grooves and its corners are rabbeted.
   Each says when it suits, which tools cut it and its usual proportions,
   and a worked example on two sample boards shows how it goes together.
 - **Workshop drawings print at true scale.** One Print window makes a PDF on
@@ -148,7 +147,8 @@ would be lost.
   doors, or to go back to it once you say yes.
 - **Your room, with the piece in it.** Photo places the design in a photo
   of your room at its true size. The optional AI blend relights the piece
-  to match, and labels the result as not to scale.
+  to match, and labels the result as not to scale. To render it in a room
+  you build, take it [into Blender](docs/BLENDER.md).
 - **Point at what you mean.** Click parts, drag a box or drop numbered pins
   to tell Claude what to change. A change it suggests is drawn on the model
   as a ghost until you apply it.
