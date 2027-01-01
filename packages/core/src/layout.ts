@@ -640,6 +640,116 @@ export function rowBoards(layout: CutLayout, row: number): string[] {
   );
 }
 
+/** One straight cut, edge to edge of the piece it's made in. */
+export interface SawCut {
+  /** What to set the saw to: the size this cut leaves, from the edge before it. */
+  size_mm: number;
+  /** Where its near side runs on the board or sheet. */
+  x1_mm: number;
+  y1_mm: number;
+  x2_mm: number;
+  y2_mm: number;
+}
+
+/** Cuts made one after another across one piece, all the same way. */
+export interface SawStep {
+  /** A rip runs along the board's length, and a crosscut runs across it. */
+  way: "rip" | "crosscut";
+  cuts: SawCut[];
+}
+
+interface Block extends Rect {
+  part: boolean;
+}
+
+/** How many cuts a list of steps takes. */
+const cutCount = (steps: SawStep[]) => steps.reduce((t, s) => t + s.cuts.length, 0);
+
+/**
+ * The steps that free every block in a region by cuts that each run from
+ * edge to edge, or null when there's no such way. Each step makes every cut
+ * that can run one way, so the pieces left need only cuts the other way.
+ */
+function freeBlocks(region: Rect, blocks: Block[], kerf: number, first: SawStep["way"]): SawStep[] | null {
+  // An offcut left on its own needs no more cuts.
+  if (!blocks.some((b) => b.part)) return [];
+  const options: SawStep[][] = [];
+  for (const way of first === "rip" ? (["rip", "crosscut"] as const) : (["crosscut", "rip"] as const)) {
+    const rip = way === "rip";
+    const [from, size] = rip ? [region.y, region.h] : [region.x, region.w];
+    const near = (b: Rect) => (rip ? b.y : b.x);
+    const far = (b: Rect) => (rip ? b.y + b.h : b.x + b.w);
+    const end = from + size;
+    // A cut can follow any block's far edge, or stop short of a near one, when nothing lies in its way.
+    const lines = [...new Set(blocks.flatMap((b) => [far(b), near(b) - kerf]).map(r2))]
+      .filter((c) => c > from + EPS && c < end - LINE_MM && blocks.every((b) => far(b) <= c + LINE_MM || near(b) >= c + kerf - LINE_MM))
+      .sort((a, b) => a - b)
+      .filter((c, i, all) => !i || c > all[i - 1]! + LINE_MM);
+    // Of two lines with only waste between them, the first does, and the waste comes off with what follows.
+    // When they're a kerf or less apart, the first would cut into what the second frees, so the second does,
+    // and the sliver it leaves comes off on its own.
+    const kept: number[] = [];
+    for (const c of lines) {
+      const last = kept[kept.length - 1];
+      if (last === undefined || blocks.some((b) => near(b) >= last - LINE_MM && far(b) <= c + LINE_MM)) kept.push(c);
+      else if (c - last <= kerf + LINE_MM) kept[kept.length - 1] = c;
+    }
+    if (!kept.length) continue;
+    const step: SawStep = { way, cuts: [] };
+    const rest: SawStep[] = [];
+    let start = from;
+    let stuck = false;
+    for (const c of [...kept, end]) {
+      if (c < end) {
+        step.cuts.push({
+          size_mm: r1(c - start),
+          x1_mm: rip ? region.x : c,
+          y1_mm: rip ? c : region.y,
+          x2_mm: rip ? region.x + region.w : c,
+          y2_mm: rip ? c : region.y + region.h,
+        });
+      }
+      const strip = rip ? { ...region, y: start, h: c - start } : { ...region, x: start, w: c - start };
+      const inside = blocks.filter((b) => near(b) >= start - LINE_MM && far(b) <= c + LINE_MM);
+      const more = freeBlocks(strip, inside, kerf, rip ? "crosscut" : "rip");
+      if (!more) stuck = true;
+      else rest.push(...more);
+      start = c + kerf;
+    }
+    if (!stuck) options.push([step, ...rest]);
+  }
+  if (options.length) return options.reduce((a, b) => (cutCount(b) < cutCount(a) ? b : a));
+  const [b] = blocks;
+  const whole = blocks.length === 1 && Math.abs(b!.w - region.w) <= LINE_MM && Math.abs(b!.h - region.h) <= LINE_MM;
+  return whole ? [] : null;
+}
+
+/** How far two edges can be apart and still be one line: a placed part is rounded to 0.01 mm. */
+const LINE_MM = 0.05;
+
+/**
+ * The cuts that free every part from a board or sheet, in an order that
+ * works, each running from edge to edge of the piece it's made in. The
+ * offcuts worth keeping stay whole where they can. Null when no order was
+ * found, and the plan then says so with NO_ORDER.
+ */
+export function sawSteps(piece: StockPiece, kind: MaterialKind, kerf_mm: number, trim_mm: number): SawStep[] | null {
+  const trim = kind === "sheet" && !piece.owned ? trim_mm : 0;
+  const region: Rect = { x: trim, y: trim, w: piece.length_mm - 2 * trim, h: piece.width_mm - 2 * trim };
+  const parts = piece.parts.map((p): Block => ({ part: true, x: p.x_mm, y: p.y_mm, w: p.rotated ? p.width_mm : p.length_mm, h: p.rotated ? p.length_mm : p.width_mm }));
+  const offcuts = piece.offcuts.map((o): Block => ({ part: false, x: o.x_mm, y: o.y_mm, w: o.length_mm, h: o.width_mm }));
+  const first = kind === "sheet" ? "rip" : "crosscut";
+  return freeBlocks(region, [...parts, ...offcuts], kerf_mm, first) ?? freeBlocks(region, parts, kerf_mm, first);
+}
+
+/** What the plan says of a board or sheet with no order of cuts. */
+export const NO_ORDER = "no order of cuts worked out, so plan your own before you cut this one";
+
+/** The cuts in words, such as "1 rip 600, 600; 2 crosscut 715, 796". */
+export function sawStepsText(steps: SawStep[]): string {
+  return steps.map((s, i) => `${i + 1} ${s.way} ${s.cuts.map((c) => fmt(c.size_mm)).join(", ")}`).join("; ");
+}
+
 /** A part cut from a wider board, so it's ripped to width there. */
 export function ripped(piece: StockPiece, p: PlacedPart, kind: MaterialKind): boolean {
   return kind === "solid" && !p.rotated && p.width_mm < piece.width_mm - EPS;
@@ -650,7 +760,7 @@ export function ripped(piece: StockPiece, p: PlacedPart, kind: MaterialKind): bo
  * order: for Claude to read out, and for another chat over MCP.
  */
 export function cuttingPlanText(layout: CutLayout): string[] {
-  const out = [`Saw kerf ${fmt(layout.kerf_mm)} mm, sheet trim ${fmt(layout.trim_mm)} mm. Parts are named by cut-list row.`];
+  const out = [`Saw kerf ${fmt(layout.kerf_mm)} mm, sheet trim ${fmt(layout.trim_mm)} mm. Parts are named by cut-list row. A sheet to buy loses its trim at every edge first. Each size in the cuts is what to leave, measured from the edge before that cut.`];
   if (layout.from_stock.length) out.push(`From your stock: ${layout.from_stock.map((b) => b.text).join(", ")}.`);
   out.push(layout.buy.length ? `To buy: ${layout.buy.map((b) => b.text).join(", ")}.` : "Nothing to buy.");
   for (const m of layout.materials) {
@@ -662,6 +772,9 @@ export function cuttingPlanText(layout: CutLayout): string[] {
       );
       const kept = s.offcuts.map((o) => `offcut ${fmt(o.length_mm)} × ${fmt(o.width_mm)}`);
       out.push(`${s.label}: ${s.owned ? "yours" : "to buy"}, ${m.name} ${fmt(s.length_mm)} × ${fmt(s.width_mm)}. ${[...parts, ...kept].join("; ")}.`);
+      const steps = sawSteps(s, m.kind, layout.kerf_mm, layout.trim_mm);
+      if (!steps) out.push(`${s.label}: ${NO_ORDER}.`);
+      else if (steps.length) out.push(`${s.label}, cuts in order: ${sawStepsText(steps)}.`);
     }
     if (m.left_in_stock.length) out.push(`Not needed: ${m.left_in_stock.map((b) => b.text).join(", ")}.`);
     for (const u of m.unplaced) out.push(`Not on any board: #${u.row} ${u.name}, ${u.reason}.`);

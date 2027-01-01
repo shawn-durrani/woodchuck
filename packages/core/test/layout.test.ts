@@ -7,10 +7,14 @@ import {
   applyOps,
   cutLayout,
   cutList,
+  cuttingPlan,
+  cuttingPlanText,
   derive,
   diffDesigns,
   emptyDesign,
   OpError,
+  sawSteps,
+  sawStepsText,
   stockSettings,
   type CutLayout,
   type Design,
@@ -276,5 +280,115 @@ describe("the set_stock operation", () => {
     ]);
     const back = applyOp(after, { op: "set_stock", material: "ply18", sheet_mm: null });
     expect(diffDesigns(after, back)).toEqual(["Changed stock for ply18 back to the default"]);
+  });
+});
+
+/** Makes the cuts on a pretend board, and returns the pieces left on the bench. */
+function saw(l: CutLayout, m: CutLayout["materials"][number], s: CutLayout["materials"][number]["stock"][number]) {
+  const t = m.kind === "sheet" && !s.owned ? l.trim_mm : 0;
+  const near = (a: number, b: number) => Math.abs(a - b) <= 0.06;
+  let bench = [{ x: t, y: t, w: s.length_mm - 2 * t, h: s.width_mm - 2 * t }];
+  const steps = sawSteps(s, m.kind, l.kerf_mm, l.trim_mm)!;
+  expect(steps).not.toBeNull();
+  for (const step of steps) {
+    for (const c of step.cuts) {
+      const rip = step.way === "rip";
+      // The cut runs right across one piece on the bench, from edge to edge.
+      const on = bench.find((b) =>
+        rip
+          ? near(b.x, c.x1_mm) && near(b.x + b.w, c.x2_mm) && c.y1_mm > b.y && c.y1_mm < b.y + b.h
+          : near(b.y, c.y1_mm) && near(b.y + b.h, c.y2_mm) && c.x1_mm > b.x && c.x1_mm < b.x + b.w,
+      )!;
+      expect(on, `${s.label} ${step.way} ${c.size_mm}`).toBeDefined();
+      // Its size is what's left on the near side, measured from that piece's own edge.
+      expect(near(c.size_mm, rip ? c.y1_mm - on.y : c.x1_mm - on.x)).toBe(true);
+      const [a, b] = rip
+        ? [{ ...on, h: c.y1_mm - on.y }, { ...on, y: c.y1_mm + l.kerf_mm, h: on.y + on.h - c.y1_mm - l.kerf_mm }]
+        : [{ ...on, w: c.x1_mm - on.x }, { ...on, x: c.x1_mm + l.kerf_mm, w: on.x + on.w - c.x1_mm - l.kerf_mm }];
+      bench = [...bench.filter((q) => q !== on), a, b];
+    }
+  }
+  for (const p of s.parts) {
+    const [w, h] = footprint(p);
+    expect(bench.some((b) => near(b.x, p.x_mm) && near(b.y, p.y_mm) && near(b.w, w) && near(b.h, h)), `${s.label} ${p.part}`).toBe(true);
+  }
+  return bench;
+}
+
+describe("the order of cuts", () => {
+  const every = (d: Design) => {
+    const l = layoutOf(d);
+    for (const m of l.materials) for (const s of m.stock) saw(l, m, s);
+    return l;
+  };
+
+  it("frees every part with cuts that run from edge to edge, in the order given", () => {
+    every(build());
+    every(build([{ op: "set_stock", material: "fir", owned: [{ length_mm: 3000, width_mm: 200, qty: 2 }] } as Op]));
+  });
+
+  it("holds for many mixes of parts, on grained and plain sheets", () => {
+    // The same made-up sizes every run.
+    let seed = 7;
+    const pick = (lo: number, hi: number) => lo + ((seed = (seed * 1103515245 + 12345) % 2147483648) % (hi - lo + 1));
+    for (let k = 0; k < 40; k++) {
+      const ops = Array.from({ length: pick(1, 22) }, (_, i) => part(`p_${i}`, ["ply18", "mdf16"][pick(0, 1)]!, pick(60, 1500) + pick(0, 9) / 10, pick(30, 700), 3000 * i));
+      every(applyOps(emptyDesign("Mixed parts"), [...materials, ...ops]));
+    }
+    // Sizes a few mm apart, where one part's cut falls within a kerf of the next one's.
+    for (let k = 0; k < 200; k++) {
+      const [L, W] = [[800, 300, 560], [560, 348, 200]];
+      const ops = Array.from({ length: pick(4, 9) }, (_, i) => part(`p_${i}`, "ply18", L[pick(0, 2)]! - pick(0, 5), W[pick(0, 2)]! - pick(0, 5), 3000 * i));
+      every(applyOps(emptyDesign("Near sizes"), [...materials, ...ops]));
+    }
+  });
+
+  it("trims the sliver off alone when two parts end within a kerf of each other", () => {
+    const sizes = [[601, 560], [800, 348], [800, 201], [797, 201], [301, 347]] as const;
+    every(applyOps(emptyDesign("Sliver"), [...materials, ...sizes.map(([l, w], i) => part(`p_${i}`, "ply18", l, w, 3000 * i))]));
+  });
+
+  it("puts every step's number on the drawing, or names the parts it runs beside", () => {
+    const sizes = [[1500, 500], [800, 300], [700, 300], [700, 45], [700, 40], [60, 300], [50, 500], [45, 300], [40, 300], [30, 500]] as const;
+    const d = applyOps(emptyDesign("Small parts"), [...materials, ...sizes.map(([l, w], i) => part(`p_${i}`, "ply18", l, w, 3000 * i))]);
+    const l = layoutOf(d);
+    const texts = cuttingPlan(d, derive(d)).flatMap((x) => x.marks).flatMap((m) => (m.kind === "text" ? [m.text] : []));
+    const said = texts.join(" ");
+    const steps = of(l, "ply18").stock.flatMap((s) => sawSteps(s, "sheet", l.kerf_mm, l.trim_mm)!);
+    steps.forEach((s, i) => expect(texts.includes(String(i + 1)) || new RegExp(`\\b${i + 1} ${s.way} [^;]*beside #`).test(said), `step ${i + 1}`).toBe(true));
+  });
+
+  it("numbers the cuts on a board that's only ripped", () => {
+    const d = applyOps(emptyDesign("Two slats"), [
+      ...materials,
+      { op: "set_stock", material: "fir", owned: [{ length_mm: 900, width_mm: 190, qty: 1 }] } as Op,
+      part("slat_1", "fir", 900, 90),
+      part("slat_2", "fir", 900, 90, 3000),
+    ]);
+    const texts = cuttingPlan(d, derive(d)).flatMap((x) => x.marks).flatMap((m) => (m.kind === "text" ? [m.text] : []));
+    expect(texts.some((t) => t.startsWith("1 rip 90"))).toBe(true);
+    expect(texts).toContain("1");
+  });
+
+  it("rips first when two rows break at different lengths, as no crosscut can run across both", () => {
+    const d = applyOps(emptyDesign("Two rows"), [
+      ...materials,
+      { op: "set_stock", material: "ply18", owned: [{ length_mm: 2400, width_mm: 1210, qty: 1 }] } as Op,
+      part("end_1", "ply18", 700, 600),
+      part("end_2", "ply18", 700, 600, 1000),
+      part("top", "ply18", 800, 600, 2000),
+      part("shelf", "ply18", 740, 600, 3000),
+      part("middle", "ply18", 650, 600, 4000),
+    ]);
+    const l = layoutOf(d);
+    const steps = sawSteps(of(l, "ply18").stock[0]!, "sheet", l.kerf_mm, l.trim_mm)!;
+    expect(steps[0]!.way).toBe("rip");
+    expect(steps[0]!.cuts.map((c) => c.size_mm)).toEqual([600, 600]);
+    expect(steps.slice(1).map((s) => s.way)).toEqual(["crosscut", "crosscut"]);
+    expect(cuttingPlanText(l).join("\n")).toContain(`A, cuts in order: ${sawStepsText(steps)}.`);
+    // The printed plan puts each step's number on its cuts, and says what to set under the sheet.
+    const marks = cuttingPlan(d, derive(d)).flatMap((x) => x.marks).flatMap((m) => (m.kind === "text" ? [m.text] : []));
+    expect(["1", "2", "3"].map((n) => marks.filter((t) => t === n).length)).toEqual(steps.map((x) => x.cuts.length));
+    expect(marks.some((t) => t.startsWith("1 rip 600 (2 times);"))).toBe(true);
   });
 });
