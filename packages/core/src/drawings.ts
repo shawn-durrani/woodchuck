@@ -25,7 +25,7 @@ import { AXIS_INDEX, DOMINO_MORTISE, type Box, type DeriveResult, type DerivedJo
 import { JOINT_LIBRARY } from "./joints.js";
 import { cutList, dominoWidth, machiningText, machiningWith, roundCut, sideName, type CutList, type CutRow } from "./cutlist.js";
 import { fmt } from "./expr.js";
-import { cutLayout, NO_ORDER, ripped, rowBoards, sawSteps, type CutLayout, type SawStep, type StockPiece } from "./layout.js";
+import { cutLayout, NO_ORDER, ripped, rowBoards, sawSteps, toBuyText, type CutLayout, type SawStep, type StockPiece } from "./layout.js";
 import { bevelAngle, bevelledBody, bevelReach, type SolvedBevel } from "./bevel.js";
 import { cutOutline, keepsOutline } from "./profile.js";
 import type { SolvedRecess } from "./recess.js";
@@ -2524,7 +2524,7 @@ function hardwareSheets(list: CutList, paper: Paper): Sheet[] {
       { head: "Spec", weight: 84 },
       { head: "Library part", weight: 20 },
     ],
-    list.hardware.map((h) => [h.name, h.kind.replace(/_/g, " "), String(h.qty), h.spec, h.library_part ?? ""]),
+    list.hardware.map((h) => [h.name, h.kind.replace(/_/g, " "), String(h.qty), [h.note, h.spec].filter(Boolean).join(". "), h.library_part ?? ""]),
     paper,
   );
 }
@@ -2827,9 +2827,9 @@ function drawCuttingPlan(layout: CutLayout, paper: Paper, depth: (typeof PLAN_DE
     `Each part is marked with its cut-list row and size. Make the cuts in the order they're numbered, each right across the piece it's in. The sizes beside a number are what to leave, measured from the edge before each cut. A board with no numbers is cut to length from the left. Grey is waste, and a dashed outline is an offcut worth keeping. Saw kerf ${num(layout.kerf_mm)} mm. Sheets lose ${num(layout.trim_mm)} mm trim at every edge first, and your own pieces lose none.`,
   );
   if (layout.from_stock.length) say(`From your stock: ${layout.from_stock.map((b) => b.text).join(", ")}.`);
-  say(layout.buy.length ? `To buy: ${layout.buy.map((b) => b.text).join(", ")}.` : "Nothing to buy.");
+  say(toBuyText(layout));
   for (const m of layout.materials) for (const n of m.notes) say(`${n}.`);
-  if (!pieces.length) say("Nothing to cut yet.");
+  if (!layout.materials.length) say("Nothing to cut yet.");
   for (const m of layout.materials) {
     if (!m.stock.length && !m.unplaced.length) continue;
     // A lone sheet gives up a little of its size to start on the page it's on, rather than leave most of that page empty.

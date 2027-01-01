@@ -28,3 +28,4 @@ export * from "./runners.js";
 export * from "./slides.js";
 export * from "./explode.js";
 export * from "./open.js";
+export * from "./slideCount.js";

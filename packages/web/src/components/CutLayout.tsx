@@ -15,6 +15,7 @@ import {
   outlineOnBlank,
   ownedStock,
   ripped,
+  toBuy,
   type Loop,
   type MaterialLayout,
   type MaterialStock,
@@ -62,6 +63,7 @@ export function CutLayoutPanel({ state, onSelect, onPrint }: { state: ServerStat
   // again only when the parts or the stock change.
   const key = JSON.stringify([cutlist.rows, design.materials, design.stock ?? null]);
   const layout = useMemo(() => cutLayout(design, cutlist), [key]);
+  const buy = toBuy(layout);
   // A cut list row only groups parts whose shapes match, so its rows say when a shape changed.
   const shapes = useMemo<Shapes>(() => {
     const out: Shapes = new Map();
@@ -126,10 +128,10 @@ export function CutLayoutPanel({ state, onSelect, onPrint }: { state: ServerStat
       )}
       <div className="card">
         <div className="card-title">To buy</div>
-        {layout.buy.length ? (
+        {buy.length ? (
           <ul>
-            {layout.buy.map((b) => (
-              <li key={b.text}>{b.text}</li>
+            {buy.map((text) => (
+              <li key={text}>{text}</li>
             ))}
           </ul>
         ) : (

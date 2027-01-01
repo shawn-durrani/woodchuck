@@ -419,6 +419,16 @@ The web tests hold Check's line, the status pill's words and its colour
 while Claude works or waits. The server tests hold Claude's `check_design`
 and `get_design` and the words another chat reads to the same reasons.
 
+### How many slides to buy
+
+The core tests hold an invented chest of three drawers with its slides
+listed every fair way: in pairs, as single runners, as an item for each
+side, and one in the centre of each drawer. None of them gets a warning,
+and each row's words are pinned. Twelve slides for the three drawers is a
+warning. A drawer that isn't joined up, a slide that joins no drawer, a
+pack and a bag of clips all stay silent. The server and page tests read the
+same words over MCP and in the Cut list tab.
+
 ### Where screws and dowels go
 
 The core tests hold an invented drawer, 400 mm wide and 120 mm high, with
@@ -572,6 +582,10 @@ and the plan is the same every time. With the widths a yard sells, each
 part takes the narrowest that holds it. The tests also hold the letters,
 the cut list's Board column, the plan in words, and `set_stock` merging
 sizes and clearing with null.
+
+A material whose parts fit no stock has to stay on the buy list, on screen,
+on paper and in words. Its line gives the least size that holds them, and a
+sheet of that size has to take every one.
 
 The order of cuts is held by a pretend saw. It makes each cut in turn on
 forty made-up mixes of parts and two hundred with sizes a few millimetres

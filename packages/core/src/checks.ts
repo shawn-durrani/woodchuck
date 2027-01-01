@@ -19,6 +19,7 @@ import { AXES, FACE_AXIS, FACE_IS_MAX, FACES, hasPartToBuy, type Design, type Fa
 import { parseFinishTarget } from "./finishes.js";
 import { RUNNER_TAG, runnerChecks } from "./runners.js";
 import { slideChecks } from "./slides.js";
+import { slideCountChecks } from "./slideCount.js";
 
 export interface Issue extends DeriveIssue {
   /** Stable key, so a change can report which problems it fixed or caused. */
@@ -223,6 +224,9 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
       parts: h.connects,
     });
   }
+
+  // Slides are listed in pairs or as single runners, and the count has to suit the drawers one way or the other.
+  out.push(...slideCountChecks(d));
 
   // A drawer on wooden runners has to be free to slide.
   out.push(...runnerChecks(d, solidOf));

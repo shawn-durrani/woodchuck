@@ -180,6 +180,7 @@ export function CutListPanel({ state, onSelect }: { state: ServerState; onSelect
             {hardware.map((h) => (
               <li key={h.name + h.spec}>
                 {h.qty} × {h.name} <span className="muted small">{h.spec}</span>
+                {h.note && <div className="small">{h.note}</div>}
               </li>
             ))}
           </ul>

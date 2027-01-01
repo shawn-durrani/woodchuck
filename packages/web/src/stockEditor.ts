@@ -86,8 +86,6 @@ export function stockCount(kind: MaterialKind, stock: readonly { owned?: boolean
 }
 
 /** What the To buy card says when there's nothing on it. */
-export function nothingToBuy(layout: Pick<CutLayout, "from_stock" | "materials">): string {
-  if (!layout.from_stock.length) return "Nothing fits the stock yet.";
-  // A part too big for any stock is left off, so your own doesn't cover everything.
-  return layout.materials.some((m) => m.unplaced.length) ? "Nothing to buy." : "Nothing to buy: your own stock covers it.";
+export function nothingToBuy(layout: Pick<CutLayout, "from_stock">): string {
+  return layout.from_stock.length ? "Nothing to buy: your own stock covers it." : "Nothing to buy.";
 }

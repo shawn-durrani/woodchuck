@@ -6,7 +6,8 @@
 // The dowels and tongue cut lists call a cut into a part's end its end
 // since #80. Screw, dowel and pocket holes carry their centres since #128,
 // the cut list gives a screw's or dowel's, and the record console's drawer
-// fronts are screwed on from inside the box, near the corners.
+// fronts are screwed on from inside the box, near the corners. Its slides say
+// what they come to on the cut list since #194.
 
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -16,7 +17,7 @@ const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).diges
 
 /** [derive, cut list] for each example. */
 const BEFORE_CUTS: Record<string, [string, string]> = {
-  "record console": ["831f400a4e9415e4ed37d69424c303be902a2ade1ce9b194dadc115f079e1e33", "52a7893ccd2ea2872a6e65c8030eef540edd6cd0c30a355d39cfe02245c343b5"],
+  "record console": ["831f400a4e9415e4ed37d69424c303be902a2ade1ce9b194dadc115f079e1e33", "b2f3512a14cb9d7424d4411c235bfe0fec01705c47c9e914a97e96ba3e524119"],
   butt: ["9fc9e407b0a83eb245d6730ff47c16e0d9a0ac8da37f45b705fff15bdb373b73", "3cd9539d64341570588caf8047afae57115d71938775e179a9d7def801e60374"],
   screws: ["80a8a45af574f119a5ff05a8c21ca4caf3547f97f2a4787d65bfd32f261f7089", "92efc87bb1f4de2593646bc60a54a37d2b8e6110dc29082d793f0ec2fdcc86b8"],
   pocket_screws: ["0b1e4993c4bd828e33324227fe7b5a56d6d5f581076b4f416a6f3d9844f4e1c0", "fa43849cea8f3af97c28435a96f25f12c78d9c0cc059071c58e7e0b22b627a4a"],
