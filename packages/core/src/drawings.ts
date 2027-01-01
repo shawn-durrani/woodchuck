@@ -105,6 +105,17 @@ export interface Sheet {
   row?: number;
 }
 
+/** The parts of the workshop drawings you can print on their own: the cutting plan, the plans with each part's sheet, and the lists. */
+export const DRAWING_PARTS = ["plan", "parts", "lists"] as const;
+export type DrawingPart = (typeof DRAWING_PARTS)[number];
+
+/** What a PDF of these parts of a design's drawings is saved as. */
+export function drawingsFileName(slug: string, only: readonly DrawingPart[] = DRAWING_PARTS): string {
+  const one = DRAWING_PARTS.filter((p) => only.includes(p));
+  const what = one.length === 1 ? { plan: "cutting-plan", parts: "part-drawings", lists: "lists" }[one[0]!] : "drawings";
+  return `${slug}-${what}.pdf`;
+}
+
 export interface DrawingOptions {
   /** For the title blocks, such as "3 October 2026". Today when left out. */
   date?: string;
@@ -112,6 +123,8 @@ export interface DrawingOptions {
   paper?: Paper;
   /** Each part sheet's numbered machining notes and their balloons. Left off unless asked, to leave room for the details. */
   notes?: boolean;
+  /** Which parts of the set to print. All of it when left out. */
+  only?: readonly DrawingPart[];
 }
 
 /** One kind of hole in one cut-list row's part. */
@@ -2207,7 +2220,11 @@ interface Column {
 const ROW_LINE = LINE;
 
 /** A table across as many sheets as it needs, its header on each. */
-function tableSheets(kind: Sheet["kind"], title: string, intro: string[], cols: Column[], rows: string[][], paper: Paper): Sheet[] {
+function tableSheets(kind: Sheet["kind"], title: string, intro: string[], allCols: Column[], allRows: string[][], paper: Paper): Sheet[] {
+  // A Sheet column is left empty when the part sheets aren't printed, so it goes.
+  const drop = allRows.length ? allCols.findIndex((c, i) => c.head === "Sheet" && allRows.every((r) => !r[i])) : -1;
+  const cols = allCols.filter((_, i) => i !== drop);
+  const rows = allRows.map((r) => r.filter((_, i) => i !== drop));
   const area = drawingArea(paper);
   const total = cols.reduce((s, c) => s + c.weight, 0);
   const widths = cols.map((c) => (c.weight / total) * area.w);
@@ -2275,7 +2292,7 @@ function cutListSheets(list: CutList, d: DeriveResult, paper: Paper, sheetOf: Ma
   const parts = list.rows.reduce((s, r) => s + r.qty, 0);
   const intro = [
     "Cut sizes include joinery, and lengths run along the grain. Sizes are in mm, to 0.1 mm as in the app.",
-    `${parts} ${parts === 1 ? "part" : "parts"} in ${list.rows.length} ${list.rows.length === 1 ? "row" : "rows"}. Each row has its own sheet with its machining.`,
+    `${parts} ${parts === 1 ? "part" : "parts"} in ${list.rows.length} ${list.rows.length === 1 ? "row" : "rows"}.${sheetOf.size || !list.rows.length ? " Each row has its own sheet with its machining." : ""}`,
   ];
   if (list.excluded.length) intro.push(`Left off: ${list.excluded.map((e) => `${e.id} (${e.reason})`).join(", ")}.`);
   intro.push(...(list.notes ?? []));
@@ -2420,7 +2437,7 @@ function dominoSheets(rows: DominoRow[], paper: Paper, sheetOf: Map<number, numb
     "Domino settings",
     [
       "Every Domino mortise, grouped by how the joiner is set for it. Depth is the depth stop. Width is the width dial: tight is as wide as the tenon, middle 6 mm wider and widest 10 mm wider.",
-      "Height is the fence height, from the face the fence sits on. Centre lines are pencil marks across each mortise, measured as on the part's sheet.",
+      `Height is the fence height, from the face the fence sits on. Centre lines are pencil marks across each mortise${sheetOf.size ? ", measured as on the part's sheet." : ". The part drawings show which end along is from."}`,
     ],
     [
       { head: "Part", weight: 24 },
@@ -2460,7 +2477,7 @@ function drillingSheets(rows: DrillRow[], paper: Paper, sheetOf: Map<number, num
     "Drilling list",
     [
       "Every screw, dowel and pocket hole, from each part's machining. Sizes are in mm, to 0.1 mm as in the cut list.",
-      "Centres are measured as on each part's sheet: along from the end it names, and from its face edge and face side.",
+      sheetOf.size ? "Centres are measured as on each part's sheet: along from the end it names, and from its face edge and face side." : "Centres are measured along, and from each part's face edge and face side. The part drawings show which end along is from.",
     ],
     [
       { head: "Part", weight: 24 },
@@ -2913,6 +2930,7 @@ export function cuttingPlan(design: Design, d: DeriveResult, opts: DrawingOption
  * The workshop drawings for a design: the general arrangement, a sheet for
  * each cut-list row, then the cut list, the cutting plan, the drilling list
  * and the hardware list.
+ * `only` prints some of those parts, in the same order, numbered as printed.
  * Every sheet is on the same paper, so the set prints in one go, and each
  * drawing takes the largest standard scale that fits it.
  */
@@ -2920,11 +2938,20 @@ export function workshopDrawings(design: Design, d: DeriveResult, opts: DrawingO
   const list = cutList(design, d);
   const date = opts.date ?? longDate(new Date());
   const paper = opts.paper ?? "A4";
-  const ga = arrangement(design, d, paper);
-  const { parts, sheetOf } = partSet(list, d, paper, opts.notes === true);
+  const has = (part: DrawingPart) => !opts.only || opts.only.includes(part);
+  // Without the part drawings, no list names a part's sheet.
+  const { parts, sheetOf } = has("parts") ? partSet(list, d, paper, opts.notes === true) : { parts: [], sheetOf: new Map<number, number>() };
+  const drawings = has("parts") ? [arrangement(design, d, paper), ...parts] : [];
   const layout = cutLayout(design, list);
-  const tables = [...cutListSheets(list, d, paper, sheetOf, layout), ...(layout.materials.length ? cuttingPlanSheets(layout, paper) : []), ...drillingSheets(drillingList(design, d, list), paper, sheetOf), ...dominoSheets(dominoList(design, d, list), paper, sheetOf), ...hardwareSheets(list, paper)];
-  const sheets = [ga, ...parts, ...tables];
+  // With nothing to lay out, the plan still gets its page when it's all that was asked for.
+  const plan = has("plan") && (layout.materials.length || (!has("parts") && !has("lists"))) ? cuttingPlanSheets(layout, paper) : [];
+  const lists = has("lists");
+  const sheets = [
+    ...drawings,
+    ...(lists ? cutListSheets(list, d, paper, sheetOf, layout) : []),
+    ...plan,
+    ...(lists ? [...drillingSheets(drillingList(design, d, list), paper, sheetOf), ...dominoSheets(dominoList(design, d, list), paper, sheetOf), ...hardwareSheets(list, paper)] : []),
+  ];
   sheets.forEach((s, i) => frame(s, design.name, date, i + 1, sheets.length));
   return sheets;
 }

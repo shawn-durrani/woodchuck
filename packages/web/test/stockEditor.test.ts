@@ -12,7 +12,6 @@ import type { ServerState } from "../src/api.js";
 import { boardDepthPx, CutLayoutPanel, labelTries } from "../src/components/CutLayout.js";
 import {
   addOwned,
-  cuttingPlanUrl,
   EMPTY_ROW,
   lengthsLabel,
   nothingToBuy,
@@ -54,7 +53,7 @@ const layoutOf = (d: Design) => cutLayout(d, cutList(d, derive(d)));
 function render(d: Design): string {
   const derived = derive(d);
   const state = { design: d, derived, cutlist: cutList(d, derived) } as unknown as ServerState;
-  return renderToStaticMarkup(createElement(CutLayoutPanel, { state, onSelect: () => {} }));
+  return renderToStaticMarkup(createElement(CutLayoutPanel, { state, onSelect: () => {}, onPrint: () => {} }));
 }
 
 describe("the sizes typed into Lengths and Widths sold", () => {
@@ -142,11 +141,6 @@ describe("what the panel says about the stock", () => {
     expect(nothingToBuy(tooBig)).toBe("Nothing to buy.");
     expect(nothingToBuy({ from_stock: [], materials: [] })).toBe("Nothing fits the stock yet.");
   });
-
-  it("prints the cutting plan alone, on the paper asked for", () => {
-    expect(cuttingPlanUrl("A4")).toBe("/api/cutting-plan.pdf?paper=A4");
-    expect(cuttingPlanUrl("A3")).toBe("/api/cutting-plan.pdf?paper=A3");
-  });
 });
 
 describe("the drawings of a ripped board", () => {
@@ -168,8 +162,7 @@ describe("the drawings of a ripped board", () => {
 describe("the Cut layout tab", () => {
   const page = render(bench(own("pine", [{ length_mm: 1500, width_mm: 90, qty: 3 }])));
 
-  it("opens the cutting plan to print in a new tab", () => {
-    expect(page).toContain('href="/api/cutting-plan.pdf?paper=A4" target="_blank"');
+  it("offers the cutting plan to print, through the Print window", () => {
     expect(page).toContain("Print cutting plan");
     expect(page).toContain("Every board and sheet to cut, your own first and then what to buy");
   });

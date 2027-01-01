@@ -109,6 +109,6 @@ describe("view commands from outside the window", () => {
     expect(() => readViewCommand({ look: "shiny" })).toThrow(/look "shiny"/);
     expect(() => readViewCommand({ drawer: { joint: "bridle" } })).toThrow(/drawer must be/);
     expect(() => readViewCommand({ select: "shelf_2" })).toThrow(/list of part ids/);
-    expect(() => readViewCommand({ from: "Crossband" })).toThrow(/Say what to change: .*drawer, tab or render/);
+    expect(() => readViewCommand({ from: "Crossband" })).toThrow(/Say what to change: .*drawer, tab, print or render/);
   });
 });

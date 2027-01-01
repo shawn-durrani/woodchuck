@@ -19,7 +19,7 @@ import { pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { MAX_FADE_COLOURS, MAX_VARIATION_NAME, JOINT_TYPES, ORBIT_SPEED, ROW_SPACING, SIDE_TABS, STANDS, type JointType } from "@woodchuck/core";
+import { MAX_FADE_COLOURS, MAX_VARIATION_NAME, JOINT_TYPES, ORBIT_SPEED, ROW_SPACING, SIDE_TABS, STANDS, type JointType, DRAWING_PARTS, type DrawingPart } from "@woodchuck/core";
 import { background, describe, hasReply, itemsAfter, progressText, type Item, type Progress } from "./progress.js";
 import type { AppState } from "./answers.js";
 import { READ_PARTS } from "./reads.js";
@@ -74,14 +74,16 @@ export function pictureText(name: string, preview: boolean, url: string, local: 
 }
 
 /** The workshop drawings by sheet, with links to print them. */
-export function drawingsText(name: string, titles: string[], paper: string, base: string, local: boolean, notes = false): string {
+export function drawingsText(name: string, titles: string[], paper: string, base: string, local: boolean, notes = false, only?: readonly DrawingPart[]): string {
+  const has = (part: DrawingPart) => !only || only.includes(part);
+  const ask = `paper=${paper}${notes ? "&notes=1" : ""}${only ? `&only=${DRAWING_PARTS.filter(has).join(",")}` : ""}`;
   return [
     `Workshop drawings for ${name}, on ${paper}, in ${titles.length} sheets:`,
     ...titles.map((t, i) => `- Sheet ${i + 1}: ${t}`),
-    "Give sheet, by its number, to get that sheet as a picture. woodchuck_read with what parts gives the part sheets' words.",
-    `To print at 100%: ${base}/api/drawings.pdf?paper=${paper}${notes ? "&notes=1" : ""}`,
-    `Cutting plan alone, to print and take to the saw: ${base}/api/cutting-plan.pdf?paper=${paper}`,
-    `Cut list, as a spreadsheet file: ${base}/api/cutlist.csv`,
+    `Give sheet, by its number, to get that sheet as a picture.${has("parts") ? " woodchuck_read with what parts gives the part sheets' words." : ""}`,
+    `To print at 100%: ${base}/api/drawings.pdf?${ask}`,
+    ...(only ? [] : [`Cutting plan alone, to print and take to the saw: ${base}/api/cutting-plan.pdf?paper=${paper}`]),
+    ...(has("lists") ? [`Cut list, as a spreadsheet file: ${base}/api/cutlist.csv`] : []),
     ...(local ? [LOCAL_LINKS] : []),
   ].join("\n");
 }
@@ -435,7 +437,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
       title: "Change the Woodchuck window's view",
       // Crossband cuts a description at 900 characters, so the detail is in the inputs.
       description:
-        "Change what the open Woodchuck window shows. It never changes the design. Use it whenever the woodworker wants to see something in Woodchuck, rather than asking Woodchuck's Claude. For the cut list or the cutting layout, such as \"show me the cut list\", open tab \"make\"; for problems, \"check\"; for colours, \"finish\"; for sizes or a picked part, \"edit\"; for past versions, \"history\". For a one-off turn, such as \"turn it a bit\", use turn_degrees. For one that keeps going, such as \"spin it slowly\" or \"show it off\", use orbit \"start\", and orbit \"stop\" to hold it still. It can also show the 2D plan views, set look, lighting and camera, zoom, fit the model, turn see-through on, pull the piece or a joint apart, open the drawers and doors, stand colours or versions side by side, place the room photo, fill the window, highlight parts, show the waiting preview or a worked joint, and save a picture.",
+        "Change what the open Woodchuck window shows. It never changes the design. Use it whenever the woodworker wants to see something in Woodchuck, rather than asking Woodchuck's Claude. For the cut list or the cutting layout, such as \"show me the cut list\", open tab \"make\"; for problems, \"check\"; for colours, \"finish\"; for sizes or a picked part, \"edit\"; for past versions, \"history\". For a one-off turn, such as \"turn it a bit\", use turn_degrees. For one that keeps going, such as \"spin it slowly\", use orbit \"start\", and \"stop\" to hold it still. It can also show the 2D plan views, set look, lighting and camera, zoom, fit the model, turn see-through on, pull the piece or a joint apart, open the drawers and doors, stand colours or versions side by side, place the room photo, fill the window, highlight parts, show the waiting preview or a worked joint, open the Print window, and save a picture.",
       inputSchema: {
         plan_views: z.boolean().optional().describe("true shows the 2D plan views (front, top, side and iso drawings); false goes back to the 3D view"),
         look: z.enum(["finished", "plain"]).optional(),
@@ -496,6 +498,10 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         show_preview: z.boolean().optional().describe("Open the preview Woodchuck's Claude is waiting on"),
         show_joint: z.enum(JOINT_TYPES as unknown as [JointType, ...JointType[]]).optional().describe("Open a worked example of this joint"),
         close_drawer: z.boolean().optional(),
+        print: z
+          .union([z.literal("close"), z.array(z.enum(DRAWING_PARTS)).min(1)])
+          .optional()
+          .describe('Open the Print window with these ticked, from plan (the cutting plan), parts (the part drawings) and lists (cut, drilling and hardware lists), or "close" to close it. woodchuck_drawings gives the PDF itself'),
         tab: z
           .enum(SIDE_TABS)
           .optional()
@@ -537,6 +543,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         else if (a.show_joint) view.drawer = { joint: a.show_joint };
         else if (a.close_drawer) view.drawer = "close";
         if (a.tab) view.tab = a.tab;
+        if (a.print) view.print = a.print;
         const r = await fetch(`${BASE}/api/view`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(view) });
         const j = (await r.json()) as { windows?: number; shown?: string; error?: string };
         if (!r.ok) return text(`Woodchuck refused that: ${j.error ?? r.status}`);
@@ -834,25 +841,31 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
     {
       title: "Woodchuck's workshop drawings",
       description:
-        "List the open design's workshop drawings by sheet: the general arrangement, a sheet for each part, then the cut list, cutting plan, drilling and hardware lists. Give sheet, by its number, to get that sheet as a picture to look at, which a chat that shows a tool's pictures shows the woodworker too. A part sheet leaves its machining notes off unless notes is true. woodchuck_read gives the part sheets in words. It also links to the drawings as a PDF to print at 100%, the cutting plan alone and the cut list as a spreadsheet file. It only reads, so calling again is safe.",
+        "List the open design's workshop drawings by sheet: the general arrangement, a sheet for each part, then the cut list, cutting plan, drilling and hardware lists. only picks some of those, and the sheets are numbered as they'd print. Give sheet, by its number, to get that sheet as a picture to look at, which a chat that shows a tool's pictures shows the woodworker too. A part sheet leaves its machining notes off unless notes is true. woodchuck_read gives the part sheets in words. It also links to a PDF of what was asked for, to print at 100%, and to the cut list as a spreadsheet file. It only reads, so calling again is safe.",
       inputSchema: {
         paper: z.enum(["A4", "A3"]).optional().describe("The paper the drawings are laid out on. A4 when left out"),
         sheet: z.number().int().min(1).optional().describe("A sheet's number, from the list, to get that sheet as a picture"),
-        notes: z.boolean().optional().describe("true puts each part sheet's numbered machining notes on, as the window's With notes tick does"),
+        notes: z.boolean().optional().describe("true puts each part sheet's numbered machining notes on, as the Print window's With notes tick does"),
+        only: z
+          .array(z.enum(DRAWING_PARTS))
+          .min(1)
+          .optional()
+          .describe("Print only some of the set, as the Print window's ticks do: plan is the cutting plan, parts the plans of the whole piece and each part's sheet, lists the cut, drilling, Domino and hardware lists. All of it when left out"),
       },
     },
-    async ({ paper, sheet, notes }) => {
+    async ({ paper, sheet, notes, only }) => {
       warmUp();
       try {
         const on = paper ?? "A4";
+        const ask = `paper=${on}${notes ? "&notes=1" : ""}${only ? `&only=${only.join(",")}` : ""}`;
         if (sheet === undefined) {
-          const r = await fetch(`${BASE}/api/mcp/sheets?paper=${on}${notes ? "&notes=1" : ""}`);
+          const r = await fetch(`${BASE}/api/mcp/sheets?${ask}`);
           if (!r.ok) throw new Error(`Woodchuck answered ${r.status}`);
           const j = (await r.json()) as { name: string; titles: string[] };
-          return text(drawingsText(j.name, j.titles, on, BASE, LOCAL, notes === true));
+          return text(drawingsText(j.name, j.titles, on, BASE, LOCAL, notes === true, only));
         }
         // The app draws the sheet, the same way as the PDF.
-        const r = await fetch(`${BASE}/api/mcp/sheet.png?paper=${on}&n=${sheet}${notes ? "&notes=1" : ""}`);
+        const r = await fetch(`${BASE}/api/mcp/sheet.png?${ask}&n=${sheet}`);
         if (r.status === 404) return text(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `There's no sheet ${sheet}.`);
         if (!r.ok) throw new Error(`Woodchuck answered ${r.status}`);
         const png = Buffer.from(await r.arrayBuffer()).toString("base64");

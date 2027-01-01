@@ -4,7 +4,7 @@
 // embedded, and text is written in the WinAnsi encoding it comes with.
 
 import { deflateSync } from "node:zlib";
-import { dashOf, textWidth_mm, type Mark, type Paper, type Sheet } from "@woodchuck/core";
+import { dashOf, textWidth_mm, type Mark, type Paper, type Sheet, DRAWING_PARTS, type DrawingPart, OpError } from "@woodchuck/core";
 
 /** Points per millimetre. */
 const PT = 72 / 25.4;
@@ -95,6 +95,18 @@ function pageContent(sheet: Sheet): string {
 /** The paper a request asks for, when it's one the drawings come on. */
 export function paperOf(raw: string | null): { paper?: Paper } {
   return raw === "A4" || raw === "A3" ? { paper: raw } : {};
+}
+
+/**
+ * The parts of the drawings a request asks for, from only=plan,parts,lists.
+ * All of them when it's left out. Anything else throws, saying what it takes.
+ */
+export function onlyOf(raw: string | null): { only?: DrawingPart[] } {
+  if (raw === null) return {};
+  const asked = raw.split(",").map((x) => x.trim());
+  const wrong = asked.find((x) => !(DRAWING_PARTS as readonly string[]).includes(x));
+  if (wrong !== undefined) throw new OpError(`only takes plan, parts and lists, with commas between them. "${wrong}" isn't one of those.`);
+  return { only: DRAWING_PARTS.filter((x) => asked.includes(x)) };
 }
 
 function pdfDate(d: Date): string {

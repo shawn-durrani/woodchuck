@@ -1,14 +1,13 @@
 // The smaller panels: parameters as sliders, the cut list, the tool
-// requests Claude has made, the workshop drawings' download and the 2D
-// view. The tabs that hold them are in SidePanel.tsx.
+// requests Claude has made and the 2D view. The tabs that hold them are in SidePanel.tsx.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cutLayout, fmt, literalValue, paperParams, paramLabel, rowBoards, type Param } from "@woodchuck/core";
 import { applyOps, post, type ServerState } from "../api";
 import { usePaper } from "../theme";
 import { MissingTool } from "./MissingTool";
-import { savedNote } from "../signals";
-import { PLAN_VIEWS, type Paper, type PlanView } from "../toolbar";
+import { PLAN_VIEWS, type PlanView } from "../toolbar";
+import { PrintButton } from "./PrintWindow";
 
 function ParamRow({ p, value }: { p: Param; value: number | string }) {
   const literal = literalValue(p.expr);
@@ -263,58 +262,6 @@ function StatusPicker({ r }: { r: ServerState["tool_requests"][number] }) {
   );
 }
 
-/** Where the workshop drawings download from, on a paper, with each part sheet's machining notes when asked. */
-export const drawingsUrl = (paper: Paper, notes = false) => `/api/drawings.pdf?paper=${paper}${notes ? "&notes=1" : ""}`;
-export const drawingsNote = (slug: string, paper: Paper) => savedNote(`the workshop drawings on ${paper}`, `${slug}-drawings.pdf`);
-
-/**
- * The workshop drawings' download, with the paper and the notes beside it.
- * Most home printers take A4, and A3 draws the general arrangement larger.
- * The machining notes are left off unless ticked, which leaves room for the details.
- */
-export function DrawingsLink({
-  slug,
-  paper,
-  onPaper,
-  notes,
-  onNotes,
-  onSaved,
-  big = false,
-  empty = false,
-}: {
-  slug: string;
-  paper: Paper;
-  onPaper: (p: Paper) => void;
-  notes: boolean;
-  onNotes: (on: boolean) => void;
-  onSaved: (text: string) => void;
-  big?: boolean;
-  empty?: boolean;
-}) {
-  const tip = "Plans, a drawing of each part, and the cut, drilling and hardware lists, to print at 100%";
-  return (
-    <span className="cut-drawings">
-      {empty ? (
-        <button className={big ? "primary" : ""} disabled title="Nothing to draw yet. Ask Claude to build something first.">
-          Workshop drawings (PDF)
-        </button>
-      ) : (
-        <a className={`button${big ? " primary-link" : ""}`} href={drawingsUrl(paper, notes)} title={tip} onClick={() => onSaved(drawingsNote(slug, paper))}>
-          Workshop drawings (PDF)
-        </a>
-      )}
-      <select value={paper} aria-label="Paper for the workshop drawings" title="Paper for the workshop drawings" onChange={(e) => onPaper(e.target.value as Paper)}>
-        <option value="A4">A4</option>
-        <option value="A3">A3</option>
-      </select>
-      <label className="drawings-notes" title="Each part sheet's numbered notes on what to cut. Left off, the sheet has more room for its details.">
-        <input type="checkbox" checked={notes} onChange={(e) => onNotes(e.target.checked)} />
-        With notes
-      </label>
-    </span>
-  );
-}
-
 /**
  * The drawings are drawn this much smaller than the space they fill, so
  * they scale up on screen and their sizes stay easy to read.
@@ -327,24 +274,14 @@ export function ViewsPanel({
   xray,
   view,
   onView,
-  slug,
-  paper,
-  onPaper,
-  notes,
-  onNotes,
-  onSaved,
+  onPrint,
   empty,
 }: {
   version: number;
   xray: boolean;
   view: PlanView;
   onView: (v: PlanView) => void;
-  slug: string;
-  paper: Paper;
-  onPaper: (p: Paper) => void;
-  notes: boolean;
-  onNotes: (on: boolean) => void;
-  onSaved: (text: string) => void;
+  onPrint: () => void;
   empty: boolean;
 }) {
   const sheet = useRef<HTMLDivElement>(null);
@@ -383,7 +320,7 @@ export function ViewsPanel({
             </button>
           ))}
         </div>
-        <DrawingsLink slug={slug} paper={paper} onPaper={onPaper} notes={notes} onNotes={onNotes} onSaved={onSaved} big empty={empty} />
+        <PrintButton empty={empty} onPrint={onPrint} />
       </div>
       <div className="plan-sheet" ref={sheet}>
         {size && <img src={`/api/views/${view}.svg?w=${size.w}&h=${size.h}&v=${version}${xray ? "&xray=1" : ""}&${colours}`} alt={`The ${label.toLowerCase()} drawing`} />}

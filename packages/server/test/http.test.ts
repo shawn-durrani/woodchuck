@@ -76,7 +76,8 @@ describe("the local server", () => {
   it("serves the workshop drawings as a PDF on A4, a page for each sheet", async () => {
     const r = await fetch(`${base}/api/drawings.pdf`);
     expect(r.headers.get("content-type")).toBe("application/pdf");
-    expect(r.headers.get("content-disposition")).toMatch(/^attachment; filename=".+-drawings\.pdf"$/);
+    // Opens in the browser, ready to print.
+    expect(r.headers.get("content-disposition")).toMatch(/^inline; filename=".+-drawings\.pdf"$/);
     const pdf = Buffer.from(await r.arrayBuffer()).toString("latin1");
     expect(pdf.startsWith("%PDF-1.4")).toBe(true);
     // The arrangement, 12 parts, then the cut list, six pages of cutting plan, and the drilling and hardware lists.
@@ -90,6 +91,33 @@ describe("the local server", () => {
     expect(sheet.headers.get("content-type")).toBe("image/svg+xml");
     expect(await sheet.text()).toContain(">2040</text>");
     expect((await fetch(`${base}/api/drawings/23.svg`)).status).toBe(404);
+  });
+
+  it("serves just the parts of the drawings asked for, and refuses one there isn't", async () => {
+    const get = async (only: string) => {
+      const r = await fetch(`${base}/api/drawings.pdf?only=${only}`);
+      const body = Buffer.from(await r.arrayBuffer()).toString("latin1");
+      return { status: r.status, name: r.headers.get("content-disposition") ?? "", body, pages: body.match(/\/Type \/Page\b/g)?.length ?? 0 };
+    };
+    // The 22 sheets split into 13 drawings, 6 of cutting plan and 3 lists.
+    for (const [only, pages, name] of [
+      ["plan", 6, "-cutting-plan.pdf"],
+      ["parts", 13, "-part-drawings.pdf"],
+      ["lists", 3, "-lists.pdf"],
+      ["lists,plan", 9, "-drawings.pdf"],
+      ["plan,parts,lists", 22, "-drawings.pdf"],
+    ] as const) {
+      const got = await get(only);
+      expect(got, only).toMatchObject({ status: 200, pages });
+      expect(got.name.endsWith(`${name}"`), got.name).toBe(true);
+    }
+    for (const only of ["cutlist", "plan,cutlist", ""]) {
+      const got = await get(only);
+      expect(got.status, only).toBe(400);
+      expect(got.body).toContain("only takes plan, parts and lists");
+    }
+    // The chat apps' own routes say the same.
+    for (const route of ["sheets", "sheet.png"]) expect((await fetch(`${base}/api/mcp/${route}?n=1&only=cutlist`)).status, route).toBe(400);
   });
 
   it("serves the cutting plan alone, to open and print", async () => {

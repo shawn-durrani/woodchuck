@@ -715,6 +715,41 @@ describe("woodchuck_drawings, woodchuck_photo and woodchuck_history", () => {
     expect((await pdf("?paper=A4&notes=1")).length).toBeGreaterThan((await pdf("?paper=A4")).length);
   });
 
+  it("prints only what's asked for, and links to that PDF, the same each time", async () => {
+    const all = (await tool("woodchuck_drawings", {})).text.split("\n").filter((l) => l.startsWith("- Sheet "));
+    const lists = (await tool("woodchuck_drawings", { only: ["lists"] })).text;
+    const sheets = lists.split("\n").filter((l) => l.startsWith("- Sheet "));
+    expect(sheets[0]).toBe("- Sheet 1: Cut list");
+    expect(sheets.length).toBeLessThan(all.length);
+    expect(lists).toContain(`To print at 100%: ${process.env.WOODCHUCK_URL}/api/drawings.pdf?paper=A4&only=lists`);
+    expect(lists).not.toContain("cutting-plan.pdf");
+    expect(lists).toContain("cutlist.csv");
+    expect((await tool("woodchuck_drawings", { only: ["lists"] })).text).toBe(lists);
+    const plan = (await tool("woodchuck_drawings", { only: ["plan"] })).text;
+    expect(plan).toContain("- Sheet 1: Cutting plan");
+    expect(plan).toContain("/api/drawings.pdf?paper=A4&only=plan");
+    expect(plan).not.toContain("cutlist.csv");
+    // A sheet's number is its place in what was asked for.
+    type Content = { type: string; text?: string; data?: string }[];
+    const one = async () => ((await client.callTool({ name: "woodchuck_drawings", arguments: { sheet: 1, only: ["plan"] } })) as unknown as { content: Content }).content;
+    const first = await one();
+    expect(first[0]!.text).toMatch(/^Sheet 1 of \d+ of the workshop drawings for .+: Cutting plan\.$/);
+    expect((await one())[1]!.data).toBe(first[1]!.data);
+  });
+
+  it("opens and closes the Print window, the same each time", async () => {
+    const win = await windowOpen();
+    for (let i = 0; i < 2; i++) {
+      expect((await tool("woodchuck_view", { print: ["plan"] })).text).toBe("The Woodchuck window now shows the Print window open.");
+    }
+    for (let i = 0; i < 2; i++) {
+      expect((await tool("woodchuck_view", { print: "close" })).text).toBe("The Woodchuck window now shows the Print window closed.");
+    }
+    await win.got(4);
+    expect(win.views.map((v) => v.print)).toEqual([["plan"], ["plan"], "close", "close"]);
+    win.ws.close();
+  });
+
   it("sets the photo's lens and shadow, and holds a blend or a removal for a yes", async () => {
     expect((await tool("woodchuck_photo", { show: true })).text).toBe("Nothing changed. There's no room photo with this design. The woodworker loads one with Share, then Photo.");
     expect((await tool("woodchuck_photo", { remove: true, confirmed: true })).text).toBe("There's no room photo with this design, so there's nothing to remove.");

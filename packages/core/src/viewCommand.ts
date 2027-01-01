@@ -3,12 +3,14 @@
 // view, never the design: the 3D or plan views, the look, lighting and
 // camera, see-through, the room photo, filling the window, which parts
 // are picked, what's open in the drawer and which side panel tab is open.
+// It can open the Print window, with what's ticked in it, or close it.
 // It can pull the piece apart, or just one of its joints, and set the room
 // photo's lens and shadow, or blend its light. It can open the drawers and
 // doors, or just some of them.
 // It can also ask the window to save a picture of what it shows, or to keep
 // turning the model slowly until it's told to stop.
 
+import { DRAWING_PARTS, type DrawingPart } from "./drawings.js";
 import { JOINT_LIBRARY } from "./joints.js";
 import { JOINT_TYPES, type JointType } from "./types.js";
 
@@ -100,6 +102,8 @@ export interface ViewCommand {
   drawer?: "preview" | "close" | { joint: JointType };
   /** Open this tab of the side panel, bringing the panel back if it's folded. */
   tab?: SideTab;
+  /** Open the Print window with these parts ticked, or close it. */
+  print?: DrawingPart[] | "close";
   /** Who asked, for the note in the window, such as "Crossband". */
   from?: string;
   /** What to say in the window instead of describing the view change. */
@@ -232,10 +236,16 @@ export function readViewCommand(input: unknown): ViewCommand {
     if (o.fill === true) throw new Error("tab opens the side panel, so it can't go with fill");
     c.tab = tab;
   }
+  if (o.print !== undefined && o.print !== null) {
+    const ticked = Array.isArray(o.print) ? DRAWING_PARTS.filter((p) => (o.print as unknown[]).includes(p)) : [];
+    if (o.print === "close") c.print = "close";
+    else if (ticked.length && (o.print as unknown[]).every((p) => (DRAWING_PARTS as readonly unknown[]).includes(p))) c.print = [...ticked];
+    else throw new Error(`print must be "close" or a list of what to tick, from ${DRAWING_PARTS.join(", ")}`);
+  }
   if (typeof o.from === "string" && o.from.trim()) c.from = o.from.trim().slice(0, 40);
   if (typeof o.note === "string" && o.note.trim()) c.note = o.note.trim().slice(0, 160);
   if (Object.keys(c).filter((k) => k !== "from").length === 0) {
-    throw new Error("Say what to change: mode, look, lighting, stands, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, version, spacingMm, photo, photoLens, photoShadow, blend, fill, select, drawer, tab or render");
+    throw new Error("Say what to change: mode, look, lighting, stands, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, version, spacingMm, photo, photoLens, photoShadow, blend, fill, select, drawer, tab, print or render");
   }
   return c;
 }
@@ -278,6 +288,8 @@ export function describeView(c: ViewCommand, nameOf: (id: string) => string = (i
   else if (c.drawer === "close") parts.push("the drawer closed");
   else if (c.drawer) parts.push(`a worked ${JOINT_LIBRARY[c.drawer.joint].name.toLowerCase()} open`);
   if (c.tab) parts.push(`the ${TAB_LABELS[c.tab]} tab open`);
+  if (c.print === "close") parts.push("the Print window closed");
+  else if (c.print) parts.push("the Print window open");
   const said = parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
   if (c.render) return said ? `${said}, then a picture saved` : "a picture saved";
   return said;

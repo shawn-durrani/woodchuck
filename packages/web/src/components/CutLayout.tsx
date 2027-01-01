@@ -27,7 +27,6 @@ import { applyOps, type ServerState } from "../api";
 import { cutAwayPath } from "../cutAway";
 import {
   addOwned,
-  cuttingPlanUrl,
   EMPTY_ROW,
   lengthsLabel,
   nothingToBuy,
@@ -57,7 +56,7 @@ const STRIP_PX = 24;
 /** Each shaped part's outline on its blank, by part id. */
 type Shapes = Map<string, { outline: Loop; holes: Loop[] }>;
 
-export function CutLayoutPanel({ state, onSelect }: { state: ServerState; onSelect: (ids: string[]) => void }) {
+export function CutLayoutPanel({ state, onSelect, onPrint }: { state: ServerState; onSelect: (ids: string[]) => void; onPrint: () => void }) {
   const { design, cutlist } = state;
   // A streaming reply replaces the state many times a second, so lay out
   // again only when the parts or the stock change.
@@ -92,9 +91,9 @@ export function CutLayoutPanel({ state, onSelect }: { state: ServerState; onSele
   return (
     <div className="panel-body cut-layout" ref={measure}>
       <div className="layout-print">
-        <a className="button" href={cuttingPlanUrl("A4")} target="_blank" rel="noreferrer noopener" title="Every board and sheet on one A4 page when it fits, to take to the saw">
+        <button type="button" title="Every board and sheet, to take to the saw" onClick={onPrint}>
           Print cutting plan
-        </a>
+        </button>
       </div>
       <p className="muted small">
         Every board and sheet to cut, your own first and then what to buy, with each part placed on it. Parts sit a saw kerf apart, and a bought

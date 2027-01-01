@@ -13,7 +13,8 @@ import { captureRequests, post, saveInOrder, useServer, viewRequests, type Serve
 import { describeWindow, loadImage, toShot, type Shot } from "./screenshot";
 import { Passkeys, PasskeysButton } from "./components/Passkeys";
 import { ChatPanel } from "./components/ChatPanel";
-import { drawingsNote, drawingsUrl, ViewsPanel } from "./components/Panels";
+import { ViewsPanel } from "./components/Panels";
+import { PrintWindow } from "./components/PrintWindow";
 import { FinishPanel } from "./components/FinishPanel";
 import { AllPage, CheckTab, EditTab, HistoryTab, MakeTab, TabBar } from "./components/SidePanel";
 import { GhostSwitch } from "./components/GhostSwitch";
@@ -30,7 +31,7 @@ import { NamedVersionList, VersionBar } from "./components/NamedVersions";
 import { NOW, useNamedVersions, versionEntries } from "./namedVersions";
 import { makeRow } from "./row";
 import { awayBoxes } from "./spread";
-import { describeView, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, type Openable, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type Stands, type ViewCommand } from "@woodchuck/core";
+import { describeView, DRAWING_PARTS, type DrawingPart, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, type Openable, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type Stands, type ViewCommand } from "@woodchuck/core";
 import { allControls, applyView, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState, type Comparing } from "./toolbar";
 import { shortcutFor, type Shortcut } from "./shortcuts";
 import { isFace, startFinish, type Clicks } from "./select";
@@ -257,7 +258,10 @@ export function App() {
   const [mode, setMode] = useState<Mode>("3d");
   /** The drawing the 2D view shows. */
   const [planView, setPlanView] = useKept<PlanView>("woodchuck.planView", "front");
-  /** The paper for the workshop drawings, wherever you download them. */
+  /** What's ticked in the Print window, or null while it's closed. */
+  const [printing, setPrinting] = useState<DrawingPart[] | null>(null);
+  const openPrint = (only: readonly DrawingPart[] = DRAWING_PARTS) => setPrinting([...only]);
+  /** The paper for the workshop drawings, kept for next time. */
   const [paper, setPaper] = useKept<Paper>("woodchuck.paper", "A4");
   // The drawings' machining notes, off unless ticked.
   const [drawingNotes, setDrawingNotes] = useKept<"on" | "off">("woodchuck.drawingNotes", "off");
@@ -550,6 +554,7 @@ export function App() {
         setAllPage(null);
       }
       if (routed.panel) setRightOpen(true);
+      if (effects.print) setPrinting(effects.print === "close" ? null : [...effects.print]);
       if (routed.ghost) setGhostPref(routed.ghost);
       if (routed.drawer === "close") setSlots(NO_SLOTS);
       else if (routed.drawer) {
@@ -1135,7 +1140,7 @@ export function App() {
   const empty = state.derived.parts.length === 0;
 
   const ghostOn = !!drawn?.ghost;
-  const tools = toolbarState(viewNow.current, { stands: state.stands, pointMode, hasPhoto: !!backdropUrl, empty, paper, ghost: ghostOn, exploded: explodeOn, nothingOpens, nothingToCompare: {
+  const tools = toolbarState(viewNow.current, { stands: state.stands, pointMode, hasPhoto: !!backdropUrl, empty, ghost: ghostOn, exploded: explodeOn, nothingOpens, nothingToCompare: {
       colours: alone ? "Add a colour variation in the Finish tab first." : null,
       versions: unnamed ? "Name a version in the History tab first." : null,
     },
@@ -1305,12 +1310,6 @@ export function App() {
       setMode("3d");
       setPhotoOn("on");
     } else choosePhoto();
-  };
-  const saveDrawings = () => {
-    const a = document.createElement("a");
-    a.href = drawingsUrl(paper, notes);
-    a.click();
-    note(drawingsNote(state.project.slug, paper));
   };
   const focusChat = () => {
     if (full) toggleFull();
@@ -1535,7 +1534,7 @@ export function App() {
           onRender={() => void saveRender()}
           onPhoto={onPhoto}
           onFull={toggleFull}
-          onDrawings={saveDrawings}
+          onPrint={() => openPrint()}
         />
         <input
           ref={photoFile}
@@ -1699,12 +1698,7 @@ export function App() {
               xray={xray}
               view={planView}
               onView={setPlanView}
-              slug={state.project.slug}
-              paper={paper}
-              onPaper={setPaper}
-              notes={notes}
-              onNotes={onNotes}
-              onSaved={note}
+              onPrint={() => openPrint()}
               empty={empty}
             />
           )}
@@ -1799,7 +1793,7 @@ export function App() {
             }
           />
         )}
-        {tab === "make" && <MakeTab state={state} view={makeView} onView={setMakeView} paper={paper} onPaper={setPaper} notes={notes} onNotes={onNotes} onSaved={note} onSelect={select} />}
+        {tab === "make" && <MakeTab state={state} view={makeView} onView={setMakeView} onPrint={openPrint} onSaved={note} onSelect={select} />}
         {tab === "check" && <CheckTab state={state} onShowMe={showMe} onAsk={askClaude} />}
         {tab === "history" && <HistoryTab
             state={state}
@@ -1815,6 +1809,20 @@ export function App() {
         {allPage && <AllPage state={state} section={allPage.section} onClose={() => setAllPage(null)} />}
       </aside>
       {!rightOpen && <Rail label="Panels" onOpen={() => setRightOpen(true)} />}
+      {printing && (
+        <PrintWindow
+          slug={state.project.slug}
+          ticked={printing}
+          onTicked={setPrinting}
+          paper={paper}
+          onPaper={setPaper}
+          notes={notes}
+          onNotes={onNotes}
+          empty={empty}
+          onSaved={note}
+          onClose={() => setPrinting(null)}
+        />
+      )}
     </div>
   );
 }

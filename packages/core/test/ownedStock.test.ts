@@ -26,6 +26,8 @@ import {
   type Op,
   type OwnedStock,
   type Sheet,
+  drawingsFileName,
+  type DrawingPart,
 } from "../src/index.js";
 
 const part = (id: string, material: string, length: number, width: number, at: number): Op => ({
@@ -217,6 +219,39 @@ describe("the printed cutting plan", () => {
     const at = set.findIndex((s) => s.kind === "cutting plan");
     expect(set[at - 1]!.kind).toBe("cut list");
     expect(texts(set[at - 1]!)).toContain("Board");
+  });
+
+  it("prints only the parts of the set asked for, in order, numbered as printed", () => {
+    const opts = { date: "8 October 2026" };
+    const set = (only?: readonly DrawingPart[]) => workshopDrawings(d, derive(d), only ? { ...opts, only } : opts);
+    const kinds = (only?: readonly DrawingPart[]) => set(only).map((s) => s.kind);
+    expect(set(["lists", "parts", "plan"])).toEqual(set());
+    expect(set(["plan"])).toEqual(cuttingPlan(d, derive(d), opts));
+    expect(new Set(kinds(["parts"]))).toEqual(new Set(["arrangement", "part"]));
+    expect(kinds(["parts"])).toEqual(kinds().filter((k) => k === "arrangement" || k === "part"));
+    expect(kinds(["lists"])).toEqual(kinds().filter((k) => k !== "arrangement" && k !== "part" && k !== "cutting plan"));
+    expect(kinds(["plan", "lists"])).toEqual(kinds().filter((k) => k !== "arrangement" && k !== "part"));
+    const some = set(["plan", "lists"]);
+    some.forEach((s, i) => expect(texts(s)).toContain(`Sheet ${i + 1} of ${some.length}`));
+    // The cut list names a part's sheet only when that sheet is printed.
+    const list = (only?: readonly DrawingPart[]) => texts(set(only).find((s) => s.kind === "cut list")!);
+    expect(list()).toContain("Sheet");
+    expect(list(["lists", "parts"])).toContain("Sheet");
+    for (const only of [["lists"], ["lists", "plan"]] as const) {
+      expect(list(only)).not.toContain("Sheet");
+      expect(list(only).join(" ")).not.toContain("its own sheet");
+    }
+    // With nothing to lay out, the plan asked for alone still has its page.
+    const bare = emptyDesign("Bare");
+    expect(workshopDrawings(bare, derive(bare), { ...opts, only: ["plan"] }).map((s) => s.kind)).toEqual(["cutting plan"]);
+  });
+
+  it("names the PDF for what's in it", () => {
+    expect(drawingsFileName("stand")).toBe("stand-drawings.pdf");
+    expect(drawingsFileName("stand", ["plan"])).toBe("stand-cutting-plan.pdf");
+    expect(drawingsFileName("stand", ["parts"])).toBe("stand-part-drawings.pdf");
+    expect(drawingsFileName("stand", ["lists"])).toBe("stand-lists.pdf");
+    expect(drawingsFileName("stand", ["lists", "plan"])).toBe("stand-drawings.pdf");
   });
 
   it("goes on to a second page when the boards don't fit one", () => {

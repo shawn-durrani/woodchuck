@@ -4,10 +4,6 @@
 // Every size is in mm.
 
 import { fmt, type CutLayout, type MaterialKind, type OwnedStock } from "@woodchuck/core";
-import type { Paper } from "./toolbar";
-
-/** The cutting plan alone, one page when it fits, to print and take to the saw. */
-export const cuttingPlanUrl = (paper: Paper) => `/api/cutting-plan.pdf?paper=${paper}`;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
