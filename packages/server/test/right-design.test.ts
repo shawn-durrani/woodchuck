@@ -101,6 +101,7 @@ const OURS: Record<string, (s: State) => Record<string, unknown>> = {
 const NOT_OURS: Record<string, string> = {
   "/api/screenshot": "reads what the window shows",
   "/api/screenshot/answer": "answers a request by its id",
+  "/api/photo-camera/answer": "answers a request by its id, and the request checks the design it names",
   "/api/projects": "makes a new design",
   "/api/projects/import": "makes a new design",
   "/api/projects/open": "its slug is the design to open",

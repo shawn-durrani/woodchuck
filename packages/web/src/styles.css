@@ -1808,6 +1808,11 @@ input[aria-invalid="true"] {
   top: auto;
   bottom: 64px;
 }
+/* In a room photo it sits above the photo's bar, however many rows that takes. */
+.centre:has(.photo-bar) .toast {
+  bottom: calc(var(--photo-bar-height) + 10px);
+  width: max-content;
+}
 /* With the explode bar along the bottom, the note sits above it. */
 .centre:has(.explode-bar) .toast {
   bottom: 170px;
@@ -2353,6 +2358,8 @@ input[aria-invalid="true"] {
 }
 
 .stage {
+  /* The photo bar sets its own height here as its rows wrap. */
+  --photo-bar-height: 96px;
   position: relative;
   flex: 1;
   min-height: 0;

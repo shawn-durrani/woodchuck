@@ -14,9 +14,12 @@
 //
 // What opens hangs off a point of its own: a drawer slides from it and a
 // door turns about it, so each can still be moved in Blender.
+//
+// A piece lined up with a room photo brings the photo's camera, beside the
+// piece and not on it, so moving the piece leaves the camera where it was.
 
 import { crc32, deflateSync } from "node:zlib";
-import { ShapeUtils, Vector2 } from "three";
+import { PerspectiveCamera, ShapeUtils, Vector2 } from "three";
 import {
   AXES,
   applyFinish,
@@ -52,6 +55,7 @@ import {
   type Face,
   type Fade,
   type Openable,
+  type PhotoCamera,
   type Pt,
   type Species,
   type Triangle,
@@ -69,6 +73,8 @@ const METAL_COLOUR = "#8d9299";
 const DARKER = { "end grain": { raw: 0.9, oiled: 0.78 }, fibre: { raw: 0.86, oiled: 0.86 } };
 /** The most triangles a file holds, at about 120 bytes each, so an endless array can't tie up the app. */
 const MAX_TRIANGLES = 1_500_000;
+/** How near and far a photo's camera sees, in metres. */
+const SEES = { znear: 0.01, zfar: 1000 };
 /** Two sides of a cut that turn less than this from one to the next are one curve, as the cosine of 30°. */
 const CURVE = Math.cos(Math.PI / 6);
 
@@ -131,6 +137,9 @@ class Glb {
   private readonly accessors: Json[] = [];
   private readonly views: Json[] = [];
   private readonly images: Json[] = [];
+  private readonly cameras: Json[] = [];
+  /** What stands on its own in the scene, by node. The first is the design. */
+  private readonly roots: number[] = [0];
   private readonly bytes: Buffer[] = [];
   private size = 0;
 
@@ -177,6 +186,11 @@ class Glb {
     });
     return this.meshes.length - 1;
   }
+  /** Adds a camera beside the design. */
+  camera(n: Json, c: Json) {
+    this.cameras.push(c);
+    this.roots.push(this.node({ ...n, camera: this.cameras.length - 1 }));
+  }
   /** Adds an object, under another when it has one. */
   node(n: Json, under?: number): number {
     this.nodes.push(n);
@@ -188,8 +202,9 @@ class Glb {
     const json: Json = {
       asset: { version: "2.0", generator: "Woodchuck" },
       scene: 0,
-      scenes: [{ name: scene, nodes: [0] }],
+      scenes: [{ name: scene, nodes: this.roots }],
       nodes: this.nodes,
+      cameras: this.cameras,
       meshes: this.meshes,
       materials: this.materials,
       accessors: this.accessors,
@@ -334,6 +349,8 @@ export interface BlenderObject {
 export interface BlenderFile {
   glb: Buffer;
   objects: BlenderObject[];
+  /** The room photo's camera, when it carries one: its name, and the photo's size. */
+  camera?: { name: string; width_px: number; height_px: number };
 }
 
 /** A door's turn or a drawer's slide, in Blender's own axes, for the object it hangs off. */
@@ -348,8 +365,8 @@ function opensBy(i: Openable): string {
   return `Move ${moves.join(" and ") || "nothing"} from shut`;
 }
 
-/** The design as a GLB, with what's asked for open, and a list of the objects in it. */
-export function blenderFile(design: Design, ask: OpenAsk | null = null): BlenderFile {
+/** The design as a GLB, with what's asked for open, the camera of a room photo it's lined up with, and a list of the objects in it. */
+export function blenderFile(design: Design, ask: OpenAsk | null = null, photo: PhotoCamera | null = null): BlenderFile {
   const d = derive(design);
   const live = d.parts.filter((p) => !p.broken);
   if (!live.length) throw new OpError(d.parts.length ? "There's nothing to send, since none of the parts' sizes work out yet. The Check tab says why" : "There's nothing to send yet, since the design has no parts");
@@ -495,7 +512,24 @@ export function blenderFile(design: Design, ask: OpenAsk | null = null): Blender
     add(name, "hardware", at, carrier(h.id, "hardware"), out.mesh(name, [{ material: plain(called, METAL_COLOUR, true), ...g }]), [called], { id: h.id });
   }
 
-  return { glb: out.write(design.name), objects };
+  if (!photo) return { glb: out.write(design.name), objects };
+  const name = nameOf("Photo camera", "camera");
+  const size = { width_px: photo.width_px, height_px: photo.height_px };
+  // Turned by the same sum as the window's own camera. Both look down their own z, with y up.
+  const view = new PerspectiveCamera();
+  view.position.set(...photo.eye_mm);
+  view.lookAt(...photo.target_mm);
+  out.camera(
+    {
+      name,
+      translation: metres(photo.eye_mm),
+      rotation: view.quaternion.toArray(),
+      // Blender takes the lens from the file and not the picture's shape, so the size is here to read.
+      extras: { kind: "camera", resolution_px: [size.width_px, size.height_px], room_photo: "Not in this file. Add your own copy as the camera's background image" },
+    },
+    { name, type: "perspective", perspective: { yfov: (photo.lens_degrees * Math.PI) / 180, aspectRatio: size.width_px / size.height_px, ...SEES } },
+  );
+  return { glb: out.write(design.name), objects, camera: { name, ...size } };
 }
 
 /** A turn about an axis by the right-hand rule, as x, y, z and w. */
@@ -506,8 +540,8 @@ function quaternion(axis: Axis, degrees: number): [number, number, number, numbe
   return q;
 }
 
-/** What's in the file, in words, for another chat. */
-export function blenderSays(name: string, f: BlenderFile): string {
+/** What's in the file, in words, for another chat. Without says why there's no camera for the design's room photo. */
+export function blenderSays(name: string, f: BlenderFile, without: string | null = null): string {
   const of = (...kinds: BlenderObject["kind"][]) => f.objects.filter((o) => kinds.includes(o.kind));
   const line = (title: string, list: BlenderObject[]) => (list.length ? [`${title}: ${list.map((o) => o.name).join("; ")}`] : []);
   return [
@@ -517,6 +551,12 @@ export function blenderSays(name: string, f: BlenderFile): string {
     ...line("Props", of("prop")),
     ...line("Hardware", of("hardware")),
     ...line("Drawers and doors, each an empty that moves everything on it", of("drawer", "door")),
+    ...(f.camera
+      ? [
+          `Camera: ${f.camera.name}, which shows the piece from where it's lined up with the room photo, through the same lens. The photo itself isn't in the file. Blender doesn't read a picture's size from a GLB, so set Resolution to ${f.camera.width_px} × ${f.camera.height_px} px in its Output properties, or the view won't match the photo. Then pick the camera and choose View, Cameras, Set Active Object as Camera.`,
+        ]
+      : []),
+    ...(without ? [`No camera: ${without}`] : []),
     "Each part has its own materials, such as \"Shelf: face\" and \"Shelf: edge\", and solid timber has \"end grain\" too. UVMap is in metres, along the grain, and through the thickness on an edge. A fade uses UVMap.001.",
   ].join("\n");
 }

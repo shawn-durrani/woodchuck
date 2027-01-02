@@ -231,6 +231,13 @@ export const viewRequests = new EventTarget();
  */
 export const captureRequests = new EventTarget();
 
+/**
+ * Requests for the camera of the room photo the piece is lined up with, for
+ * another chat's Blender file. The app listens for "camera" events, and
+ * answers each one's id.
+ */
+export const cameraRequests = new EventTarget();
+
 export function useServer(role?: "render"): { state: ServerState | null; connected: boolean } {
   const [state, setState] = useState<ServerState | null>(null);
   const [connected, setConnected] = useState(false);
@@ -263,13 +270,18 @@ export function useServer(role?: "render"): { state: ServerState | null; connect
           | { type: "chat"; item: ChatItem }
           | { type: "delta"; id: string; text: string }
           | { type: "view"; view: ViewCommand }
-          | { type: "capture"; id: string; withPhoto?: boolean };
+          | { type: "capture"; id: string; withPhoto?: boolean }
+          | { type: "photo_camera"; id: string };
         if (msg.type === "view") {
           viewRequests.dispatchEvent(new CustomEvent("view", { detail: msg.view }));
           return;
         }
         if (msg.type === "capture") {
           captureRequests.dispatchEvent(new CustomEvent("capture", { detail: { id: msg.id, withPhoto: !!msg.withPhoto } }));
+          return;
+        }
+        if (msg.type === "photo_camera") {
+          cameraRequests.dispatchEvent(new CustomEvent("camera", { detail: msg.id }));
           return;
         }
         const at = Date.now();

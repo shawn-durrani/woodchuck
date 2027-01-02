@@ -9,7 +9,8 @@
 // chat and the tabs share one bottom sheet (PhoneShell and BottomSheet).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { captureRequests, post, refusals, saveInOrder, useServer, viewRequests, type EffectNote, type Refused, type ServerState } from "./api";
+import { cameraRequests, captureRequests, post, refusals, saveInOrder, useServer, viewRequests, type EffectNote, type Refused, type ServerState } from "./api";
+import { isLinedUp, lineUpKey, photoCamera, type LiveLineUp } from "./photoCamera";
 import { describeWindow, loadImage, toShot, type Shot } from "./screenshot";
 import { Passkeys, PasskeysButton } from "./components/Passkeys";
 import { ChatPanel } from "./components/ChatPanel";
@@ -34,7 +35,7 @@ import { awayBoxes } from "./spread";
 import { closeUp } from "./autofit";
 import { pause } from "./pause";
 import { boxesNow, eyeFor, framesThem, helpStays, helpToSee, helpWords, hull, inSight, openedToo, type Help, type Scene } from "./reveal";
-import { describeView, DRAWING_PARTS, type DrawingPart, explodeJoint, explodeOffsets, explodePiece, FACES, hardwareOffset, JOINT_LIBRARY, jointSection, openAfter, type Openable, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type Stands, type Vec3, type ViewCommand } from "@woodchuck/core";
+import { describeView, DRAWING_PARTS, type DrawingPart, explodeJoint, explodeOffsets, explodePiece, FACES, hardwareOffset, JOINT_LIBRARY, jointSection, openAfter, type Openable, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type PhotoCamera, type Stands, type Vec3, type ViewCommand } from "@woodchuck/core";
 import { allControls, applyView, blenderUrl, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState, type Comparing } from "./toolbar";
 import { shortcutFor, type Shortcut } from "./shortcuts";
 import { isFace, startFinish, type Clicks } from "./select";
@@ -451,10 +452,10 @@ export function App() {
   /** A short note over the 3D view, such as when something outside it changes the view or a file is saved. */
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const note = useCallback((text: string) => {
+  const note = useCallback((text: string, ms = 5000) => {
     setToast(text);
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), 5000);
+    toastTimer.current = setTimeout(() => setToast(null), ms);
   }, []);
   // When Claude changes colours, a window in the Plain look switches to
   // Finished so you can see them. Only Claude's own new change does this.
@@ -491,6 +492,10 @@ export function App() {
   const blendRef = useRef<(() => Promise<void>) | null>(null);
   /** Sets the room photo's lens or shadow, as its sliders do. */
   const photoRef = useRef<(p: Partial<PhotoSettings>) => void>(() => {});
+  /** The Photo view's camera while it's on screen. */
+  const lineUp = useRef<LiveLineUp | null>(null);
+  const photoCameraRef = useRef<() => Promise<{ slug: string; camera: PhotoCamera | null }>>(async () => ({ slug: "", camera: null }));
+  const takePhotoCameraRef = useRef(photoCameraRef.current);
   // Claude drives the screen you'd use: the same tabs, picks and camera you
   // would, until you touch anything.
   const follow = useFollow(state, { selection, faces }, {
@@ -541,6 +546,17 @@ export function App() {
     };
     captureRequests.addEventListener("capture", onCapture);
     return () => captureRequests.removeEventListener("capture", onCapture);
+  }, []);
+  // It can ask for the camera of the room photo too, for its Blender file. A window with none to give says so at once.
+  useEffect(() => {
+    const onCamera = (e: Event) => {
+      void photoCameraRef
+        .current()
+        .catch(() => null)
+        .then((found) => post("/api/photo-camera/answer", { id: (e as CustomEvent<string>).detail, ...found }));
+    };
+    cameraRequests.addEventListener("camera", onCamera);
+    return () => cameraRequests.removeEventListener("camera", onCamera);
   }, []);
   /** View commands that came before the design did, played in order once it's in. */
   const earlyViews = useRef<ViewCommand[]>([]);
@@ -1162,10 +1178,24 @@ export function App() {
     clear("view");
     note(savedNote("a picture of this view", a.download));
   };
+  /** The camera of the photo the piece is lined up with, on screen or put away, and the design it's for. */
+  const photoCameraNow = async () => {
+    const { slug, photo } = { slug: state.project.slug, photo: state.backdrop };
+    const img = photo ? await loadImage(`/api/references/${photo}`).catch(() => null) : null;
+    return { slug, camera: photo && img ? photoCamera({ slug, photo, lens: photoSettings.fov, live: lineUp.current, size: { width: img.naturalWidth, height: img.naturalHeight } }) : null };
+  };
+  takePhotoCameraRef.current = photoCameraNow;
+  // A camera on its way somewhere gets there first, as for a picture.
+  photoCameraRef.current = async () => {
+    if (photoShown) await settled();
+    return takePhotoCameraRef.current();
+  };
   // The piece for Blender, as it's drawn: with another version picked in the row, this is still the design itself, shut.
   const saveBlender = async () => {
+    const { slug: of, camera } = await photoCameraRef.current();
+    if (of !== state.project.slug) return note("Another design opened first, so no Blender file was saved.");
     // Fetched first, so it never says it saved a file that couldn't be made.
-    const r = await fetch(blenderUrl(openOn && !aside ? opened : null)).catch(() => null);
+    const r = await fetch(blenderUrl(state.project.slug, openOn && !aside ? opened : null, camera)).catch(() => null);
     if (!r?.ok) return fail("view", ((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? "Couldn't make the Blender file. Try again in a moment.");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(await r.blob());
@@ -1173,7 +1203,10 @@ export function App() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
     clear("view");
-    note(savedNote("the piece for Blender", a.download));
+    const saved = savedNote("the piece for Blender", a.download);
+    if (camera) note(`${saved} Its camera matches your photo, which isn't in the file. In Blender, set the resolution to ${camera.width_px} × ${camera.height_px}.`, 12_000);
+    else if (state.backdrop) note(`${saved} To have a camera that matches your photo, line the piece up in Photo first.`, 9_000);
+    else note(saved);
   };
   // The AI blend: OpenAI relights the placed piece so it matches the room.
   // Without a key it can't run, so it says so before asking you to pay.
@@ -1306,7 +1339,7 @@ export function App() {
   const empty = state.derived.parts.length === 0;
 
   const ghostOn = !!drawn?.ghost;
-  const tools = toolbarState(viewNow.current, { stands: state.stands, pointMode, hasPhoto: !!backdropUrl, empty, ghost: ghostOn, exploded: explodeOn, nothingOpens, nothingToCompare: {
+  const tools = toolbarState(viewNow.current, { stands: state.stands, pointMode, hasPhoto: !!backdropUrl, linedUp: !!state.backdrop && isLinedUp(lineUpKey(state.project.slug, state.backdrop), lineUp.current), empty, ghost: ghostOn, exploded: explodeOn, nothingOpens, nothingToCompare: {
       colours: alone ? "Add a colour variation in the Finish tab first." : null,
       versions: unnamed ? "Name a version in the History tab first." : null,
     },
@@ -1855,11 +1888,13 @@ export function App() {
                   onTapFace={tapping && pointMode === "pick" ? (key) => tapSurface.current?.(key) : undefined}
                   marks={marks}
                   onPin={(p) => setPins((all) => [...all, { ...p, n: Math.max(0, ...all.map((x) => x.n)) + 1 }])}
-                  photo={photoShown ? { ...photoSettings, memoryKey: `woodchuck.photoCamera.${state.project.slug}.${state.backdrop}` } : null}
+                  photo={photoShown ? { ...photoSettings, memoryKey: lineUpKey(state.project.slug, state.backdrop!), live: lineUp } : null}
                 />
               );
               return photoShown ? (
+                // Another design's photo, or a new one, starts afresh at its own line-up, and not where the last one's camera was.
                 <PhotoStage
+                  key={backdropUrl!}
                   url={backdropUrl!}
                   settings={photoSettings}
                   onSettings={setPhotoSettings}

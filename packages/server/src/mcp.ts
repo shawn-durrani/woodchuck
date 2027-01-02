@@ -966,7 +966,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
     {
       title: "Woodchuck design for Blender",
       description:
-        "Get the open design as a GLB file for Blender or another 3D program, at true size, as Share, Blender file does in the window. It lists the objects and links to the file to download. Each part is an object under its own name, with separate materials for its faces, its cut edges and solid timber's end grain, its finish colours and its grain direction. Props and hardware come as objects too. Drawers and doors are shut unless open says otherwise, and each hangs off an empty that moves it in Blender. It carries no photo of the timber: put your own on those materials. It only reads, so calling again is safe.",
+        "Get the open design as a GLB file for Blender or another 3D program, at true size, as Share, Blender file does in the window. It lists the objects and links to the file to download. Each part is an object under its own name, with separate materials for its faces, its cut edges and solid timber's end grain, its finish colours and its grain direction. Props and hardware come as objects too. Drawers and doors are shut unless open says otherwise, and each hangs off an empty that moves it. With the piece lined up with its room photo in an open window, a camera matches the photo. No photo is in the file, of the room or the timber. It only reads, so calling again is safe.",
       inputSchema: {
         open: z
           .union([z.literal("all"), z.array(z.string()).min(1)])
@@ -981,12 +981,16 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         const q = new URLSearchParams();
         for (const o of open === undefined ? [] : [open].flat()) q.append("open", o);
         if (amount !== undefined) q.set("amount", String(amount));
-        const ask = q.size ? `?${q}` : "";
-        const r = await fetch(`${BASE}/api/mcp/blender${ask}`);
-        const j = (await r.json().catch(() => ({}))) as { text?: string; error?: string; slug?: string };
+        const r = await fetch(`${BASE}/api/mcp/blender?${new URLSearchParams([...q, ["photo_camera", "1"]])}`);
+        const j = (await r.json().catch(() => ({}))) as { text?: string; error?: string; slug?: string; camera?: unknown };
         if (!r.ok || !j.text) return text(`Woodchuck couldn't make it: ${j.error ?? r.status}`);
         if (j.slug) seen = j.slug;
-        return text([j.text, `The file: ${BASE}/api/blender.glb${ask}`, ...(LOCAL ? ["That link opens only on the computer Woodchuck runs on, so it's no use in a reply to someone on another device."] : [])].join("\n"));
+        // The link holds the camera itself, so it gives the same file once the window has moved on or closed.
+        if (j.camera && j.slug) {
+          q.set("slug", j.slug);
+          q.set("camera", JSON.stringify(j.camera));
+        }
+        return text([j.text, `The file: ${BASE}/api/blender.glb${q.size ? `?${q}` : ""}`, ...(LOCAL ? ["That link opens only on the computer Woodchuck runs on, so it's no use in a reply to someone on another device."] : [])].join("\n"));
       } catch (e) {
         return unreachable(e);
       }

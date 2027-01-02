@@ -584,6 +584,15 @@ layout of the grain, each finish and fade, and every part of an open drawer
 or door to where the 3D view puts it. The MCP tests hold `woodchuck_blender`
 to the same answer each time. No test runs Blender itself.
 
+A room photo's camera is held to putting every corner of the piece where the
+window puts it, within a thousandth of a pixel, for a wide photo and a tall
+one. Stand-in windows answer for another chat, so the tests cover none open,
+none lined up, one asleep and one that answers for another design or photo.
+Each field out of range is refused. The web tests move a real camera by hand.
+A photo just opened or only clicked gives no camera, and neither does one
+that follows another design's or takes the place of a lined-up one. A file
+with no camera is the plain one, byte for byte.
+
 ### What a prop is
 
 A prop's maker, model and link are tried by every way in: Claude's edits, a
