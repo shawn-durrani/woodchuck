@@ -27,7 +27,7 @@ floor is at zero.
 | A finish | The material's colour and roughness |
 | A fade | A small picture of its colours, on the second UV map |
 | A drawer or a door | An empty that moves everything on it |
-| A prop, such as a TV | An object with one plain material |
+| A prop, such as a TV | An object with one plain material. Its `maker`, `model` and `source_url`, the page its size came from, are custom properties when it has them |
 | Hardware with a model | An object with one metal material |
 
 Only solid timber has end grain. Plywood shows its plies on every edge, so

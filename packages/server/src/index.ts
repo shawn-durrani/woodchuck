@@ -14,6 +14,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import {
   VARIATION_ACTIONS,
   variationNamed,
+  propSourcesHold,
   variationsHold,
   variationsOf,
   applyOp,
@@ -1619,7 +1620,7 @@ function isDesign(d: unknown): d is Design {
   if (o.schema !== 1 || typeof o.name !== "string" || !lists.every((k) => Array.isArray(o[k])) || !variationsHold(o)) return false;
   try {
     derive(d as Design);
-    return true;
+    return propSourcesHold(d as Design);
   } catch {
     return false;
   }

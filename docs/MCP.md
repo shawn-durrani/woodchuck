@@ -204,6 +204,11 @@ counted, such as `2 holes, 1 notch`. `woodchuck_read` gives a bevel's sizes,
 its angle and the square edge it leaves. It gives a recess's size, depth,
 face and centre.
 
+A prop's line gives its maker, its model and the page its size came from,
+when it has them. They're in quotes, since they can come from a web page.
+`woodchuck_read` with `file` gives them too. No tool here changes a prop,
+so ask Woodchuck's Claude to with `woodchuck_ask`.
+
 ## Reading the whole design
 
 `woodchuck_read` gives another chat anything the app shows about the

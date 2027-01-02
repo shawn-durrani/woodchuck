@@ -5,10 +5,11 @@
 // A bound is typed as an expression ("450"), or as a face starting with @
 // ("@left_side.right + 2").
 
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import {
   fmt,
   JOINT_LIBRARY,
+  linkHost,
   machiningText,
   stopWords,
   type Axis,
@@ -18,6 +19,7 @@ import {
   type Design,
   type JointType,
   type Panel,
+  type PropField,
 } from "@woodchuck/core";
 import { applyOps } from "../api";
 import { boundText, parseBound } from "../bounds";
@@ -27,7 +29,31 @@ import { Field } from "./Field";
 import { ShapeSection, type Now } from "./ShapeSection";
 
 const AXES: Axis[] = ["x", "y", "z"];
+const PROP_LABEL: [PropField, string][] = [["maker", "maker"], ["model", "model"], ["source_url", "link to the page its size came from"]];
 const AXIS_LABEL: Record<Axis, string> = { x: "x (left → right)", y: "y (floor ↑)", z: "z (back → front)" };
+
+/**
+ * A prop's maker, model and link. The key is whose they are, so picking
+ * another prop starts its fields afresh. Without it, text typed for one
+ * stays in the next one's field when both were empty.
+ */
+export function PropFields({ id, panel, canEdit, errorAt, onSave }: { id: string; panel: Panel; canEdit: boolean; errorAt: (field: string) => ReactNode; onSave: (f: PropField, text: string) => Promise<boolean> }) {
+  return (
+    <div key={id} className="axis prop-source">
+      <div className="axis-fields fields-2">
+        {PROP_LABEL.map(([f, label]) => (
+          <label key={f}>
+            {label}
+            <Field value={panel[f] ?? ""} disabled={!canEdit} invalid={!!errorAt(f)} onSave={(v) => onSave(f, v)} />
+          </label>
+        ))}
+      </div>
+      {PROP_LABEL.map(([f]) => (
+        <Fragment key={f}>{errorAt(f)}</Fragment>
+      ))}
+    </div>
+  );
+}
 
 export function Inspector({
   design,
@@ -112,6 +138,10 @@ export function Inspector({
     return outcome(`${a}.${field}`, r);
   };
 
+  const saveProp = async (f: PropField, text: string): Promise<boolean> =>
+    !!panel && outcome(f, await applyOps([{ op: "update_panel", id: panel.id, [f]: text }], `Change ${panel.id} ${f === "source_url" ? "link" : f}`));
+  const host = linkHost(panel?.source_url);
+
   const dims = (x: { length: number; width: number; thickness: number }) => `${fmt(x.length)} × ${fmt(x.width)} × ${fmt(x.thickness)}`;
 
   return (
@@ -137,6 +167,16 @@ export function Inspector({
               {dims(d.cut)} mm {d.extensions.length > 0 && <span className="muted">(includes joinery)</span>}
             </td>
           </tr>
+          {d.decor && host && (
+            <tr>
+              <th>Size from</th>
+              <td>
+                <a className="prop-link" href={panel!.source_url} target="_blank" rel="noreferrer noopener" title={panel!.source_url} aria-label={`${host}, opens in a new tab`}>
+                  {host}
+                </a>
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
       {isCopy && (
@@ -199,6 +239,7 @@ export function Inspector({
             </div>
           );
         })}
+      {panel && d.decor && <PropFields id={d.id} panel={panel} canEdit={canEdit} errorAt={errorAt} onSave={saveProp} />}
       <div className="row">
         <button className="link" onClick={() => setWhy(!why)}>
           {why ? "Hide the working" : "Show the working"}

@@ -7,6 +7,7 @@ import { gapPartsOf, parse, refsOf, ExprError } from "./expr.js";
 import { changeVariation, VariationError, type VariationAction } from "./variations.js";
 import { derive, jointPartId, OVERALL, OVERALL_NAMES, partRefParts } from "./derive.js";
 import { validateLibraryPart } from "./library.js";
+import { PROP_FIELDS, propField } from "./propSource.js";
 import { askedFinish, FinishError, finishesInside, parseFinishTarget } from "./finishes.js";
 import { EXPOSED, finishExposed } from "./exposed.js";
 import { SPECIES, SPECIES_IDS } from "./species.js";
@@ -549,6 +550,18 @@ function checkPanel(d: Design, p: Panel, before?: Panel): Panel {
     out.tags = p.tags;
   }
   if (p.decor) out.decor = true;
+  for (const f of PROP_FIELDS) {
+    let v: string | undefined;
+    try {
+      v = propField(f, p[f]);
+    } catch (e) {
+      throw new OpError((e as Error).message);
+    }
+    if (v === undefined) continue;
+    if (p.decor) out[f] = v;
+    // A prop made into a real part drops what it was. Anything new is refused.
+    else if (v !== before?.[f]) throw new OpError(`${f} is only for a prop, a part with decor set to true`);
+  }
   if (p.note) out.note = p.note;
   if (p.cuts !== undefined && p.cuts !== null) {
     if (!Array.isArray(p.cuts)) throw new OpError("cuts must be a list");

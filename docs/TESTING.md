@@ -569,6 +569,17 @@ layout of the grain, each finish and fade, and every part of an open drawer
 or door to where the 3D view puts it. The MCP tests hold `woodchuck_blender`
 to the same answer each time. No test runs Blender itself.
 
+### What a prop is
+
+A prop's maker, model and link are tried by every way in: Claude's edits, a
+list of edits, a preview, the window and a file. Each way refuses a link
+that isn't a plain web address, such as a script or one with a sign-in name
+in front of the host. A prop with none of them is held to the same file, the
+same words for another chat and the same Blender object as before. A bad link in
+a file edited by hand is left out of what another chat, Claude and Blender
+read about the design. The web tests hold each prop's fields to starting
+afresh when another is picked.
+
 ### Drawers and doors that open
 
 The core tests open an invented cabinet and a box with a lid. Two stacked

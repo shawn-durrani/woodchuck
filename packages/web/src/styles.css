@@ -2933,6 +2933,15 @@ a.primary-link:hover {
 .axis-fields.fields-2 {
   grid-template-columns: 1fr 1fr;
 }
+.prop-source label:last-child {
+  grid-column: 1 / -1;
+}
+.prop-source input.expr {
+  font-family: inherit;
+}
+.prop-link {
+  overflow-wrap: anywhere;
+}
 .cut-more > summary {
   cursor: pointer;
   margin-top: 6px;
@@ -3560,6 +3569,11 @@ a.primary-link:hover {
     bottom: var(--phone-panels-bottom);
     z-index: 31;
     border-top: 1px solid var(--line);
+  }
+  .app.phone .prop-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
   .app.phone .five-tabs {
     gap: 0;

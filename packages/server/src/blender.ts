@@ -36,6 +36,7 @@ import {
   parseFade,
   parseGrain,
   pieceBox,
+  propSource,
   rawColour,
   solidTriangles,
   speciesOf,
@@ -470,6 +471,7 @@ export function blenderFile(design: Design, ask: OpenAsk | null = null): Blender
       id: p.id,
       size_mm: [size[0], size[2], size[1]].map((v) => Math.round(v * 100) / 100),
       ...(dull ? {} : { material: material?.name ?? p.material, thickness_mm: Math.round(size[AXIS_INDEX[p.thickness_axis]]! * 100) / 100, grain_along: axis[p.grain_axis] }),
+      ...propSource(design.parts.find((x) => x.id === p.source)),
     });
   }
 
