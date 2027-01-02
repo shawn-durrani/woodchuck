@@ -27,7 +27,9 @@ import {
   runChecks,
   speciesOf,
   variationsOf,
+  propSource,
   whatOpens,
+  withGoodProps,
   type DerivedPart,
   type Design,
   type LibraryPart,
@@ -234,7 +236,10 @@ export function designText(s: AppState): string {
     for (const p of d.parts) {
       const size = p.broken ? "can't be worked out" : [p.finished.length, p.finished.width, p.finished.thickness].map((n) => fmt(Math.round(n * 10) / 10)).join(" × ");
       const shape = shapeWords(p, design);
-      const what = p.unverified ? "a stand-in not checked yet" : `${p.material}${p.decor ? ", decor" : ""}${shape ? `, ${shape}` : ""}`;
+      const { maker, model, source_url } = propSource(design.parts.find((x) => x.id === p.source));
+      // The link comes whole, since a cut one opens nothing. It has a limit of its own.
+      const bought = `${maker ? `, maker ${quotedName(maker)}` : ""}${model ? `, model ${quotedName(model)}` : ""}${source_url ? `, size from ${JSON.stringify(source_url)}` : ""}`;
+      const what = p.unverified ? "a stand-in not checked yet" : `${p.material}${p.decor ? ", decor" : ""}${bought}${shape ? `, ${shape}` : ""}`;
       const key = `${p.source}|${size}|${shape}`;
       const g = groups.get(key);
       if (g) g.count++;
@@ -356,7 +361,7 @@ export function readText(s: AppState, what: ReadPart, part?: string): string {
       ].join("\n");
     }
     case "file":
-      return [`${of} file, as JSON:`, JSON.stringify(design)].join("\n");
+      return [`${of} file, as JSON:`, JSON.stringify(withGoodProps(design))].join("\n");
   }
 }
 

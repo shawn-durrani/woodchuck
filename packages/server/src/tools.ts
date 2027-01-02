@@ -27,6 +27,8 @@ import {
   LOOSE_PIECES,
   LibraryError,
   PART_KINDS,
+  propSource,
+  withGoodProps,
   explain,
   explainPart,
   FACES,
@@ -107,6 +109,9 @@ const panelProps: Record<string, Schema> = {
   z: axisSpec("z (back to front)"),
   tags: { type: "array", items: { type: "string" }, description: "Words for grouping, such as carcass or drawer. Plans count parts by tag. wall_mounted counts as supported. runner marks a strip or shelf a drawer slides on, and the checks hold that drawer to running clearance" },
   decor: { type: "boolean", description: "A prop for presentation, left off the cut list" },
+  maker: { type: "string", description: 'A prop\'s maker. "" clears it' },
+  model: { type: "string", description: 'A prop\'s model. "" clears it' },
+  source_url: { type: "string", description: 'The page a prop\'s size came from, only one you read or the woodworker gave you, never from memory. "" clears it' },
   note: { type: "string" },
 };
 
@@ -1110,7 +1115,7 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
         );
         return {
           content: json({
-            design,
+            design: withGoodProps(design),
             param_values: values,
             parts_including_copies: d.parts.length,
             problems: { errors: report.errors, warnings: report.warnings, ready_to_cut: report.ready_to_cut, ...notReady(report) },
@@ -1139,7 +1144,7 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
       case "get_part": {
         const p = d.byId.get(String(input.id));
         if (!p) throw new QueryError(`There's no part "${String(input.id)}"`);
-        return { content: json({ ...summarisePart(p), working: explainPart(d, p.id) }) };
+        return { content: json({ ...summarisePart(p), ...propSource(design.parts.find((x) => x.id === p.source)), working: explainPart(d, p.id) }) };
       }
       case "explain":
         return { content: explain(design, d, String(input.target)).join("\n") };

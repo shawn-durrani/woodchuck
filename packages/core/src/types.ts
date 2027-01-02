@@ -173,6 +173,11 @@ export interface Panel {
   tags?: string[];
   /** Props for presentation. Never on the cut list or plans. */
   decor?: boolean;
+  /** Which product a prop is. Only a prop has these. See propSource.ts. */
+  maker?: string;
+  model?: string;
+  /** The page a prop's size came from. */
+  source_url?: string;
   note?: string;
   /** Edge cuts first, in order, then cutouts, then bevels along what's left, then recesses. With none, the part is its blank. */
   cuts?: PanelCut[];

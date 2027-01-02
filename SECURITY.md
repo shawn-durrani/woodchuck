@@ -126,6 +126,12 @@ boxes, never code, and a test checks it before the pull request can merge.
 Text from the page goes into the pull request inside code spans, so it
 can't mention anyone or link anywhere unasked.
 
+A prop's maker, model and link are held to the same care. The maker and
+model are one short line each. The link has to be a plain `http` or `https`
+address, in a file you open too. Woodchuck shows the host it goes to, and
+saving or showing it fetches nothing. Your click opens it in a new tab,
+which isn't told where you came from.
+
 The names of a design's versions and the labels on its changes are treated
 the same way, since another chat can write them. Woodchuck's Claude reads
 each one on a single line, cut short and in quotes. That holds for the list

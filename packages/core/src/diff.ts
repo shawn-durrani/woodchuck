@@ -167,6 +167,9 @@ const PART_FIELDS: Record<string, string> = {
   thickness_axis: "which way it lies",
   tags: "tags",
   decor: "whether it's decor",
+  maker: "maker",
+  model: "model",
+  source_url: "link to where its size came from",
   note: "note",
   cuts: "shape",
 };
