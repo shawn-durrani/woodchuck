@@ -141,6 +141,7 @@ export function PhotoStage({
   name: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const [aspect, setAspect] = useState<number | null>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
@@ -159,6 +160,16 @@ export function PhotoStage({
     return () => ro.disconnect();
   }, []);
 
+  // The note over the view sits above the bar, whose rows wrap to fit.
+  useEffect(() => {
+    const el = bar.current;
+    const stage = el?.closest<HTMLElement>(".stage");
+    if (!el || !stage) return;
+    const ro = new ResizeObserver(() => stage.style.setProperty("--photo-bar-height", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // As big as fits, in the photo's shape.
   const size = aspect && room.w && room.h ? (room.w / room.h > aspect ? { w: room.h * aspect, h: room.h } : { w: room.w, h: room.w / aspect }) : null;
 
@@ -172,7 +183,7 @@ export function PhotoStage({
           {blendResult && <BlendResult result={blendResult} name={name} onClose={onCloseBlend} onSaved={onSaved} />}
         </div>
       )}
-      <div className="photo-bar">
+      <div className="photo-bar" ref={bar}>
         {error}
         <label title="Match the lens the photo was taken with. Most phone photos are around 50 to 60 degrees">
           Lens

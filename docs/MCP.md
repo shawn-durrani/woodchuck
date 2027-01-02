@@ -103,7 +103,7 @@ that design. Chats with a process each keep their own.
 | `woodchuck_stock` | Reads the cutting plan board by board, or sets the boards and sheets the woodworker already has, the widths and lengths the yard sells and the saw kerf, as one undo step. |
 | `woodchuck_photo` | Works the room photo bar: shows the design in its photo and sets the lens and shadow. The AI blend and removing the photo wait for the woodworker's yes. |
 | `woodchuck_design` | Reads the design in short lines: its parameters, materials, parts with their sizes in mm and their shapes, overall size and problems. |
-| `woodchuck_blender` | Lists what's in the design's file for Blender and links to it, with the drawers and doors shut or open. [BLENDER.md](BLENDER.md) says how to use it. |
+| `woodchuck_blender` | Lists what's in the design's file for Blender and links to it, with the drawers and doors shut or open. It brings the camera of a room photo once the woodworker has lined the piece up with it. [BLENDER.md](BLENDER.md) says how to use it. |
 | `woodchuck_read` | Reads any part of the design as the app shows it: each part's sheet from the workshop drawings, the joints, the cut list, the cutting plan, the drilling and hardware lists, every check, or the design's file. |
 | `woodchuck_picture` | Draws the design, or a waiting preview, in the Finished look, and returns the picture to look at. |
 | `woodchuck_screenshot` | Returns what the open window shows right now, as pictures to look at, with a line saying what they show. |
@@ -477,6 +477,17 @@ is true, as the Print window's With notes tick does. `only` takes `plan`,
 numbered as they'd print. It links to a PDF of what was asked for. Its links
 say when they open only on this computer. `woodchuck_read` gives the part
 sheets in words.
+
+`woodchuck_blender` asks the open windows for the camera of the design's
+room photo, since each browser remembers its own line-up. The first window
+that has the piece lined up gives it. Opening the photo isn't enough. The
+woodworker, or `woodchuck_view` with `turn_degrees` or `zoom`, has to move the
+piece in that photo, for that design. The link holds the camera, so it
+still works once the window closes. It works for that design and photo
+only. The link also carries the photo's stored name, which is the time it
+was added and some random letters. The reply says the photo isn't in the
+file and what size to set in Blender. When there's a photo but no camera,
+it says why.
 
 `woodchuck_screenshot` shows the calling model what the woodworker sees.
 The server asks the open window over its socket, and the window answers

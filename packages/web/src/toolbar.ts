@@ -6,7 +6,7 @@
 // same menus under the same names. Kept free of React so the tests can
 // hold the structure.
 
-import { openAfter, ORBIT_SPEED, type Openable, type OpenNow, type Stands, type ViewCommand } from "@woodchuck/core";
+import { openAfter, ORBIT_SPEED, type Openable, type OpenNow, type PhotoCamera, type Stands, type ViewCommand } from "@woodchuck/core";
 import type { CameraView, Look, PointMode } from "./components/Viewport";
 import { LIGHTINGS, type Lighting } from "./lighting";
 
@@ -74,6 +74,8 @@ export interface ToolbarState {
   inPhoto: boolean;
   /** A room photo is kept with the design. */
   hasPhoto: boolean;
+  /** You've lined the piece up with that photo, so its camera goes in the Blender file. */
+  linedUp: boolean;
   /** The view fills the window, with the chat and panels put away. */
   full: boolean;
   /** The design has no parts yet. */
@@ -318,17 +320,19 @@ export function shareMenu(s: ToolbarState): Control[] {
     {
       id: "share.blender",
       label: "Blender file",
-      tip: s.empty ? `Nothing to send yet. ${NOTHING_YET}` : "Save the piece as a GLB file for Blender, true to size, with its drawers and doors as they are now",
+      tip: s.empty ? `Nothing to send yet. ${NOTHING_YET}` : `Save the piece as a GLB file for Blender, true to size, with its drawers and doors as they are now${s.linedUp ? " and a camera that matches your photo" : ""}`,
       disabled: s.empty,
     },
   ];
 }
 
-/** Where the Blender file downloads from, with what's open in the window open in the file. */
-export function blenderUrl(open: { ids: readonly string[]; amount: number } | null): string {
+/** Where a design's Blender file downloads from, with what's open in the window open in the file, and the camera of the photo it's lined up with. */
+export function blenderUrl(slug: string, open: { ids: readonly string[]; amount: number } | null, camera: PhotoCamera | null = null): string {
   const q = new URLSearchParams(open ? open.ids.map((id): [string, string] => ["open", id]) : []);
   if (open) q.set("amount", String(open.amount));
-  return `/api/blender.glb${q.size ? `?${q}` : ""}`;
+  q.set("slug", slug);
+  if (camera) q.set("camera", JSON.stringify(camera));
+  return `/api/blender.glb?${q}`;
 }
 
 /** Every control the toolbar and its menus hold, by id. */
@@ -498,7 +502,7 @@ export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, opena
 /** The toolbar's view of a window's settings. */
 export function toolbarState(
   v: ViewState,
-  rest: { pointMode: PointMode; hasPhoto: boolean; empty: boolean; ghost?: boolean; exploded?: boolean; nothingOpens?: string | null; nothingToCompare?: Record<Comparing, string | null>; stands?: Stands },
+  rest: { pointMode: PointMode; hasPhoto: boolean; linedUp?: boolean; empty: boolean; ghost?: boolean; exploded?: boolean; nothingOpens?: string | null; nothingToCompare?: Record<Comparing, string | null>; stands?: Stands },
 ): ToolbarState {
   return {
     mode: v.mode,
@@ -510,6 +514,7 @@ export function toolbarState(
     stands: rest.stands ?? "wall",
     inPhoto: v.photo && rest.hasPhoto && v.mode === "3d",
     hasPhoto: rest.hasPhoto,
+    linedUp: !!rest.linedUp,
     full: v.full,
     empty: rest.empty,
     exploded: rest.exploded ?? (v.explode > 0 || v.focusJoint !== null),

@@ -29,10 +29,45 @@ floor is at zero.
 | A drawer or a door | An empty that moves everything on it |
 | A prop, such as a TV | An object with one plain material. Its `maker`, `model` and `source_url`, the page its size came from, are custom properties when it has them |
 | Hardware with a model | An object with one metal material |
+| The camera of a room photo the piece is lined up with | `Photo camera`, standing apart from the piece |
 
 Only solid timber has end grain. Plywood shows its plies on every edge, so
 all its edges share one material. A part with different finishes on
 different faces has a material for each.
+
+## Match your room photo
+
+Line the piece up with a photo of your room, through Share, then Photo, and
+the file brings a camera along. It stands where the photo was taken from,
+with the same lens. With the photo on screen it's the view you're looking
+through. Once the photo is put away, it's the view the photo would come
+back to.
+
+You line a piece up by moving it in the photo, with a drag, a scroll or a
+pinch. Opening a photo isn't enough, and each design and each photo needs
+its own line-up. Without one, the file has no camera.
+
+Your photo never goes in the file. A GLB also can't set the size of
+Blender's picture, so type that in yourself.
+
+1. In the Output properties, set Resolution X and Y to the photo's own
+   size. Woodchuck gives the size when it saves the file, and it's the
+   camera's `resolution_px` custom property.
+2. Pick `Photo camera`, then choose View, Cameras, Set Active Object as
+   Camera.
+3. To see your photo behind the piece as you work, add it to the camera
+   under Background Images. It shows in the viewport only, never in the
+   render.
+4. To have your photo in the finished picture, tick Transparent under Film
+   in the Render properties and save the render as a PNG. Lay that over
+   your photo in any picture editor. They're the same size, so they line up.
+
+At any other shape of picture, the piece is the right height but sits in
+the wrong place from side to side.
+
+Each browser remembers its own line-up, so another chat gets the camera
+only while a Woodchuck window that has it is open. With no such window, the
+reply says why the file has no camera.
 
 ## Put real timber on it
 
@@ -60,7 +95,7 @@ type an angle.
 
 ## What isn't in it
 
-- The room, the lights and the camera. You build those in Blender.
+- The room and the lights. You build those in Blender.
+- Your room photo, even when its camera is there.
 - The joints inside the wood. A housing or a mortise doesn't show, even on
   an open drawer, as in Woodchuck's own 3D view.
-- The grain Woodchuck draws in its Finished look.

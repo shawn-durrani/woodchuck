@@ -5,7 +5,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { readViewCommand, type Openable, type ViewCommand, describeView } from "@woodchuck/core";
+import { readViewCommand, type Openable, type PhotoCamera, type ViewCommand, describeView } from "@woodchuck/core";
 import { Toolbar, type ToolbarActions, type ToolbarMenu } from "../src/components/Toolbar.js";
 import {
   allControls,
@@ -33,6 +33,7 @@ const base: ToolbarState = {
   stands: "wall",
   inPhoto: false,
   hasPhoto: false,
+  linedUp: false,
   full: false,
   empty: false,
   exploded: false,
@@ -185,8 +186,18 @@ describe("one toolbar row", () => {
   });
 
   it("asks for the Blender file with the same drawers and doors open as the window", () => {
-    expect(blenderUrl(null)).toBe("/api/blender.glb");
-    expect(blenderUrl({ ids: ["door_l", "shelf#2"], amount: 0.5 })).toBe("/api/blender.glb?open=door_l&open=shelf%232&amount=0.5");
+    expect(blenderUrl("bench", null)).toBe("/api/blender.glb?slug=bench");
+    expect(blenderUrl("bench", { ids: ["door_l", "shelf#2"], amount: 0.5 })).toBe("/api/blender.glb?open=door_l&open=shelf%232&amount=0.5&slug=bench");
+  });
+
+  it("asks for the photo's camera in the Blender file, and its tip says so only once the piece is lined up", () => {
+    // Issue #214.
+    const camera = { photo: "1700000000000-abc123.jpg", eye_mm: [1, 2, 3], target_mm: [0, 0.5, 0], lens_degrees: 55, width_px: 4000, height_px: 3000 } as PhotoCamera;
+    const q = new URL(blenderUrl("bench", null, camera), "http://127.0.0.1").searchParams;
+    expect([q.get("slug"), JSON.parse(q.get("camera")!)]).toEqual(["bench", camera]);
+    const tip = (linedUp: boolean) => allControls({ ...base, inPhoto: true, hasPhoto: true, linedUp }).get("share.blender")!.tip;
+    expect(tip(true)).toMatch(/and a camera that matches your photo$/);
+    expect(tip(false)).not.toContain("photo");
   });
 
   it("puts each shortcut in its control's tooltip", () => {

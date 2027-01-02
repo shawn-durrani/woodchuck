@@ -37,6 +37,7 @@ import type { Row, RowPiece } from "../row";
 import { facesOf, NO_TOUCH_BOX, partsInRect, touchBox, type FingerEvent, type TouchBox } from "../select";
 import { autoFit, closeUp, frameStands, framing, standOff, type FitMemory, type FitReason } from "../autofit";
 import { orbitStep, turnAround } from "../orbit";
+import { holdLineUp, type LiveLineUp } from "../photoCamera";
 import { lookKey, makeWoodMaterial, setWood, woodLookOf, type WoodLook } from "../wood";
 import { useScene, type SceneColours } from "../theme";
 import { PhotoLights, type Lighting } from "./Lights";
@@ -405,7 +406,7 @@ const DIRS: Record<CameraView, [number, number, number]> = {
  * taken with, and the last line-up, remembered in this browser so a reload
  * doesn't lose it.
  */
-function PhotoCamera({ fov, memoryKey }: { fov: number; memoryKey: string }) {
+function PhotoCamera({ fov, memoryKey, live }: { fov: number; memoryKey: string; live: React.MutableRefObject<LiveLineUp | null> }) {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const controls = useThree((s) => s.controls) as OrbitControlsImpl | null;
   useEffect(() => {
@@ -414,26 +415,13 @@ function PhotoCamera({ fov, memoryKey }: { fov: number; memoryKey: string }) {
   }, [camera, fov]);
   useEffect(() => {
     if (!controls) return;
-    try {
-      const saved = JSON.parse(localStorage.getItem(memoryKey) ?? "null") as { position: number[]; target: number[] } | null;
-      if (saved?.position?.length === 3 && saved.target?.length === 3) {
-        camera.position.set(saved.position[0]!, saved.position[1]!, saved.position[2]!);
-        controls.target.set(saved.target[0]!, saved.target[1]!, saved.target[2]!);
-        controls.update();
-      }
-    } catch {
-      // Nothing saved, or storage refused: keep the usual view.
-    }
-    const save = () => {
-      try {
-        localStorage.setItem(memoryKey, JSON.stringify({ position: camera.position.toArray(), target: controls.target.toArray() }));
-      } catch {
-        // Storage refused: the line-up just won't be remembered.
-      }
+    const held = holdLineUp(memoryKey, camera, controls as never);
+    live.current = held.live;
+    return () => {
+      held.stop();
+      if (live.current === held.live) live.current = null;
     };
-    controls.addEventListener("end", save);
-    return () => controls.removeEventListener("end", save);
-  }, [camera, controls, memoryKey]);
+  }, [camera, controls, memoryKey, live]);
   return null;
 }
 
@@ -1260,7 +1248,7 @@ export function Viewport({
    * Placing the design in a photo: the canvas is see-through so the photo
    * behind it shows, with this lens, shadow strength and remembered line-up.
    */
-  photo?: { fov: number; shadow: number; memoryKey: string } | null;
+  photo?: { fov: number; shadow: number; memoryKey: string; live: React.MutableRefObject<LiveLineUp | null> } | null;
   /**
    * Frame the model again by itself on a design switch, a resize, or when a
    * change takes it past the frame. Never while lining it up with a photo.
@@ -1591,7 +1579,7 @@ export function Viewport({
         rig={rig}
         following={following}
       />
-      {photo && <PhotoCamera fov={photo.fov} memoryKey={photo.memoryKey} />}
+      {photo && <PhotoCamera fov={photo.fov} memoryKey={photo.memoryKey} live={photo.live} />}
       <ApiBridge apiRef={apiRef} roomLight={roomLight} rig={rig} placed={placed} />
     </Canvas>
     {mode === "box" && (

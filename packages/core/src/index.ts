@@ -26,6 +26,7 @@ export * from "./variations.js";
 export * from "./exposed.js";
 export * from "./jointExamples.js";
 export * from "./viewCommand.js";
+export * from "./photoCamera.js";
 export * from "./drawings.js";
 export * from "./runners.js";
 export * from "./slides.js";

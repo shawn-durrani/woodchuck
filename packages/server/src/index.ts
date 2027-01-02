@@ -37,6 +37,7 @@ import {
   OpError,
   openableNamed,
   paperFromParams,
+  readPhotoCamera,
   readViewCommand,
   recordConsoleOps,
   renderView,
@@ -49,6 +50,7 @@ import {
   cuttingPlan,
   drawingsFileName,
   type Op,
+  type PhotoCamera,
   STANDS,
   type Stands,
   type ViewCommand,
@@ -139,6 +141,8 @@ function webBuild(): string {
 const LIBRARY_DIR = path.resolve(ROOT, process.env.WOODCHUCK_LIBRARY_DIR || "library/parts");
 /** How long a screenshot waits for the window to answer. */
 const SHOT_WAIT_MS = 8_000;
+/** How long a Blender file waits for a window to say where its room photo's camera is. */
+const CAMERA_WAIT_MS = 6_000;
 /** A window's answer to a screenshot: its pictures, and what it shows in words. */
 interface ShotAnswer {
   images: { media_type: "image/jpeg"; data: string }[];
@@ -219,6 +223,8 @@ export function createApp(opts: {
   const renderSockets = new WeakSet<WebSocket>();
   /** Screenshot requests waiting on a window's answer, by id. */
   const shots = new Map<string, (a: ShotAnswer) => void>();
+  /** Requests for a room photo's camera waiting on the windows, by id. Each window's answer goes to one, null when it has none to give. */
+  const cameraAsks = new Map<string, (slug: unknown, camera: PhotoCamera | null) => void>();
   /** The session a tailnet socket opened with, as its hash. A loopback socket has none. */
   const socketSessions = new WeakMap<WebSocket, string>();
   /** A socket whose session has ended is closed, and the page locks itself. */
@@ -512,12 +518,50 @@ export function createApp(opts: {
   /** What a change did to the problems, on lines of its own after the rest of a reply. */
   const did = (before: Design) => effectText(before, store.project.design).replace(/^(?=.)/, "\n");
 
+  const openWindows = () => [...sockets].filter((ws) => ws.readyState === ws.OPEN && !renderSockets.has(ws));
+
   /** Sends a change of view to every open window, and says how many there are. */
   function showInWindows(view: ViewCommand): number {
-    const windows = [...sockets].filter((ws) => ws.readyState === ws.OPEN && !renderSockets.has(ws));
+    const windows = openWindows();
     const msg = JSON.stringify({ type: "view", view });
     for (const ws of windows) ws.send(msg);
     return windows.length;
+  }
+
+  /** A photo's camera for a design, checked, with a photo the design still has. */
+  function cameraFor(project: Project, sent: unknown): PhotoCamera {
+    const camera = readPhotoCamera(sent);
+    if (camera.photo !== project.backdrop || !project.referencePath(camera.photo)) throw new OpError("That camera matches a room photo this design doesn't have now. Get the Blender file again");
+    return camera;
+  }
+
+  /**
+   * The camera of the open design's room photo, from the first open window
+   * that has the piece lined up with it, or why there isn't one. Only the
+   * windows know it, since each browser remembers its own line-up.
+   */
+  async function askPhotoCamera(project: Project): Promise<{ camera: PhotoCamera } | { without: string }> {
+    const windows = openWindows();
+    if (!windows.length) return { without: "this design has a room photo, but no Woodchuck window is open to say where its camera is." };
+    const id = randomUUID();
+    let left = windows.length;
+    let timer: NodeJS.Timeout | undefined;
+    const found = await new Promise<PhotoCamera | "none" | "late">((resolve) => {
+      cameraAsks.set(id, (slug, camera) => {
+        left--;
+        // Another design's camera, or another photo's, is no use here.
+        if (camera && slug === project.slug && camera.photo === project.backdrop) resolve(camera);
+        else if (left <= 0) resolve("none");
+      });
+      timer = setTimeout(() => resolve("late"), CAMERA_WAIT_MS);
+      const msg = JSON.stringify({ type: "photo_camera", id });
+      for (const ws of windows) ws.send(msg);
+    });
+    clearTimeout(timer);
+    cameraAsks.delete(id);
+    if (found === "late") return { without: "this design has a room photo, but the Woodchuck window didn't say in time where its camera is. It may be asleep in a background tab." };
+    if (found === "none") return { without: "this design has a room photo, but the piece isn't lined up with it in an open Woodchuck window. The woodworker does that with Share, then Photo." };
+    return { camera: found };
   }
 
   /** Says a request was for a design that isn't open, naming both, by slug too when they share a name. */
@@ -695,8 +739,16 @@ export function createApp(opts: {
           res.writeHead(200, { "content-type": "image/png", "x-sheet-said": encodeURIComponent(said), "x-design": encodeURIComponent(project.slug) });
           return res.end(sheetPng(one));
         }
-        case "GET /api/mcp/blender":
-          return json(200, { text: blenderSays(project.design.name, blenderFile(project.design, openAsked(url.searchParams))), slug: project.slug });
+        case "GET /api/mcp/blender": {
+          const ask = openAsked(url.searchParams);
+          // Asked for by name, so a chat app that can't pass the camera on in its link is never told there's one.
+          const photo = url.searchParams.get("photo_camera") === "1" && project.backdrop ? await askPhotoCamera(project) : null;
+          // Another design can open while the windows answer.
+          if (store.project.slug !== project.slug) throw new OtherDesign(meantFor(project.slug), false);
+          const camera = photo && "camera" in photo ? cameraFor(store.project, photo.camera) : null;
+          const file = blenderFile(store.project.design, ask, camera);
+          return json(200, { text: blenderSays(store.project.design.name, file, photo && "without" in photo ? photo.without : null), slug: store.project.slug, ...(camera ? { camera } : {}) });
+        }
         case "POST /api/mcp/params": {
           const b = await mine();
           const caller = callerOf(b);
@@ -830,7 +882,7 @@ export function createApp(opts: {
         // first to answer is sent back. It only reads.
         case "POST /api/screenshot": {
           const withPhoto = (await body()).with_photo === true;
-          const windows = [...sockets].filter((ws) => ws.readyState === ws.OPEN && !renderSockets.has(ws));
+          const windows = openWindows();
           if (!windows.length) return json(200, { ok: true, windows: 0, images: [], shows: "" });
           const id = randomUUID();
           const answer = new Promise<ShotAnswer>((resolve) => shots.set(id, resolve));
@@ -849,6 +901,19 @@ export function createApp(opts: {
           if (!done) return json(200, { ok: true, late: true });
           const images = (Array.isArray(b.images) ? b.images : []).filter((i) => i && i.media_type === "image/jpeg" && typeof i.data === "string").slice(0, 3);
           done({ images, shows: String(b.shows ?? "").slice(0, 2000) });
+          return json(200, { ok: true });
+        }
+        // Where a window has its room photo's camera, or that it has none.
+        case "POST /api/photo-camera/answer": {
+          const b = await body();
+          const done = cameraAsks.get(String(b.id ?? ""));
+          if (!done) return json(200, { ok: true, late: true });
+          let camera: PhotoCamera | null = null;
+          try {
+            if (b.camera) camera = readPhotoCamera(b.camera);
+          } finally {
+            done(b.slug, camera);
+          }
           return json(200, { ok: true });
         }
         // A picture of the open design, saved with its renders, for places
@@ -1378,7 +1443,21 @@ export function createApp(opts: {
         }
         // The design for Blender, with the drawers and doors asked for open.
         case "GET /api/blender.glb": {
-          const { glb } = blenderFile(project.design, openAsked(url.searchParams));
+          // The window names its design, and so does a link with a camera, since each is made for that one.
+          const slug = url.searchParams.get("slug");
+          if (slug !== null && slug !== project.slug) throw new OtherDesign(meantFor(slug), !store.list().some((p) => p.slug === slug));
+          const sent = url.searchParams.get("camera");
+          if (sent !== null && slug === null) return fail(400, "A camera needs the slug of the design it's for");
+          let camera: PhotoCamera | null = null;
+          if (sent !== null) {
+            try {
+              camera = cameraFor(project, JSON.parse(sent));
+            } catch (e) {
+              if (e instanceof SyntaxError) return fail(400, "camera takes JSON");
+              throw e;
+            }
+          }
+          const { glb } = blenderFile(project.design, openAsked(url.searchParams), camera);
           res.writeHead(200, {
             "content-type": "model/gltf-binary",
             "content-disposition": `attachment; filename="${project.slug}.glb"`,

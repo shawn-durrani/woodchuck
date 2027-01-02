@@ -405,6 +405,13 @@ laid out in metres along the grain. The wood the Finished look draws is
 worked out on the graphics chip as it's shown, and a file can't carry that,
 so each material is the finish's flat colour for a real photo to go on.
 
+A piece lined up with a room photo brings the photo's camera, and never the
+photo. The line-up is about how one browser shows the piece, so it stays
+there and out of the design. The window sends the camera with its own
+download. For another chat, the server asks the open windows, as it does
+for a screenshot. It checks every field, and refuses a camera for another
+design or a photo the design doesn't have now.
+
 ## A Domino mortise is set out by its centre
 
 A Domino joiner lines up on a pencil mark at the centre of its mortise,
