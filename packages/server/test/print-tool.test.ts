@@ -84,7 +84,7 @@ describe("open_print", () => {
     const steps = runTool("open_print", { sheets: ["assembly"] }, ctx(1, opened));
     expect(runTool("open_print", { sheets: ["assembly"] }, ctx(1, opened))).toEqual(steps);
     expect(opened.slice(-2)).toEqual([["assembly"], ["assembly"]]);
-    expect(steps.content).toContain("ticked: the order to put it together and the drawer slide positions.");
+    expect(steps.content).toContain("ticked: what to do before the glue goes on, the order to put it together and the drawer slide positions.");
     runTool("open_print", { sheets: "plan" }, ctx(1, opened));
     expect(opened.at(-1)).toEqual(["plan"]);
   });

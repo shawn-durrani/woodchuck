@@ -13,6 +13,7 @@ import { fmt } from "./expr.js";
 import { whatOpens } from "./open.js";
 import { keepsOutline } from "./profile.js";
 import { carriedBy } from "./slideCount.js";
+import { insideConvex, segmentDistance, type Loop, type Pt } from "./shape.js";
 import { runOf, standsAlong } from "./slides.js";
 import { AXES, AXIS_FACES, type Axis, type Face } from "./types.js";
 
@@ -126,6 +127,24 @@ function makersHoles(h: DerivedHardware): { high: number; back: number[]; more?:
   return { high, back, ...(more.length ? { more: { back: more, when: read[3]!.toLowerCase() } } : {}) };
 }
 
+/** How near a slide's screw can come to the side of a recess, and the least wood it needs in front of one cut from the other face. */
+const SCREW_CLEAR_MM = 5;
+const SCREW_DEEP_MM = 16;
+
+/** Whether a part has sound wood for a line of screws: its outline is its blank's, and none of them meets a recess. */
+function woodFor(p: DerivedPart, face: Face, along: Axis, out: number, up: number, back: number[]): boolean {
+  const pr = p.profile;
+  if (!pr?.cuts.length) return true;
+  if (pr.cuts.some((c) => c.kind !== "recess")) return false;
+  const thick = hi(p.nominal, p.thickness_axis) - lo(p.nominal, p.thickness_axis);
+  const spots = back.map((x): Pt => {
+    const at = { y: lo(p.box, "y") + up, [along]: out > 0 ? hi(p.box, along) - x : lo(p.box, along) + x } as Record<Axis, number>;
+    return [at[pr.u] - lo(p.nominal, pr.u), at[pr.v] - lo(p.nominal, pr.v)];
+  });
+  const clear = (q: Pt, loop: Loop) => insideConvex(q, loop) <= 0 && loop.every((c, i) => segmentDistance(q, q, c, loop[(i + 1) % loop.length]!) >= SCREW_CLEAR_MM);
+  return (pr.recesses ?? []).every((r) => (r.side !== face && thick - r.depth_mm >= SCREW_DEEP_MM) || spots.every((q) => clear(q, r.points_mm)));
+}
+
 /** Where every drawer slide in the piece goes. Null when it has none. */
 export function slidePositions(d: DeriveResult): SlidePositions | null {
   const slides = d.hardware.filter((h) => h.kind === "drawer_slide");
@@ -154,7 +173,7 @@ export function slidePositions(d: DeriveResult): SlidePositions | null {
     const drawer = carriedBy(h, drawers)[0];
     const out = (drawer?.slide_mm?.[AXIS_INDEX[along]] ?? 1) < 0 ? -1 : 1;
     const fixedTo = new Set<string>();
-    const onCabinet: { row: SlidePart; place: SlidePlace; up: number; back: number; box: Box; cut: boolean }[] = [];
+    const onCabinet: { row: SlidePart; place: SlidePlace; up: number; back: number; box: Box; on: DerivedPart }[] = [];
     for (const p of live) {
       if (!standsAlong(p, along)) continue;
       const t = p.thickness_axis;
@@ -187,25 +206,26 @@ export function slidePositions(d: DeriveResult): SlidePositions | null {
             ...(drawer ? { drawer: drawer.label } : {}),
           };
           row.places.push(place);
-          if (drawer && !moving.has(p.id)) onCabinet.push({ row, place, up, back, box: b, cut: !!p.profile?.cuts.length });
+          if (drawer && !moving.has(p.id)) onCabinet.push({ row, place, up, back, box: b, on: p });
         }
       }
     }
     // The maker's holes are for the cabinet, and are measured from the whole
     // slide. So they're given only where one part of the cabinet carries it,
     // by a box that reaches the slide's own underside and front end. A part
-    // with cuts gets none, since a hole could land where the wood is gone or thin.
+    // with a slope, a cutout or a bevel gets none, and neither does one with a
+    // recess a hole would meet, since the wood there is gone or thin.
     // Nor does one joined to nothing, which may be a drawer's side still to be joined.
     const maker = makersHoles(h);
     const [only, ...others] = onCabinet;
     const fixed = connected.filter((p) => standsAlong(p, along) && !moving.has(p.id)).length;
-    if (maker && only && !others.length && fixed <= 1 && !only.cut && joined.has(only.row.part)) {
+    if (maker && only && !others.length && fixed <= 1 && joined.has(only.row.part)) {
       const { row, box } = only;
       const whole = h.boxes.every((b) => lo(b, "y") >= lo(box, "y") - SAME_MM && (out > 0 ? hi(b, along) <= hi(box, along) + SAME_MM : lo(b, along) >= lo(box, along) - SAME_MM));
       const long = Math.max(...h.boxes.map((b) => hi(b, along))) - Math.min(...h.boxes.map((b) => lo(b, along)));
       const up = roundCut(only.up + maker.high);
       const all = [...maker.back, ...(maker.more?.back ?? [])];
-      if (whole && up > 0 && up < row.high_mm && all.every((x) => x < long && only.back + x > 0 && only.back + x < row.deep_mm)) {
+      if (whole && up > 0 && up < row.high_mm && all.every((x) => x < long && only.back + x > 0 && only.back + x < row.deep_mm) && woodFor(only.on, row.face, along, out, up, all.map((x) => only.back + x))) {
         const from = (list: number[]) => list.map((x) => roundCut(only.back + x));
         only.place.holes = { up_mm: up, back_mm: from(maker.back), ...(maker.more ? { more: { back_mm: from(maker.more.back), when: maker.more.when } } : {}) };
       }

@@ -33,3 +33,4 @@ export * from "./slideCount.js";
 export * from "./fixings.js";
 export * from "./slidePositions.js";
 export * from "./assembly.js";
+export * from "./stages.js";

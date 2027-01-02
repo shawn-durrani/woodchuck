@@ -30,6 +30,10 @@ export interface SolvedRecess {
   points_mm: Pt[];
   /** A round one's true centre and size, from its expressions. */
   circle?: { centre_mm: Pt; diameter_mm: number };
+  /** What it's for, in the design's own words. */
+  note?: string;
+  /** It's cut once the glue is dry. */
+  after_glue?: boolean;
 }
 
 /** Wood thinner than this at a recess's floor or beside its wall gets a warning, in mm. */
@@ -171,7 +175,7 @@ export function solveRecesses(ctx: RecessContext): { recesses: SolvedRecess[]; c
       ctx.problem("warning", "cut_thin", cut.id, `it leaves only ${mm(wall.mm)} mm of wood between its side and ${wall.what}. Under ${RECESS_WEB_MM} mm can break out, so move it over if you can`, trace);
     }
     return [
-      { id: cut.id, side: cut.side, depth_mm: depth.value, points_mm: loop, ...(shape.circle ? { circle: shape.circle } : {}) },
+      { id: cut.id, side: cut.side, depth_mm: depth.value, points_mm: loop, ...(shape.circle ? { circle: shape.circle } : {}), ...(cut.note ? { note: cut.note } : {}), ...(cut.after_glue ? { after_glue: true } : {}) },
       { id: cut.id, kind: "recess", text: shape.recess(`${mm(depth.value)} mm deep in the ${cut.side} face`), trace },
     ];
   }
@@ -271,10 +275,11 @@ function reachesHole(p: Recessed, r: SolvedRecess, from: number[], to: number[],
 /** The same warnings a bevel gives, for each recess that takes wood from where two parts meet, from a joint's cuts or from round its fasteners. */
 export function recessJointIssues(joints: DerivedJoint[], byId: Map<string, DerivedPart>, issues: DeriveIssue[]): void {
   takenJointIssues(joints, byId, issues, "recess", (p) =>
+    // One cut after the glue goes through a finished joint on purpose, though it still can't meet a screw.
     (p.profile?.recesses ?? []).map((r) => ({
       id: r.id,
-      reaches: (box) => reaches(p, r, box),
-      takesAll: (box) => recessedAway(p, box),
+      reaches: (box) => !r.after_glue && reaches(p, r, box),
+      takesAll: (box) => !r.after_glue && recessedAway(p, box),
       reachesHole: (from, to, diameter_mm) => reachesHole(p, r, from, to, diameter_mm),
     })),
   );

@@ -144,6 +144,7 @@ const CUTOUT_HELP =
   `Example, a toe kick in a side whose thickness runs along x: {"id": "side_l", "cut": "kick", "shape": "rect", "y": {"start": {"face": "side_l.bottom"}, "size": "kick_height"}, "z": {"end": {"face": "side_l.front"}, "size": "kick_depth"}}. ` +
   `For a recess, such as a hinge cup or a pocket for a latch, give depth and side too: how far in it goes and the broad face it's cut from. ` +
   `Example, a 35 mm hinge cup 13 deep in a door's back: {"id": "door", "cut": "cup_top", "shape": "circle", "centre": {"x": {"face": "door.left", "offset": "22"}, "y": {"face": "door.top", "offset": "-100"}}, "diameter": "35", "depth": "13", "side": "back"}. A recess stays inside its face, clear of its other cuts, and hardware may sit in it. ` +
+  `Draw the holes bought hardware needs the same way, such as shelf pin holes and a hinge plate's pilot holes, from the maker's figures, so they print on the sheet of the part they go in. A drawer slide's come from its spec. ` +
   `The box stays the blank you cut from, and joints need uncut wood where their parts meet. A cut on an array's original repeats on every copy.`;
 
 const BEVEL_HELP =
@@ -187,7 +188,7 @@ const PRINTS: Record<DrawingPart, string> = {
   plan: "the cutting plan",
   parts: "the part drawings",
   lists: "the cut, drilling and hardware lists",
-  assembly: "the order to put it together and the drawer slide positions",
+  assembly: "what to do before the glue goes on, the order to put it together and the drawer slide positions",
 };
 
 export const TOOLS: Tool[] = [
@@ -391,7 +392,8 @@ export const TOOLS: Tool[] = [
         diameter: expr("A circle's diameter in mm"),
         depth: expr("For a recess, how far in from side it goes, in mm, less than the thickness. Leave depth and side both out to cut right through"),
         side: { type: "string", enum: [...FACES], description: "For a recess, the broad face it's cut from, on the panel's thickness axis. The other face stays whole" },
-        note: { type: "string", description: "What it's for, in a few words" },
+        after_glue: { type: "boolean", description: "For a recess to cut once the glue is dry, such as a hole drilled through a finished joint" },
+        note: { type: "string", description: "What it's for, in a few words, such as Shelf pins. The part's sheet prints it" },
       },
       ["id", "cut", "shape"],
     ),

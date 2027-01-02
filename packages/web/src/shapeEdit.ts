@@ -59,6 +59,8 @@ export interface EdgeFields {
 export interface RecessFields {
   depth?: string;
   side?: Face;
+  /** Kept as it was, since it has no box. */
+  after_glue?: boolean;
 }
 export interface CircleFields extends RecessFields {
   kind: "circle";
@@ -231,7 +233,7 @@ export function fieldsOf(cut: PanelCut, panel: Pick<Panel, "thickness_axis">): C
   }
   if (cut.kind === "bevel") return { kind: "bevel", edge: cut.edge, side: cut.side, across: cut.across, down: cut.down, note };
   const axes = faceAxesOf(panel);
-  const recess: RecessFields = isRecess(cut) ? { depth: cut.depth, side: cut.side } : {};
+  const recess: RecessFields = isRecess(cut) ? { depth: cut.depth, side: cut.side, ...(cut.after_glue ? { after_glue: true } : {}) } : {};
   if (cut.shape === "circle") {
     return { kind: "circle", centre: Object.fromEntries(axes.map((a) => [a, boundText(cut.centre?.[a])])), diameter: cut.diameter ?? "", note, ...recess };
   }
@@ -262,8 +264,8 @@ export function withField(f: CutFields, key: string, text: string): CutFields {
   if (f.kind === "edge") return key === "edge" ? f : { ...f, [key]: text };
   if (f.kind === "bevel") return key === "across" || key === "down" ? { ...f, [key]: text } : f;
   if (key === "depth") {
-    const { depth: _depth, side, ...rest } = f;
-    return text.trim() ? { ...rest, depth: text, side: side ?? broadFaces(f)[0] } : rest;
+    const { depth: _depth, side, after_glue, ...rest } = f;
+    return text.trim() ? { ...rest, depth: text, side: side ?? broadFaces(f)[0], ...(after_glue ? { after_glue } : {}) } : rest;
   }
   if (f.kind === "circle") {
     if (head === "centre" && tail) return { ...f, centre: { ...f.centre, [tail]: text } };
@@ -330,6 +332,7 @@ export function opOf(panelId: string, cutId: string, f: CutFields): Op {
   if ("depth" in f && f.depth?.trim()) {
     op.depth = f.depth.trim();
     op.side = f.side;
+    if (f.after_glue) op.after_glue = true;
   }
   if (f.note.trim()) op.note = f.note.trim();
   return op as Op;

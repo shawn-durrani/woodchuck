@@ -328,8 +328,8 @@ export function readText(s: AppState, what: ReadPart, part?: string): string {
       return [
         `${of} drilling list. Centres are measured as on each part's sheet:`,
         ...rows.map((r) => {
-          const depth = r.through ? "right through" : r.holes === "pocket holes" ? "set by the jig" : `${fmt(r.depth_mm)} deep`;
-          return `- ${r.row}. ${r.part} ×${r.qty}: ${r.count} ${r.holes} each for ${r.with}, Ø${fmt(r.diameter_mm)}, ${depth}, in the ${r.face}. Centres: ${r.centres.join("; ")}.`;
+          const depth = r.through ? "right through" : r.holes === "pocket holes" ? "set by the jig" : r.depth_mm === null ? "to suit the maker's screw" : `${fmt(r.depth_mm)} deep`;
+          return `- ${r.row}. ${r.part} ×${r.qty}: ${r.count} ${r.holes} each${r.with ? ` for ${r.with}` : ""}${r.diameter_mm === null ? "" : `, Ø${fmt(r.diameter_mm)}`}, ${depth}, in the ${r.face}. Centres: ${r.centres.join("; ")}.`;
         }),
       ].join("\n");
     }

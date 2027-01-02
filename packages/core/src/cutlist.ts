@@ -225,7 +225,9 @@ export function cutList(design: Design, d: DeriveResult): CutList {
     const W = r1(p.cut.width);
     const T = r1(p.cut.thickness);
     const shape = p.profile?.cuts.map((c) => c.text) ?? [];
-    const key = [p.material, L, W, T, ...machining, ...(p.profile ? ["shape", shapeKey(p), ...shape] : [])].join("|");
+    // What a recess is for, and whether it waits for the glue, prints once for the row.
+    const why = (p.profile?.recesses ?? []).filter((r) => r.note || r.after_glue).map((r) => JSON.stringify([r.points_mm, r.side, r.note ?? "", !!r.after_glue]));
+    const key = [p.material, L, W, T, ...machining, ...(p.profile ? ["shape", shapeKey(p), ...shape, ...why.sort()] : [])].join("|");
     const row = groups.get(key);
     if (row) {
       row.qty++;

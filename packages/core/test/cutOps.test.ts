@@ -99,7 +99,7 @@ describe("set_cutout", () => {
     );
     expect(refused(base(), { ...pull, diameter: undefined } as Op)).toBe("front cut pull needs a diameter");
     expect(refused(base(), { ...pull, shape: "star" } as unknown as Op)).toBe('front cut pull shape "star" isn\'t allowed. Use one of: rect, circle');
-    expect(refused(base(), { ...pull, radius: "3" } as Op)).toBe("radius isn't a field of a circle cutout. Its fields: shape, centre, diameter, depth, side, note");
+    expect(refused(base(), { ...pull, radius: "3" } as Op)).toBe("radius isn't a field of a circle cutout. Its fields: shape, centre, diameter, depth, side, after_glue, note");
   });
 
   it("won't swap a cut's kind under the same id", () => {

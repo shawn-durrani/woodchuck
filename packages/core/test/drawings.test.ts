@@ -66,7 +66,7 @@ describe("workshop drawings", () => {
   });
 
   it("makes a sheet for each cut-list row, then the cut list, the cutting plan, the drilling and hardware lists, and how it goes together", () => {
-    expect(sheets.map((s) => s.kind)).toEqual(["arrangement", ...Array(12).fill("part"), "cut list", ...Array(6).fill("cutting plan"), "drilling", "hardware", "assembly", "assembly", "slides"]);
+    expect(sheets.map((s) => s.kind)).toEqual(["arrangement", ...Array(12).fill("part"), "cut list", ...Array(6).fill("cutting plan"), "drilling", "hardware", "before glue", "assembly", "assembly", "slides"]);
     expect(sheets.every((s) => s.paper === "A4")).toBe(true);
   });
 

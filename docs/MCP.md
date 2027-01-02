@@ -267,8 +267,9 @@ photo, `explode` and `focus_joint` can't go with `open`.
 
 `woodchuck_view` with `print` opens the window's Print window with what you
 name ticked: `plan` for the cutting plan, `parts` for the part drawings,
-`lists` for the cut, drilling and hardware lists and `assembly` for the
-order to put it together and the slide positions. `print` as `"close"`
+`lists` for the cut, drilling and hardware lists and `assembly` for what
+to do before the glue goes on, the order to put it together and the slide
+positions. `print` as `"close"`
 closes it. Sending either twice changes nothing more.
 
 ## Opening a tab
