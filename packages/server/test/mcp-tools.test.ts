@@ -427,9 +427,10 @@ describe("woodchuck_set_param and woodchuck_design", () => {
   const post = (p: string, body: unknown) =>
     fetch(`${process.env.WOODCHUCK_URL}${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-  // Each test starts on a fresh record console, the invented example the app ships.
+  // Each test starts on a fresh record console, the invented example the app ships, and reads it, as a change is for the design last read.
   beforeEach(async () => {
     expect((await post("/api/projects", { name: "Record console", example: "record_console" })).status).toBe(200);
+    await tool("woodchuck_design");
   });
 
   it("lists both, and tells the calling model to say a size back before changing it", async () => {
@@ -541,7 +542,7 @@ describe("woodchuck_set_param and woodchuck_design", () => {
     const before = await state();
     const big = await tool("woodchuck_set_param", { params: [{ name: "top_length", value_mm: 1500 }] });
     expect(big.text).toBe(
-      'Nothing changed yet. This change needs the woodworker\'s yes first, in case a number was misheard: top_length from 2040 mm to 1500 mm, 26% less. Say it back to them, such as "Top length from 2040 mm to 1500 mm, is that right?", and once they say yes, call again with the same values and confirmed true.',
+      'Nothing changed yet. This change to "Record console" needs the woodworker\'s yes first, in case a number was misheard: top_length from 2040 mm to 1500 mm, 26% less. Say it back to them, such as "Top length from 2040 mm to 1500 mm, is that right?", and once they say yes, call again with the same values and confirmed true.',
     );
     expect((await tool("woodchuck_set_param", { params: [{ name: "top_length", value_mm: 1630 }] })).text).toMatch(/^Nothing changed yet\..*20% less/);
     expect((await tool("woodchuck_set_param", { params: [{ name: "front_gap", value_mm: 0 }] })).text).toMatch(
@@ -852,7 +853,7 @@ describe("woodchuck_drawings, woodchuck_photo and woodchuck_history", () => {
     // There's no OpenAI key in the tests, so the blend says so before asking for a yes.
     expect((await tool("woodchuck_photo", { blend: true, confirmed: true })).text).toBe("Nothing changed. The AI blend needs an OpenAI API key in Woodchuck's .env file.");
     expect((await tool("woodchuck_photo", { remove: true })).text).toBe(
-      "Nothing changed yet. Removing the room photo takes it off this design. Ask the woodworker, then call again with confirmed true.",
+      `Nothing changed yet. Removing the room photo takes it off "${(await state()).design.name}". Ask the woodworker, then call again with confirmed true.`,
     );
     expect((await tool("woodchuck_photo", { remove: true, confirmed: true })).text).toBe("Removed the room photo from this design.");
     expect((await tool("woodchuck_photo", { remove: true, confirmed: true })).text).toBe("There's no room photo with this design, so there's nothing to remove.");
@@ -865,11 +866,12 @@ describe("woodchuck_drawings, woodchuck_photo and woodchuck_history", () => {
     const before = (await state()).versions[0]!;
     await post("/api/ops", { ops: [{ op: "set_param", name: "history_b", expr: "20", unit: "mm" }], label: "Set history_b" });
     const list = (await tool("woodchuck_history", { action: "list" })).text;
-    expect(list).toMatch(/^Versions of the open design, newest first, by id:\n- [0-9a-f]{7}: /);
+    const called = (await state()).design.name;
+    expect(list).toMatch(new RegExp(`^Versions of "${called}", the open design, newest first, by id:\\n- [0-9a-f]{7}: `));
     expect(list).toContain(`- ${before.sha.slice(0, 7)}: "${before.message}", `);
     const id = before.sha.slice(0, 7);
     expect((await tool("woodchuck_history", { action: "restore", version: id })).text).toBe(
-      `Nothing changed yet. Restoring ${id}, "${before.message}", replaces the whole design with it, as one change the woodworker can undo. Ask them, then call again with confirmed true.`,
+      `Nothing changed yet. Restoring ${id}, "${before.message}", replaces the whole of "${called}" with it, as one change the woodworker can undo. Ask them, then call again with confirmed true.`,
     );
     expect((await tool("woodchuck_history", { action: "restore", version: id, confirmed: true })).text).toBe(`Restored version ${id}, "${before.message}". It's one change the woodworker can undo.`);
     expect((await state()).design.params.some((p) => p.name === "history_b")).toBe(false);

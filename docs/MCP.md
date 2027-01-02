@@ -46,6 +46,40 @@ Crossband reads the first 900 characters of a tool's description and
 drops the rest. Each description keeps within that, and a test holds it
 there. The finer points of a tool go in the descriptions of its inputs.
 
+## A change is for the design last read
+
+The woodworker can open another design between two calls. A size or a
+change's number worked out from the first would then be wrong for the
+second. The server remembers the design the chat last read, and names it
+with each change. The app refuses a change for a design that isn't open.
+The reply names both designs. If the woodworker means the open one, the
+chat reads it with `woodchuck_design` and works the change out again. A yes
+given for the other design doesn't count. To go back to the other, the chat
+opens it with `woodchuck_designs`.
+
+Nothing new is asked of the chat app. A change sent before anything has
+been read goes to the open design. The server moves on to another design
+only with a reply that names it, such as a summary, a drawing, a picture or
+a question that waits for the woodworker's yes. `woodchuck_progress`,
+`woodchuck_reply` and `woodchuck_ask` don't count, since a build's progress
+doesn't say whose it is.
+
+Some calls always act on the open design, since they go by what the
+woodworker sees or says:
+
+- `woodchuck_ask` sends its message to the open design's chat.
+- `woodchuck_view` changes the window, and `stands` and `spacing_mm` are
+  kept with the open design.
+- `woodchuck_photo` with `show`, `lens_degrees` or `shadow` changes the
+  photo on screen.
+- `woodchuck_designs` with `star` and no design stars the open one.
+
+`woodchuck_part` works on the parts library, which every design shares.
+
+Chats that share one MCP server process share the last design read. When
+one of them reads another design, the next change from any of them is for
+that design. Chats with a process each keep their own.
+
 ## The tools
 
 | Tool | What it does |

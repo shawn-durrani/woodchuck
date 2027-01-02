@@ -1684,7 +1684,8 @@ li.version {
   left: auto;
   right: 0;
 }
-.error-note.at-view {
+.error-note.at-view,
+.centre > .error-note.at-elsewhere {
   margin: 6px 10px 0;
 }
 /* What your last changes did to the problems. It takes its own room over the model, so it covers nothing. */
@@ -3353,7 +3354,8 @@ a.primary-link:hover {
   .app.phone .centre:has(.explode-bar) .toast {
     top: 124px;
   }
-  .app.phone .centre > .error-note.at-view {
+  .app.phone .centre > .error-note.at-view,
+  .app.phone .centre > .error-note.at-elsewhere {
     position: absolute;
     top: 8px;
     left: 8px;
