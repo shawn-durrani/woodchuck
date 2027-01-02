@@ -36,13 +36,15 @@ export function DesignMenu({
   /** More at the foot of the menu, such as the Theme menu on a phone, whose top bar has no room for it. */
   extra?: ReactNode;
 }) {
-  const [renaming, setRenaming] = useState(false);
+  /** The design being renamed, by slug, so another one opening puts the box away. */
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [list, setList] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const name = state.design.name;
   const slug = state.project.slug;
   const starred = state.projects.find((p) => p.slug === slug)?.starred ?? false;
   const waiting = needsYou(state);
+  useEffect(() => setRenaming(null), [slug]);
   // The menu opens on its main list every time.
   useEffect(() => {
     if (!open) setList(false);
@@ -57,7 +59,7 @@ export function DesignMenu({
   const act: Record<(typeof DESIGN_MENU)[number] & string, () => void> = {
     rename: () => {
       onOpen(false);
-      setRenaming(true);
+      setRenaming(slug);
     },
     open: () => setList(true),
     new: () => void run(designActions.startFresh),
@@ -90,7 +92,7 @@ export function DesignMenu({
     "-": () => {},
   };
 
-  if (renaming) return <RenameBox name={name} onDone={(r) => (setRenaming(false), r && onResult(r))} />;
+  if (renaming === slug) return <RenameBox key={slug} name={name} onDone={(r) => (setRenaming(null), r && onResult(r))} />;
 
   return (
     <>

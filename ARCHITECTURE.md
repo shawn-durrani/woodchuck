@@ -832,6 +832,26 @@ The server keeps the start in memory only, so opening a design clears the
 note. The checks run once for each change, and the window, the note and the
 replies share the result.
 
+## An edit is for the design you were looking at
+
+Every window shows the one open design, and opening another switches them
+all. A request can be slow, so another design may be open by the time it
+arrives. Each request from the window therefore names the design that was
+on screen when you acted. The server refuses it if a different one is open,
+changes nothing and names both. The window shows that under the design's
+name, because the field it came from may be gone. The note goes when you
+dismiss it or open another design.
+
+This covers everything kept with a design, such as its edits, undo, chat,
+named versions, room photo and Claude model. `post` in
+`packages/web/src/api.ts` adds the name to every request, so a new control
+can't forget it. The name is optional on the server. A script that leaves
+it out changes whichever design is open. Settings every design shares, such
+as your workshop and the parts library, don't need one.
+
+What you've typed but not saved goes when another design opens. The chat
+box is the exception, and keeps your draft.
+
 ## You can talk and edit while Claude works
 
 A build can take minutes, so the chat box and the edit controls stay open

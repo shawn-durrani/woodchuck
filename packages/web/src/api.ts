@@ -1,7 +1,7 @@
 // The app's link to the local server: one WebSocket for live state and a
 // few JSON calls for changes.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CheckReport, CutList, Derived, Design, DidKind, DidLine, JointType, LibraryPart, Op, Plan, Stands, ViewCommand } from "@woodchuck/core";
 import { lockEvents } from "./lock";
 import { anchored, type Working, type WorkingNow } from "./working";
@@ -164,10 +164,42 @@ export interface PullRequestStatus {
   error?: string;
 }
 
-export async function post(path: string, body: unknown = {}): Promise<{ ok: boolean; error?: string }> {
-  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
-  return res.ok ? { ok: true } : { ok: false, error: data.error ?? `Request failed (${res.status})` };
+/** The design on screen, by slug. */
+let onScreen: string | null = null;
+/** Says which design the window shows now, once it's drawn. */
+export function showing(slug: string | null) {
+  onScreen = slug;
+}
+/**
+ * A request's body, naming the design you were looking at when you acted.
+ * The server refuses it if another is open by the time it gets there. A body
+ * with a slug already, such as the design to open, keeps its own.
+ */
+const named = (body: object) => (onScreen === null ? body : { slug: onScreen, ...body });
+
+/** What the window hears when a request was for a design that isn't open any more: the server's words, and the slug of the one that was open. */
+export interface Refused {
+  words: string;
+  open?: string | undefined;
+}
+/** Hears a "refused" event, with a Refused as its detail. */
+export const refusals = new EventTarget();
+
+/**
+ * Every POST about a design goes through here, so it always says which. One
+ * refused because another design is open is said once, by the window, as the
+ * field it came from may be gone. Its caller gets empty words, so it doesn't
+ * say it again.
+ */
+export async function post(path: string, body: object = {}): Promise<{ ok: boolean; error?: string; url?: string }> {
+  const sent = JSON.stringify(named(body));
+  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: sent });
+  const data = (await res.json().catch(() => ({}))) as { error?: string; other_design?: boolean; slug?: string; url?: string };
+  if (data.other_design) {
+    refusals.dispatchEvent(new CustomEvent<Refused>("refused", { detail: { words: data.error ?? "Another design was open. Nothing was changed.", open: data.slug } }));
+    return { ok: false, error: "" };
+  }
+  return res.ok ? { ok: true, ...(data.url ? { url: data.url } : {}) } : { ok: false, error: data.error ?? `Request failed (${res.status})` };
 }
 
 let lastSave: Promise<unknown> = Promise.resolve();
@@ -177,7 +209,9 @@ let lastSave: Promise<unknown> = Promise.resolve();
  * on the wrong one.
  */
 export function saveInOrder(ops: unknown[], label: string): Promise<{ ok: boolean; error?: string }> {
-  const reply = lastSave.then(() => post("/api/ops", { ops, label })).catch(() => ({ ok: false, error: "Couldn't reach Woodchuck, so that wasn't saved. Try again" }));
+  // Named now, not when its turn comes, as another design may be open by then.
+  const edit = named({ ops, label });
+  const reply = lastSave.then(() => post("/api/ops", edit)).catch(() => ({ ok: false, error: "Couldn't reach Woodchuck, so that wasn't saved. Try again" }));
   lastSave = reply;
   return reply;
 }
@@ -201,6 +235,8 @@ export function useServer(role?: "render"): { state: ServerState | null; connect
   const [state, setState] = useState<ServerState | null>(null);
   const [connected, setConnected] = useState(false);
   const retry = useRef(0);
+  // Set as the design is drawn, so an edit names what you saw and not what has only just arrived.
+  useLayoutEffect(() => showing(state?.project.slug ?? null), [state?.project.slug]);
 
   useEffect(() => {
     let ws: WebSocket | null = null;

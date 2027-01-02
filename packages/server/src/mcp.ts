@@ -124,16 +124,47 @@ function warmUp() {
     .catch(() => undefined);
 }
 
+/**
+ * The design this chat last read or was told about, by slug. A change names
+ * it, so one worked out from that design is refused, rather than made to
+ * another the woodworker has opened since. It moves on only with a reply
+ * that names the design, or the chat wouldn't know it had changed.
+ */
+let seen: string | undefined;
+/** The design a change is for: the one last seen, or the one open if none has been. */
+const meant = (s: AppState): string => (seen ??= s.project.slug);
+/** A request that only reads is for whichever design is open, so it names none. */
+const READING = { slug: undefined };
+/** A question for the woodworker, which their yes will be about, so the yes is for the design open now. */
+const askFirst = (s: AppState, question: string) => {
+  seen = s.project.slug;
+  return text(question);
+};
+/** What to say when a change was for a design that isn't open. A size or a yes for that one says nothing about this one. */
+const readAgain = (r: { error?: string; gone?: boolean }) =>
+  `${r.error ?? "Another design was open. Nothing was changed."} If the woodworker means the open one, read it with woodchuck_design and work the change out again. A yes given for the other design doesn't count.${r.gone || !seen ? "" : ` To go back to the other, use woodchuck_designs with action open and design ${seen}.`}`;
+
+interface Answered {
+  status: number;
+  error?: string;
+  /** Refused, since it was for a design that isn't the one open. */
+  other_design?: boolean;
+  /** The design it was for has been deleted. */
+  gone?: boolean;
+  /** The design a request made. */
+  slug?: string;
+}
+
 async function getState(): Promise<AppState> {
   const r = await fetch(`${BASE}/api/state`);
   if (!r.ok) throw new Error(`Woodchuck answered ${r.status}`);
   return (await r.json()) as AppState;
 }
 
-async function postJson(path: string, body: unknown): Promise<{ status: number; error?: string; steered?: boolean }> {
+async function postJson(path: string, body: unknown): Promise<Answered & { steered?: boolean }> {
   const r = await fetch(`${BASE}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  const j = (await r.json().catch(() => ({}))) as { error?: string; steered?: boolean };
-  return { status: r.status, ...(j.error ? { error: j.error } : {}), ...(j.steered ? { steered: true } : {}) };
+  const j = (await r.json().catch(() => ({}))) as Omit<Answered, "status"> & { steered?: boolean };
+  return { ...j, status: r.status };
 }
 
 /**
@@ -142,9 +173,11 @@ async function postJson(path: string, body: unknown): Promise<{ status: number; 
  * Woodchuck reaches the chat app with no restart of it.
  */
 async function ask(path: string, body?: Record<string, unknown>): Promise<{ text: string; plan?: boolean }> {
-  const r = await fetch(`${BASE}${path}`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ caller: CALLER, ...body }) } : undefined);
-  const j = (await r.json().catch(() => ({}))) as { text?: unknown; plan?: boolean; error?: string };
+  const r = await fetch(`${BASE}${path}`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ caller: CALLER, ...(seen ? { slug: seen } : {}), ...body }) } : undefined);
+  const j = (await r.json().catch(() => ({}))) as { text?: unknown; plan?: boolean; error?: string; slug?: string; other_design?: boolean; gone?: boolean };
+  if (j.other_design) return { text: readAgain(j) };
   if (!r.ok || typeof j.text !== "string") throw new Error(j.error ?? `Woodchuck answered ${r.status}`);
+  if (j.slug) seen = j.slug;
   return { text: j.text, ...(j.plan ? { plan: true } : {}) };
 }
 
@@ -152,16 +185,16 @@ async function ask(path: string, body?: Record<string, unknown>): Promise<{ text
 const withEffect = (said: string, j: { effect?: string }) => text(j.effect ? `${said}\n${j.effect}` : said);
 
 /** Woodchuck's reason for refusing, as one sentence after "Nothing changed." */
-const refusal = (r: { status: number; error?: string }) => text(`Nothing changed. ${String(r.error ?? `Woodchuck answered ${r.status}`).replace(/\.?$/, ".")}`);
+const refusal = (r: Answered) => text(r.other_design ? readAgain(r) : `Nothing changed. ${String(r.error ?? `Woodchuck answered ${r.status}`).replace(/\.?$/, ".")}`);
 
 /**
  * Undoes or redoes the change it names, once. Sent again, the change is
  * already where it was asked to go, so nothing more happens.
  */
 async function historyStep(which: "undo" | "redo", change: number) {
-  const r = await fetch(`${BASE}/api/${which}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ change }) });
-  const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean; entry?: { id: number; label: string } | null; effect?: string };
-  if (!r.ok) return refusal({ status: r.status, ...(j.error ? { error: j.error } : {}) });
+  const r = await fetch(`${BASE}/api/${which}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ change, ...(seen ? { slug: seen } : {}) }) });
+  const j = (await r.json().catch(() => ({}))) as { error?: string; other_design?: boolean; gone?: boolean; already?: boolean; entry?: { id: number; label: string } | null; effect?: string };
+  if (!r.ok) return refusal({ status: r.status, ...j });
   const label = quotedName(j.entry?.label ?? "");
   if (j.already) return text(`Change ${change}, ${label}, is ${which === "undo" ? "undone" : "in the design"} already, so nothing changed.`);
   return which === "undo"
@@ -190,13 +223,15 @@ async function designAction(a: DesignRequest) {
   const ids = () => `Designs: ${all.map((p) => p.slug).join(", ")}.`;
   switch (a.action) {
     case "list":
+      seen = s.project.slug;
       return text(designList(s));
     case "open": {
       const p = byId(a.design);
       if (!p) return text(`Nothing changed. There's no design ${a.design ?? "named"}. ${ids()}`);
-      if (p.slug === s.project.slug) return text(`${p.name} is open already.`);
-      const r = await postJson("/api/projects/open", { slug: p.slug });
-      return r.status >= 300 ? refusal(r) : text(`Opened ${p.name}.`);
+      const r = p.slug === s.project.slug ? null : await postJson("/api/projects/open", { slug: p.slug });
+      if (r && r.status >= 300) return refusal(r);
+      seen = p.slug;
+      return text(r ? `Opened ${p.name}.` : `${p.name} is open already.`);
     }
     case "new":
     case "copy": {
@@ -204,18 +239,22 @@ async function designAction(a: DesignRequest) {
       if (!name) return text(`Nothing changed. Say what to call the ${a.action === "new" ? "new design" : "copy"}.`);
       // Sent again, the design it made is the one open.
       const made = s.design.name === name && (a.action === "copy" || (a.example ? s.project.example === "record_console" : !s.design.parts.length));
-      if (made) return text(`${name} is open already, so nothing changed.`);
+      if (made) {
+        seen = s.project.slug;
+        return text(`${name} is open already, so nothing changed.`);
+      }
       const clash = all.find((p) => p.name === name);
       if (clash) return text(`Nothing changed. There's already a design called ${name} (${clash.slug}). Open it, or pick another name.`);
-      const r = a.action === "new" ? await postJson("/api/projects", { name, ...(a.example ? { example: "record_console" } : {}) }) : await postJson("/api/projects/copy", { name });
+      const r = a.action === "new" ? await postJson("/api/projects", { name, ...(a.example ? { example: "record_console" } : {}) }) : await postJson("/api/projects/copy", { name, slug: meant(s) });
       if (r.status >= 300) return refusal(r);
+      seen = r.slug ?? (await getState()).project.slug;
       return text(a.action === "new" ? `Started ${name}${a.example ? " from the record console example" : ""}. It's open now.` : `Copied ${s.design.name} as ${name}. The copy is open now.`);
     }
     case "rename": {
       const name = a.name?.trim();
       if (!name) return text("Nothing changed. Say the new name.");
       if (s.design.name === name) return text(`It's called ${name} already, so nothing changed.`);
-      const r = await postJson("/api/ops", { ops: [{ op: "rename_design", name }], label: `${CALLER_AT_START}: rename to ${name}` });
+      const r = await postJson("/api/ops", { ops: [{ op: "rename_design", name }], label: `${CALLER_AT_START}: rename to ${name}`, slug: meant(s) });
       return r.status >= 300 ? refusal(r) : text(`Renamed ${s.design.name} to ${name}. It's one change the woodworker can undo.`);
     }
     case "star": {
@@ -234,7 +273,9 @@ async function designAction(a: DesignRequest) {
       }
       const r = await postJson("/api/projects/delete", { slug: p.slug });
       if (r.status >= 300) return refusal(r);
-      return text(`Deleted ${p.name}. ${(await getState()).project.name} is open now.`);
+      const { project } = await getState();
+      seen = project.slug;
+      return text(`Deleted ${p.name}. ${project.name} is open now.`);
     }
   }
 }
@@ -248,9 +289,9 @@ const namedList = (s: AppState) => ((s.milestones ?? []).length ? `Named version
 /** The design's saved versions, newest first, by short id. */
 export function versionList(s: AppState, max = 15): string {
   const all = s.versions ?? [];
-  if (!all.length) return "There are no saved versions of this design yet.";
+  if (!all.length) return `There are no saved versions of ${quotedName(s.project.name)} yet.`;
   const lines = all.slice(0, max).map((v) => `- ${shortSha(v.sha)}: ${quotedName(v.message)}, ${v.at.slice(0, 16).replace("T", " ")}, by ${v.author === "Claude" ? "Woodchuck's Claude" : "the woodworker"}`);
-  return ["Versions of the open design, newest first, by id:", ...lines, ...(all.length > max ? [`and ${all.length - max} older`] : []), ...((s.milestones ?? []).length ? [namedList(s)] : [])].join("\n");
+  return [`Versions of ${quotedName(s.project.name)}, the open design, newest first, by id:`, ...lines, ...(all.length > max ? [`and ${all.length - max} older`] : []), ...((s.milestones ?? []).length ? [namedList(s)] : [])].join("\n");
 }
 
 export interface PhotoRequest {
@@ -272,8 +313,8 @@ async function photoAction(a: PhotoRequest) {
   const s = await getState();
   if (a.remove) {
     if (!s.backdrop) return text("There's no room photo with this design, so there's nothing to remove.");
-    if (!a.confirmed) return text("Nothing changed yet. Removing the room photo takes it off this design. Ask the woodworker, then call again with confirmed true.");
-    const r = await postJson("/api/backdrop/clear", {});
+    if (!a.confirmed) return askFirst(s, `Nothing changed yet. Removing the room photo takes it off ${quotedName(s.project.name)}. Ask the woodworker, then call again with confirmed true.`);
+    const r = await postJson("/api/backdrop/clear", { slug: meant(s) });
     return r.status >= 300 ? refusal(r) : text("Removed the room photo from this design.");
   }
   const view: Record<string, unknown> = {};
@@ -283,14 +324,15 @@ async function photoAction(a: PhotoRequest) {
   if (a.blend) {
     if (!s.backdrop) return text("Nothing changed. There's no room photo to blend into. The woodworker loads one with Share, then Photo.");
     if (!s.has_openai_key) return text("Nothing changed. The AI blend needs an OpenAI API key in Woodchuck's .env file.");
-    if (!a.confirmed) return text("Nothing changed yet. The AI blend sends the room photo to OpenAI, and each blend costs money. Ask the woodworker, then call again with confirmed true.");
+    if (!a.confirmed) return askFirst(s, `Nothing changed yet. The AI blend sends the room photo of ${quotedName(s.project.name)} to OpenAI, and each blend costs money. Ask the woodworker, then call again with confirmed true.`);
     view.blend = true;
+    view.slug = meant(s);
   }
   if (!Object.keys(view).length) return text("Nothing changed. Say show, lens_degrees, shadow, blend or remove.");
   if (view.photo === true && !s.backdrop) return text("Nothing changed. There's no room photo with this design. The woodworker loads one with Share, then Photo.");
   const r = await fetch(`${BASE}/api/view`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: CALLER, ...view }) });
-  const j = (await r.json().catch(() => ({}))) as { windows?: number; shown?: string; error?: string };
-  if (!r.ok) return refusal({ status: r.status, ...(j.error ? { error: j.error } : {}) });
+  const j = (await r.json().catch(() => ({}))) as { windows?: number; shown?: string; error?: string; other_design?: boolean; gone?: boolean };
+  if (!r.ok) return refusal({ status: r.status, ...j });
   if (!j.windows) return text(`No Woodchuck window is open, so nothing changed. Open ${BASE} in a browser on this computer, then try again.`);
   return text(`The Woodchuck window now shows ${j.shown}.${view.blend ? " The blended picture appears over the photo when OpenAI sends it back, in about a minute." : ""}`);
 }
@@ -304,7 +346,10 @@ async function showView(view: Record<string, unknown>): Promise<number> {
 async function getProgress(): Promise<Progress> {
   const r = await fetch(`${BASE}/api/progress`);
   if (!r.ok) throw new Error(`Woodchuck answered ${r.status}`);
-  return (await r.json()) as Progress;
+  const p = (await r.json()) as Progress & { slug?: string };
+  // How a build is going names no design, so it counts only when nothing has been read yet.
+  if (p.slug) seen ??= p.slug;
+  return p;
 }
 
 /** Watches the request until Claude stops working on it, or the time is up, whichever comes first. */
@@ -338,6 +383,7 @@ function answer(p: Progress): string {
  */
 async function send(body: Record<string, unknown>, waitMs = ASK_WAIT_MS) {
   const r = await postJson("/api/chat", { selection: [], ...body });
+  if (r.other_design) return refusal(r);
   if (r.status >= 300) return text(`Woodchuck refused that: ${r.error ?? r.status}`);
   if (r.steered) {
     const p = await getProgress();
@@ -449,7 +495,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
       try {
         const s = await getState();
         if (!s.waiting.includes("preview")) return text("Woodchuck isn't waiting on a preview right now.");
-        return await send({ text: `${choice === "apply" ? "Apply it." : "Not now."}${note ? ` ${note}` : ""}`, preview: choice }, askWait);
+        return await send({ text: `${choice === "apply" ? "Apply it." : "Not now."}${note ? ` ${note}` : ""}`, preview: choice, slug: meant(s) }, askWait);
       } catch (e) {
         return unreachable(e);
       }
@@ -660,7 +706,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
     async (a) => {
       warmUp();
       try {
-        return text((await ask("/api/mcp/variation", a)).text);
+        return text((await ask("/api/mcp/variation", { ...a, ...(a.action === "list" ? READING : {}) })).text);
       } catch (e) {
         return unreachable(e);
       }
@@ -719,7 +765,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
     async ({ material, owned, widths_mm, lengths_mm, kerf_mm }) => {
       warmUp();
       try {
-        const r = await ask("/api/mcp/stock", { material, owned, widths_mm, lengths_mm, kerf_mm });
+        const r = await ask("/api/mcp/stock", { material, owned, widths_mm, lengths_mm, kerf_mm, ...([owned, widths_mm, lengths_mm, kerf_mm].every((v) => v === undefined) ? READING : {}) });
         // The app's text ends on the cutting plan, and the link to print it is this server's to give.
         return text(r.plan ? `${r.text}\nTo print: ${BASE}/api/cutting-plan.pdf?paper=A4${LOCAL ? ", on the computer Woodchuck runs on" : ""}` : r.text);
       } catch (e) {
@@ -888,7 +934,8 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         if (sheet === undefined) {
           const r = await fetch(`${BASE}/api/mcp/sheets?${ask}`);
           if (!r.ok) throw new Error(`Woodchuck answered ${r.status}`);
-          const j = (await r.json()) as { name: string; titles: string[] };
+          const j = (await r.json()) as { name: string; titles: string[]; slug?: string };
+          if (j.slug) seen = j.slug;
           return text(drawingsText(j.name, j.titles, on, BASE, LOCAL, notes === true, only));
         }
         // The app draws the sheet, the same way as the PDF.
@@ -896,6 +943,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         if (r.status === 404) return text(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `There's no sheet ${sheet}.`);
         if (!r.ok) throw new Error(`Woodchuck answered ${r.status}`);
         const png = Buffer.from(await r.arrayBuffer()).toString("base64");
+        seen = decodeURIComponent(r.headers.get("x-design") ?? "") || seen;
         return {
           content: [
             { type: "text" as const, text: decodeURIComponent(r.headers.get("x-sheet-said") ?? "") },
@@ -930,8 +978,9 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         if (amount !== undefined) q.set("amount", String(amount));
         const ask = q.size ? `?${q}` : "";
         const r = await fetch(`${BASE}/api/mcp/blender${ask}`);
-        const j = (await r.json().catch(() => ({}))) as { text?: string; error?: string };
+        const j = (await r.json().catch(() => ({}))) as { text?: string; error?: string; slug?: string };
         if (!r.ok || !j.text) return text(`Woodchuck couldn't make it: ${j.error ?? r.status}`);
+        if (j.slug) seen = j.slug;
         return text([j.text, `The file: ${BASE}/api/blender.glb${ask}`, ...(LOCAL ? ["That link opens only on the computer Woodchuck runs on, so it's no use in a reply to someone on another device."] : [])].join("\n"));
       } catch (e) {
         return unreachable(e);
@@ -981,13 +1030,17 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
       warmUp();
       try {
         const s = await getState();
-        if (action === "list") return text(versionList(s));
+        if (action === "list") {
+          seen = s.project.slug;
+          return text(versionList(s));
+        }
         const byId = <T extends { sha: string }>(all: readonly T[]) => all.filter((v) => version && version.length >= 4 && v.sha.startsWith(version));
         const milestones = (s.milestones ?? []).map((m) => ({ ...m, message: m.name }));
         const called = milestones.filter((m) => version && m.name.toLowerCase() === version.trim().toLowerCase());
         const tell = async (body: Record<string, unknown>, done: string) => {
-          const r = await fetch(`${BASE}/api/milestones`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-          const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean };
+          const r = await fetch(`${BASE}/api/milestones`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, slug: meant(s) }) });
+          const j = (await r.json().catch(() => ({}))) as { error?: string; other_design?: boolean; gone?: boolean; already?: boolean };
+          if (j.other_design) return text(readAgain(j));
           if (!r.ok) return text(`Nothing changed. ${j.error ?? r.status}.`);
           return text(`${j.already ? "That's already so, and nothing changed." : done} ${namedList(await getState())}`);
         };
@@ -1007,11 +1060,11 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         const v = found[0]!;
         if (action === "name") return await tell({ action: "name", name, sha: v.sha }, `Named version ${shortSha(v.sha)} "${name}".`);
         if (!confirmed) {
-          return text(`Nothing changed yet. Restoring ${shortSha(v.sha)}, ${quotedName(v.message)}, replaces the whole design with it, as one change the woodworker can undo. Ask them, then call again with confirmed true.`);
+          return askFirst(s, `Nothing changed yet. Restoring ${shortSha(v.sha)}, ${quotedName(v.message)}, replaces the whole of ${quotedName(s.project.name)} with it, as one change the woodworker can undo. Ask them, then call again with confirmed true.`);
         }
-        const r = await fetch(`${BASE}/api/versions/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sha: v.sha }) });
-        const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean; effect?: string };
-        if (!r.ok) return refusal({ status: r.status, ...(j.error ? { error: j.error } : {}) });
+        const r = await fetch(`${BASE}/api/versions/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sha: v.sha, slug: meant(s) }) });
+        const j = (await r.json().catch(() => ({}))) as { error?: string; other_design?: boolean; gone?: boolean; already?: boolean; effect?: string };
+        if (!r.ok) return refusal({ status: r.status, ...j });
         if (j.already) return text(`The design is already as version ${shortSha(v.sha)}, so nothing changed.`);
         return withEffect(`Restored version ${shortSha(v.sha)}, ${quotedName(v.message)}. It's one change the woodworker can undo.`, j);
       } catch (e) {
@@ -1073,16 +1126,17 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
           q.set("preview", waiting.id);
         }
         const r = await fetch(`${BASE}/api/picture?${q}`);
-        const j = (await r.json()) as { url?: string; error?: string };
+        const j = (await r.json()) as { url?: string; error?: string; slug?: string; design?: string };
         if (!r.ok || !j.url) return text(`Woodchuck couldn't draw it: ${j.error ?? r.status}`);
         const url = `${BASE}${j.url}`;
         const png = Buffer.from(await (await fetch(url)).arrayBuffer()).toString("base64");
-        const s = await getState();
+        const name = j.design ?? (await getState()).project.name;
+        if (j.slug) seen = j.slug;
         return {
           content: [
             {
               type: "text" as const,
-              text: pictureText(s.project.name, Boolean(preview), url, LOCAL),
+              text: pictureText(name, Boolean(preview), url, LOCAL),
             },
             { type: "image" as const, data: png, mimeType: "image/png" },
           ],

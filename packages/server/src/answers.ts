@@ -304,7 +304,7 @@ export function readText(s: AppState, what: ReadPart, part?: string): string {
     }
     case "joints": {
       const joints = d.joints.filter((j) => covers([j.host, j.guest]));
-      if (!joints.length) return part ? `${part} has no joints.` : `${s.project.name} has no joints yet.`;
+      if (!joints.length) return part ? `${part} has no joints in ${s.project.name}.` : `${s.project.name} has no joints yet.`;
       const notes = new Map(design.joints.map((j) => [j.id, j.note]));
       return [
         `${of} joints, by id:`,
@@ -318,7 +318,7 @@ export function readText(s: AppState, what: ReadPart, part?: string): string {
     }
     case "cut_list": {
       const rows = list.rows.filter((r) => covers(r.parts));
-      if (!rows.length) return part ? `${part} isn't on the cut list.` : `${s.project.name} has nothing to cut yet.`;
+      if (!rows.length) return part ? `${part} isn't on ${of} cut list.` : `${s.project.name} has nothing to cut yet.`;
       return [
         `${of} cut list, length × width × thickness in mm. A cut's (x, y, z) is its corner nearest the part's left, bottom and back, and a Domino mortise's or a screw or dowel hole's is the middle of its mouth, measured from that corner of the part. Read parts for where each cut starts and ends on its sheet.`,
         ...rows.flatMap((r) => [
@@ -333,7 +333,7 @@ export function readText(s: AppState, what: ReadPart, part?: string): string {
       return [`${of} cutting plan:`, ...cuttingPlanText(cutLayout(design, list))].join("\n");
     case "drilling": {
       const rows = drillingList(design, d, list).filter((r) => covers(list.rows.find((x) => x.row === r.row)?.parts ?? []));
-      if (!rows.length) return part ? `${part} has no holes to drill.` : "There are no holes to drill.";
+      if (!rows.length) return part ? `${part} has no holes to drill in ${s.project.name}.` : `${s.project.name} has no holes to drill.`;
       return [
         `${of} drilling list. Centres are measured as on each part's sheet:`,
         ...rows.map((r) => {
@@ -344,7 +344,7 @@ export function readText(s: AppState, what: ReadPart, part?: string): string {
     }
     case "hardware": {
       const fixings = fixingsList(design, d);
-      if (!list.hardware.length && !fixings.rows.length && !fixings.notes.length) return "There's no hardware to buy.";
+      if (!list.hardware.length && !fixings.rows.length && !fixings.notes.length) return `${s.project.name} has no hardware to buy.`;
       return [
         `${of} hardware to buy:`,
         ...list.hardware.map((h) => `- ${h.name}: ${h.qty}${h.note ? `. ${h.note}` : ""}${h.spec ? `${h.note ? ". Spec: " : ", "}${h.spec}` : ""}`),
@@ -486,13 +486,13 @@ export function needsConfirming(planned: PlannedChange[]): { change: PlannedChan
   });
 }
 
-/** The refusal for a change the woodworker has to confirm, with what to ask them. */
-export function confirmText(check: { change: PlannedChange; why: string }[]): string {
+/** The refusal for a change the woodworker has to confirm, with the design it's for and what to ask them. */
+export function confirmText(check: { change: PlannedChange; why: string }[], design: string): string {
   const said = check.map(({ change: c, why }) => `${c.name} from ${withUnit(c.from_value, c.unit)} to ${newValue(c)}, ${why}`);
   const c = check[0]!.change;
   const ask = `${c.name.charAt(0).toUpperCase()}${c.name.slice(1).replace(/_/g, " ")} from ${withUnit(c.from_value, c.unit)} to ${withUnit(c.to_value, c.unit)}${check.length > 1 ? `, and the ${check.length > 2 ? "others" : "other"}` : ""}, is that right?`;
   return (
-    `Nothing changed yet. ${check.length === 1 ? "This change needs" : "These changes need"} the woodworker's yes first, in case a number was misheard: ${listed(said)}. ` +
+    `Nothing changed yet. ${check.length === 1 ? "This change" : "These changes"} to ${quotedName(design)} ${check.length === 1 ? "needs" : "need"} the woodworker's yes first, in case a number was misheard: ${listed(said)}. ` +
     `Say it back to them, such as "${ask}", and once they say yes, call again with the same values and confirmed true.`
   );
 }

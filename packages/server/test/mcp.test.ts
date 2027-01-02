@@ -172,7 +172,7 @@ group("woodchuck_read's words", () => {
       "- top_to_right: screws, right_side into top; diameter 4, length 55, count 3, with diameter and length from the library.",
     ]);
     expect(readText(s, "parts", "shelf")).toMatch(/^There's no part "shelf" in Record console\. Parts, by id: left_side, right_side, bottom, /);
-    expect(readText(s, "drilling", "right_side")).toBe("right_side has no holes to drill.");
+    expect(readText(s, "drilling", "right_side")).toBe(`right_side has no holes to drill in ${s.project.name}.`);
   });
 
   it("reads the cut list, the cutting plan, the drilling and hardware lists, every check and the file", () => {

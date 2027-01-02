@@ -798,6 +798,20 @@ counts kept in `data/backups` and the mirror, that every snapshot and its
 folder are private, and that a failing mirror or backup never stops the
 app. A snapshot unpacked with `tar` has to open every design as it was.
 
+### The right design
+
+`right-design.test.ts` sends every request about the open design while
+another is open, and holds that each is refused and changes nothing. Each
+then has to work with the open design's name, and with none. A new route
+that changes something fails the test until it's listed as one about the
+open design or not. The MCP tools are held to the same, and to working
+again once the chat has read the open design. Every tool is called after a
+switch, and only a reply that names the open design lets the next change
+through. On the web side,
+`rightDesign.test.ts` holds that a queued edit keeps the name it was made
+under. It fails when a component sends a request without going through
+`post`.
+
 ### The web app
 
 The web tests in `packages/web/test` cover the logic kept out of the

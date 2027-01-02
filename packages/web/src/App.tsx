@@ -9,7 +9,7 @@
 // chat and the tabs share one bottom sheet (PhoneShell and BottomSheet).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { captureRequests, post, saveInOrder, useServer, viewRequests, type EffectNote, type ServerState } from "./api";
+import { captureRequests, post, refusals, saveInOrder, useServer, viewRequests, type EffectNote, type Refused, type ServerState } from "./api";
 import { describeWindow, loadImage, toShot, type Shot } from "./screenshot";
 import { Passkeys, PasskeysButton } from "./components/Passkeys";
 import { ChatPanel } from "./components/ChatPanel";
@@ -66,8 +66,8 @@ const around = (boxes: Box[]): Box | null =>
 
 const NONE_OPEN: ReadonlyMap<string, number> = new Map();
 
-/** Where an error shows: beside the control that caused it. */
-type Where = "design" | "history" | "view" | "photo";
+/** Where an error shows: beside the control that caused it. One for a design that isn't open any more shows under the design's name, until you dismiss it or open another. */
+type Where = "design" | "history" | "view" | "photo" | "elsewhere";
 
 /**
  * Parts Claude just moved or resized, so they can glow for a few seconds.
@@ -375,9 +375,21 @@ export function App() {
   const [leftOpen, setLeftOpen] = useOpen("woodchuck.leftOpen", tablet);
   const [rightOpen, setRightOpen] = useOpen("woodchuck.rightOpen");
   /** The last thing that failed, shown beside the control that did it until that control next works. */
-  const [error, setError] = useState<{ where: Where; text: string } | null>(null);
-  const fail = useCallback((where: Where, text: string) => setError({ where, text }), []);
+  const [error, setError] = useState<{ where: Where; text: string; open?: string | undefined } | null>(null);
+  // Empty words have been said already, as when an edit was for another design.
+  const fail = useCallback((where: Where, text: string) => void (text && setError({ where, text })), []);
   const clear = useCallback((where: Where) => setError((e) => (e?.where === where ? null : e)), []);
+  useEffect(() => {
+    const onRefused = (e: Event) => {
+      const { words, open } = (e as CustomEvent<Refused>).detail;
+      setError({ where: "elsewhere", text: words, open });
+    };
+    refusals.addEventListener("refused", onRefused);
+    return () => refusals.removeEventListener("refused", onRefused);
+  }, []);
+  // The note is about the design that was open, so it goes when you open another. It can come before that design is drawn, and then it stays.
+  const openSlug = state?.project.slug;
+  useEffect(() => setError((e) => (e?.where === "elsewhere" && e.open !== openSlug ? null : e)), [openSlug]);
   /** On a phone, the bottom sheet that holds the chat or the tabs. It follows the same open states and tab as the columns. */
   const shell = usePhoneShell({
     phone,
@@ -593,7 +605,9 @@ export function App() {
         photoRef.current({ ...(v.photoLens !== undefined ? { fov: v.photoLens } : {}), ...(v.photoShadow !== undefined ? { shadow: v.photoShadow } : {}) });
       }
       // The blend waits for the photo to show, as a render does.
-      if (v.blend) setTimeout(() => void blendRef.current?.(), 900);
+      // It was for the design open now, so it's dropped if another opens first.
+      const forSlug = stateRef.current?.project.slug;
+      if (v.blend) setTimeout(() => stateRef.current?.project.slug === forSlug && void blendRef.current?.(), 900);
       // The caller's name starts the line, so it takes a capital, as "another app" does here.
       const who = v.from ? v.from.charAt(0).toUpperCase() + v.from.slice(1) : "Another chat";
       if (still && !routed.note) note(`${who} asked for the model to keep turning, but ${still}`);
@@ -1070,10 +1084,9 @@ export function App() {
     try {
       const before = await compose(backdropUrl, model);
       const { fit, image, mask } = await blendInputs(backdropUrl, model);
-      const r = await fetch("/api/blend", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image, mask, size: fit.size }) });
-      const j = (await r.json()) as { url?: string; error?: string };
-      if (!r.ok || !j.url) return fail("photo", j.error ?? "The AI blend didn't work");
-      const after = await pasteBack(backdropUrl, model, j.url, fit);
+      const r = await post("/api/blend", { slug: state.project.slug, image, mask, size: fit.size });
+      if (!r.ok || !r.url) return fail("photo", r.error ?? "The AI blend didn't work");
+      const after = await pasteBack(backdropUrl, model, r.url, fit);
       // The copy to save carries the label, and the one on screen has a live label over it.
       setBlendResult({ before, after, labelled: await withLabel(after, "blend") });
       clear("photo");
@@ -1138,7 +1151,7 @@ export function App() {
   // A photo comes from the view bar's Photo button or the photo bar's Change photo, and an error shows beside whichever you used.
   const loadPhoto = async (f: File, where: Where) => {
     try {
-      const r = await post("/api/backdrop", await readPhoto(f));
+      const r = await post("/api/backdrop", { slug: state.project.slug, ...(await readPhoto(f)) });
       if (!r.ok) return fail(where, r.error ?? "Couldn't keep that photo");
       clear(where);
       setPhotoOn("on");
@@ -1469,6 +1482,7 @@ export function App() {
             }
           />
           {errorAt("design")}
+          {!full && errorAt("elsewhere")}
         </span>
         <span className="spacer" />
         {updated && (
@@ -1613,6 +1627,7 @@ export function App() {
             onClose={() => setNoteClosed(effect)}
           />
         )}
+        {full && errorAt("elsewhere")}
         <div className={`stage${slots.section ? " beside-joint" : ""}`}>
           <FollowChip mode={follow.chip} onStop={follow.stop} />
           {/* The 3D view stays put under the 2D view, so coming back to it is instant. */}
@@ -1726,9 +1741,10 @@ export function App() {
                 onClose={toggleOpen}
               />
             )}
-            {row && !versionRow && <CompareBar busy={!!varying} names={variations.map((v) => v.name)} on={variation} onPick={pickVariation} onAdd={() => void addVariation()} onRename={renameVariation} onClose={() => toggleCompare("colours")}>{spacer}</CompareBar>}
+            {row && !versionRow && <CompareBar key={`colours:${state.project.slug}`} busy={!!varying} names={variations.map((v) => v.name)} on={variation} onPick={pickVariation} onAdd={() => void addVariation()} onRename={renameVariation} onClose={() => toggleCompare("colours")}>{spacer}</CompareBar>}
             {versionsOn && (
               <VersionBar
+                key={`versions:${state.project.slug}`}
                 entries={versionRow ?? []}
                 on={NOW}
                 chosen={chosenVersion}
@@ -1824,6 +1840,7 @@ export function App() {
         )}
         {tab === "finish" && (
           <FinishPanel
+            key={`finish:${state.project.slug}`}
             state={state}
             selection={selection}
             faces={faces}
@@ -1859,9 +1876,10 @@ export function App() {
             }
           />
         )}
-        {tab === "make" && <MakeTab state={state} view={makeView} onView={setMakeView} onPrint={openPrint} onSaved={note} onSelect={select} />}
-        {tab === "check" && <CheckTab state={state} onShowMe={showMe} onAsk={askClaude} />}
+        {tab === "make" && <MakeTab key={`make:${state.project.slug}`} state={state} view={makeView} onView={setMakeView} onPrint={openPrint} onSaved={note} onSelect={select} />}
+        {tab === "check" && <CheckTab key={`check:${state.project.slug}`} state={state} onShowMe={showMe} onAsk={askClaude} />}
         {tab === "history" && <HistoryTab
+            key={`history:${state.project.slug}`}
             state={state}
             named={
               <NamedVersionList

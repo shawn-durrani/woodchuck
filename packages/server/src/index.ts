@@ -520,6 +520,15 @@ export function createApp(opts: {
     return windows.length;
   }
 
+  /** Says a request was for a design that isn't open, naming both, by slug too when they share a name. */
+  function meantFor(slug: string): string {
+    const open = store.project;
+    const was = store.list().find((p) => p.slug === slug);
+    const same = was?.name === open.design.name;
+    const named = (name: string, id: string) => `${quotedName(name)}${same ? ` (${id})` : ""}`;
+    return `That was meant for ${was ? named(was.name, slug) : "a design that's gone"}, but ${named(open.design.name, open.slug)} was open. Nothing was changed.`;
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse, url: URL) {
     const json = (status: number, body: unknown) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -538,7 +547,23 @@ export function createApp(opts: {
       }
       return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     };
-    const project = store.project;
+    let project = store.project;
+    /**
+     * The body of a request about the open design. One that names its design,
+     * by slug, is for that design only, so it's refused if another has been
+     * opened since. One that names none is for whichever is open.
+     */
+    const mine = async (limit?: number) => {
+      const b = await body(limit);
+      if (b.slug === undefined || b.slug === null) return b;
+      if (b.slug !== store.project.slug) {
+        const slug = String(b.slug);
+        throw new OtherDesign(meantFor(slug), !store.list().some((p) => p.slug === slug));
+      }
+      // A slow body can arrive after its design was closed and opened again.
+      project = store.project;
+      return b;
+    };
     /** Keeps how the design is shown with it. The same again writes nothing, and one that can't be written changes nothing. */
     const keep = <K extends "free" | "spacing_mm">(key: K, next: (typeof project)[K]) => {
       const was = project[key];
@@ -581,9 +606,9 @@ export function createApp(opts: {
           const p = store.project;
           settleCards(p);
           const open = p.openChange;
-          return json(
-            200,
-            progress({
+          return json(200, {
+            slug: p.slug,
+            ...progress({
               chat: p.chat as Item[],
               job: p.job,
               busy: turn !== null,
@@ -595,14 +620,15 @@ export function createApp(opts: {
               toolRequests: store.toolRequests(),
               repo,
             }),
-          );
+          });
         }
         // Changes what every open Woodchuck window shows, never the design.
         // Sent from outside the window, such as a Crossband chat.
         case "POST /api/view": {
+          const b = await mine();
           let view: ViewCommand;
           try {
-            view = readViewCommand(await body());
+            view = readViewCommand(b);
           } catch (e) {
             return fail(400, (e as Error).message);
           }
@@ -646,19 +672,19 @@ export function createApp(opts: {
         // server only relays it, so a new version reaches the chat as soon as
         // it's running, with no restart of the chat app.
         case "GET /api/mcp/status":
-          return json(200, { text: summarise(snapshot() as unknown as AppState) });
+          return json(200, { text: summarise(snapshot() as unknown as AppState), slug: project.slug });
         case "GET /api/mcp/design":
-          return json(200, { text: designText(snapshot() as unknown as AppState) });
+          return json(200, { text: designText(snapshot() as unknown as AppState), slug: project.slug });
         case "GET /api/mcp/read": {
           const what = url.searchParams.get("what") ?? "";
           if (!(READ_PARTS as readonly string[]).includes(what)) return fail(400, `what is one of ${READ_PARTS.join(", ")}`);
-          return json(200, { text: readText(snapshot() as unknown as AppState, what as ReadPart, url.searchParams.get("part") ?? undefined) });
+          return json(200, { text: readText(snapshot() as unknown as AppState, what as ReadPart, url.searchParams.get("part") ?? undefined), slug: project.slug });
         }
         case "GET /api/mcp/colours":
           return json(200, { text: colourCards() });
         case "GET /api/mcp/sheets": {
           const sheets = drawingsAsked(url.searchParams);
-          return json(200, { name: project.design.name, titles: sheets.map((x) => x.title) });
+          return json(200, { name: project.design.name, slug: project.slug, titles: sheets.map((x) => x.title) });
         }
         case "GET /api/mcp/sheet.png": {
           const sheets = drawingsAsked(url.searchParams);
@@ -666,20 +692,20 @@ export function createApp(opts: {
           const one = Number.isInteger(n) ? sheets[n - 1] : undefined;
           if (!one) return fail(404, `${project.design.name}'s drawings have ${sheets.length} sheets, so there's no sheet ${url.searchParams.get("n")}.`);
           const said = `Sheet ${n} of ${sheets.length} of the workshop drawings for ${project.design.name}: ${one.title}.`;
-          res.writeHead(200, { "content-type": "image/png", "x-sheet-said": encodeURIComponent(said) });
+          res.writeHead(200, { "content-type": "image/png", "x-sheet-said": encodeURIComponent(said), "x-design": encodeURIComponent(project.slug) });
           return res.end(sheetPng(one));
         }
         case "GET /api/mcp/blender":
-          return json(200, { text: blenderSays(project.design.name, blenderFile(project.design, openAsked(url.searchParams))) });
+          return json(200, { text: blenderSays(project.design.name, blenderFile(project.design, openAsked(url.searchParams))), slug: project.slug });
         case "POST /api/mcp/params": {
-          const b = await body();
+          const b = await mine();
           const caller = callerOf(b);
           if (!Array.isArray(b.params) || !b.params.length) return fail(400, "params must be a list");
           const plan = planParams(project.design, b.params as ParamChange[]);
           if ("refused" in plan) return json(200, { text: `Nothing changed. ${plan.refused}` });
           if (!plan.ops.length) return json(200, { text: `Nothing changed: ${listed(plan.unchanged)}.` });
           const check = needsConfirming(plan.planned);
-          if (check.length && b.confirmed !== true) return json(200, { text: confirmText(check) });
+          if (check.length && b.confirmed !== true) return json(200, { text: confirmText(check, project.design.name), slug: project.slug });
           const what = paramChangeLabel(plan.planned);
           const before = project.design;
           project.change("you", `${caller.atStart}: ${what}`, plan.ops);
@@ -689,11 +715,11 @@ export function createApp(opts: {
           return json(200, { text: paramChangeText(plan.planned, editSummary(before, project.design), plan.unchanged, windows) });
         }
         case "POST /api/mcp/variation": {
-          const b = await body();
+          const b = await mine();
           const caller = callerOf(b);
           const names = (now: Design) => variationsOf(now).map((v) => `"${v.name}"${v.on ? ", the one it's on" : ""}`).join("; ");
-          const list = () => (project.design.variations ? `Colour variations: ${names(project.design)}.` : "This design has just the one set of colours.");
-          if (b.action === "list") return json(200, { text: list() });
+          const list = () => (project.design.variations ? `Colour variations of ${quotedName(project.design.name)}: ${names(project.design)}.` : `${quotedName(project.design.name)} has just the one set of colours.`);
+          if (b.action === "list") return json(200, { text: list(), slug: project.slug });
           const action = VARIATION_ACTIONS.find((a) => a === b.action);
           if (!action) return fail(400, `action must be list, ${VARIATION_ACTIONS.join(", ")}`);
           const text = (k: "variation" | "name") => (typeof b[k] === "string" && b[k].trim() ? b[k].replace(/\s+/g, " ").trim() : undefined);
@@ -722,7 +748,7 @@ export function createApp(opts: {
           return json(200, { text: `Done, as one change the woodworker can undo. ${list()}${action === "add" ? " Colours from woodchuck_finish now go on the new one." : ""} woodchuck_view with compare true stands them side by side.${did(before)}` });
         }
         case "POST /api/mcp/finish": {
-          const b = await body();
+          const b = await mine();
           const caller = callerOf(b);
           const targets = Array.isArray(b.targets) ? b.targets.map(String) : [];
           if (!targets.length) return fail(400, "targets must be a list");
@@ -772,14 +798,14 @@ export function createApp(opts: {
           });
         }
         case "POST /api/mcp/stock": {
-          const b = await body();
+          const b = await mine();
           const caller = callerOf(b);
           const design = project.design;
           const plan = (d: typeof design) => cuttingPlanText(cutLayout(d, cutList(d, derive(d)))).join("\n");
           const clear = (v: unknown) => (v === undefined ? undefined : v === null || (Array.isArray(v) && v.length === 0) ? null : v);
           const fields = { owned: clear(b.owned), widths_mm: clear(b.widths_mm), lengths_mm: clear(b.lengths_mm), kerf_mm: b.kerf_mm };
           const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-          if (!Object.keys(given).length) return json(200, { text: `The cutting plan for ${design.name}:\n${plan(design)}`, plan: true });
+          if (!Object.keys(given).length) return json(200, { text: `The cutting plan for ${design.name}:\n${plan(design)}`, plan: true, slug: project.slug });
           const op = { op: "set_stock", ...(b.material === undefined ? {} : { material: b.material }), ...given } as Op;
           let next: typeof design;
           try {
@@ -849,7 +875,8 @@ export function createApp(opts: {
               ...(url.searchParams.get("compare") === "versions" ? { compare: "versions" as const } : {}),
             });
             const name = store.project.saveRender(png);
-            return json(200, { ok: true, name, url: `/api/renders/${name}` });
+            // One opened while it was drawn could be the one in the picture, so then it names neither.
+            return json(200, { ok: true, name, url: `/api/renders/${name}`, ...(store.project.slug === project.slug ? { slug: project.slug, design: project.design.name } : {}) });
           } catch (e) {
             return fail(500, `Couldn't draw the picture: ${(e as Error).message}`);
           }
@@ -866,14 +893,15 @@ export function createApp(opts: {
             made.save();
           }
           broadcastState();
-          return json(200, { ok: true });
+          return json(200, { ok: true, slug: made.slug });
         }
         case "POST /api/projects/copy": {
+          const b = await mine();
           if (turn) return fail(409, "Claude is working. Wait or stop it first.");
-          const name = String((await body()).name ?? "").trim();
-          store.copy(name || undefined);
+          const name = String(b.name ?? "").trim();
+          const made = store.copy(name || undefined);
           broadcastState();
-          return json(200, { ok: true });
+          return json(200, { ok: true, slug: made.slug });
         }
         case "POST /api/projects/import": {
           if (turn) return fail(409, "Claude is working. Wait or stop it first.");
@@ -899,8 +927,8 @@ export function createApp(opts: {
         }
         // A design already as that version is left as it is, so sending it twice restores once.
         case "POST /api/versions/restore": {
+          const sha = String((await mine()).sha ?? "");
           if (turn) return fail(409, "Claude is working. Wait or stop it first.");
-          const sha = String((await body()).sha ?? "");
           const before = project.design;
           let back: ReturnType<typeof restoreVersion>;
           try {
@@ -922,7 +950,7 @@ export function createApp(opts: {
         }
         // Naming a version changes no design. Sent twice, the second finds it done.
         case "POST /api/milestones": {
-          const b = await body();
+          const b = await mine();
           try {
             let already: boolean;
             if (b.action === "name") {
@@ -964,7 +992,7 @@ export function createApp(opts: {
         }
         // Your edits work while Claude does too. Each is a step of its own between Claude's, and Claude hears of it after its current step.
         case "POST /api/ops": {
-          const b = await body();
+          const b = await mine();
           const ops = b.ops as Op[];
           if (!Array.isArray(ops) || !ops.length) return fail(400, "ops must be a list");
           const before = project.design;
@@ -976,8 +1004,8 @@ export function createApp(opts: {
         // An earlier preview, applied as your own change. One Claude is still
         // waiting on is answered through the chat instead.
         case "POST /api/previews/apply": {
+          const id = String((await mine()).id ?? "");
           if (turn) return fail(409, "Claude is working. Wait or stop it first.");
-          const id = String((await body()).id ?? "");
           const item = project.chat.find((c) => c.kind === "preview" && c.id === id);
           if (item?.kind !== "preview") return fail(404, "There's no such preview");
           try {
@@ -995,9 +1023,9 @@ export function createApp(opts: {
         // it's sent: a change already where it's asked to go is left there.
         case "POST /api/undo":
         case "POST /api/redo": {
+          const asked = (await mine()).change;
           if (turn) return fail(409, "Claude is working. Wait or stop it first.");
           const undo = route === "POST /api/undo";
-          const asked = (await body()).change;
           if (asked !== undefined && asked !== null) {
             const id = Number(asked);
             const [from, to] = undo ? [project.history, project.redo] : [project.redo, project.history];
@@ -1016,7 +1044,7 @@ export function createApp(opts: {
           return json(200, { ok: true, entry: e ? { id: e.id, label: e.label } : null, effect: effectText(before, project.design) });
         }
         case "POST /api/chat": {
-          const b = await body(30_000_000);
+          const b = await mine(30_000_000);
           let text = String(b.text ?? "").trim();
           if (!text) return fail(400, "Write a message first");
           // An answer to a part names the card it was clicked on, by its proposal.
@@ -1129,7 +1157,7 @@ export function createApp(opts: {
         }
         // A photo of the room to place the design in.
         case "POST /api/backdrop": {
-          const b = await body(30_000_000);
+          const b = await mine(30_000_000);
           const ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as Record<string, string>)[String(b.media_type)];
           if (!ext || typeof b.data !== "string") return fail(400, "Send a JPEG, PNG or WebP photo");
           const bytes = Buffer.from(b.data, "base64");
@@ -1144,7 +1172,7 @@ export function createApp(opts: {
           const key = process.env.OPENAI_API_KEY;
           const blend = opts.blend ?? (key ? openAiBlend(key) : null);
           if (!blend) return fail(501, "The AI blend needs an OpenAI API key. Add OPENAI_API_KEY to the .env file in the Woodchuck folder, then restart Woodchuck.");
-          const b = await body(40_000_000);
+          const b = await mine(40_000_000);
           const size = String(b.size) as BlendSize;
           if (!BLEND_SIZES.includes(size) || typeof b.image !== "string" || typeof b.mask !== "string") {
             return fail(400, `Send image and mask as base64 PNGs and a size of ${BLEND_SIZES.join(", ")}`);
@@ -1161,6 +1189,7 @@ export function createApp(opts: {
           }
         }
         case "POST /api/backdrop/clear": {
+          await mine();
           delete project.backdrop;
           project.save();
           broadcastState();
@@ -1168,17 +1197,14 @@ export function createApp(opts: {
         }
         // Against a wall, or free in the room, from the Look menu.
         case "POST /api/stands": {
-          const b = await body();
-          if (b.slug !== project.slug) return fail(409, "That design isn't open any more");
+          const b = await mine();
           if (!STANDS.includes(b.stands as Stands)) return fail(400, `stands must be one of ${STANDS.join(", ")}`);
           stand(b.stands as Stands);
           return json(200, { ok: true });
         }
         // The space between pieces side by side, from the slider. It's how they're shown, so it's no change to the design.
         case "POST /api/spacing": {
-          const b = await body();
-          // A drag let go just as the design changes isn't for the new one.
-          if (b.slug !== project.slug) return fail(409, "That design isn't open any more");
+          const b = await mine();
           let mm: number | "usual";
           try {
             mm = readViewCommand({ spacingMm: b.spacing_mm }).spacingMm!;
@@ -1199,7 +1225,7 @@ export function createApp(opts: {
           return json(200, { ok: true });
         }
         case "POST /api/model": {
-          const m = (await body()).model;
+          const m = (await mine()).model;
           if (!isModel(m)) return fail(400, `Pick one of ${MODELS.map((x) => x.id).join(", ")}`);
           project.model = m;
           project.save();
@@ -1207,6 +1233,7 @@ export function createApp(opts: {
           return json(200, { ok: true });
         }
         case "POST /api/chat/stop":
+          await mine();
           turn?.stop();
           return json(200, { ok: true });
         case "GET /api/cutlist.csv": {
@@ -1460,6 +1487,8 @@ export function createApp(opts: {
       return fail(404, "Not found");
     } catch (e) {
       if (e instanceof OpError) return fail(400, e.message);
+      // Marked, so the window can say so wherever you are by now.
+      if (e instanceof OtherDesign) return json(409, { error: e.message, other_design: true, slug: store.project.slug, ...(e.gone ? { gone: true } : {}) });
       if (e instanceof TooLarge) return fail(413, "That's too large to send");
       return fail(500, (e as Error).message);
     }
@@ -1589,6 +1618,13 @@ export function createApp(opts: {
 }
 
 class TooLarge extends Error {}
+/** A request named a design that isn't the one open. */
+class OtherDesign extends Error {
+  /** gone says the one it named has been deleted, so there's no going back to it. */
+  constructor(message: string, readonly gone: boolean) {
+    super(message);
+  }
+}
 
 /**
  * The spec, written as an issue for Claude Code to
