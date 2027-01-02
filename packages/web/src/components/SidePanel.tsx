@@ -64,7 +64,7 @@ export function EditTab({
 }) {
   const picked = selection.length > 0;
   return (
-    <div className="panel-body edit-tab">
+    <div key={state.project.slug} className="panel-body edit-tab">
       {picked && (
         <Inspector
           design={state.design}
