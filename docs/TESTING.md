@@ -822,7 +822,9 @@ holds, and each tool they say opens a tab has to open it.
 
 The phone layout's tests hold the bottom sheet's heights and where a drag
 of its handle comes to rest. They check the 640 px breakpoint, and that
-code opening a tab or the side panel opens the sheet at that tab. Box
+code opening a tab or the side panel opens the sheet at that tab. After
+following plays out, the sheet goes back to the chat, unless you'd put it
+down or moved it, and a waiting question is never cut short. Box
 select by touch is held to its two fingers and its taps. The stylesheet
 is checked for controls under 44 px and fields under 16 px, and the page
 for anything that blocks pinch zoom.

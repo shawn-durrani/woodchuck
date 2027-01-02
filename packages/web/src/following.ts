@@ -51,6 +51,8 @@ export interface Follow {
   dwell: number;
   /** The last stop number given out. */
   n: number;
+  /** It went off by playing out, with nothing touched. */
+  played?: true;
 }
 
 export const IDLE: Follow = { mode: "live", on: false, shown: null, queue: [], ended: true, endedAt: 0, dwell: DWELL_MS, n: 0 };
@@ -160,7 +162,7 @@ export function tick(f: Follow, now: number): Follow {
   }
   if (!f.ended) return f;
   if (f.shown && now < goneAt(f, f.shown)) return f;
-  return { ...f, on: false, shown: null };
+  return { ...f, on: false, shown: null, played: true };
 }
 
 /** When the last stop goes: a step's link after its own time, Show me how after a linger, and following a linger after Claude's turn ends. */

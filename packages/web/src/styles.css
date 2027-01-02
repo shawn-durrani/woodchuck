@@ -3432,6 +3432,10 @@ a.primary-link:hover {
 
   /* The waiting bar: on the sheet's edge whatever it shows, never taller than half the screen. */
   .app.phone .waiting-bar {
+    /* Gives way and scrolls when the keyboard leaves too little room, so the chat box stays above it. */
+    flex-shrink: 1;
+    min-height: 0;
+    --bar: color-mix(in srgb, var(--accent) 7%, var(--panel));
     max-height: 50dvh;
     margin: 0 10px 6px;
     border: 1px solid var(--accent);
@@ -3445,19 +3449,37 @@ a.primary-link:hover {
     letter-spacing: 0.05em;
     text-transform: uppercase;
   }
+  /* What Claude asks shows in full. A long one scrolls on its own, so the buttons under it stay in sight, even on a short phone. */
   .app.phone .waiting-summary {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    max-height: clamp(88px, 100dvh - 580px - var(--phone-kb), 240px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     white-space: normal;
+    /* A shade at the bottom edge says there's more to scroll to. */
+    background:
+      linear-gradient(transparent, var(--bar) 50%) bottom / 100% 28px no-repeat local,
+      linear-gradient(transparent, var(--wc-shadow)) bottom / 100% 14px no-repeat;
     font-size: 15px;
     font-weight: 600;
     line-height: 1.3;
+  }
+  /* With more than two options the question gives up some room to them, and keeps three lines or so. */
+  .app.phone .wait-question:has(.waiting-actions > :nth-child(3)) .waiting-summary {
+    max-height: clamp(62px, 100dvh - 680px - var(--phone-kb), 180px);
   }
   .app.phone .waiting-actions {
     flex-wrap: nowrap;
     gap: 8px;
     margin-top: 8px;
+  }
+  /* A suggested change's lists can be long, so its buttons stay on the bar's bottom edge as they scroll. */
+  .app.phone .wait-preview .waiting-actions {
+    position: sticky;
+    bottom: -10px;
+    margin-bottom: -10px;
+    padding: 8px 0 10px;
+    margin-top: 0;
+    background: var(--bar);
   }
   .app.phone .waiting-actions button {
     flex: 1 1 0;
