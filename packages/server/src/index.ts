@@ -83,7 +83,7 @@ import {
 } from "./answers.js";
 import { drawingsPdf, onlyOf, paperOf } from "./pdf.js";
 import { blenderFile, blenderSays, openAsked } from "./blender.js";
-import { progress, type Item } from "./progress.js";
+import { progress, type Item, quotedName } from "./progress.js";
 import { scriptFromFile } from "./scripted.js";
 import { editSummary } from "./tools.js";
 import { Summaries } from "./summaries.js";
@@ -110,7 +110,8 @@ import {
 } from "./fence.js";
 import { OwnerLock, sessionFrom, sidHash } from "./lock.js";
 import { LOGIN_SURFACE, lockRoutes } from "./lockRoutes.js";
-import { changeMilestones, MilestoneError, milestoneNamed, type MilestoneChange } from "./milestones.js";
+import { nameVersion, restoreVersion, UnreadableVersion } from "./goBack.js";
+import { changeMilestones, MilestoneError, milestoneNamed } from "./milestones.js";
 import { isToolRequestStatus, NEW_DESIGN, Store, TOOL_REQUEST_STATUSES, type ChatItem, type Pin, type Project } from "./store.js";
 import { countryOverride, DEFAULT_WORKSHOP, WorkshopError } from "./workshop.js";
 import type { Design } from "@woodchuck/core";
@@ -599,7 +600,7 @@ export function createApp(opts: {
           if (view.version && view.version.toLowerCase() === "now") view.version = "now";
           else if (view.version) {
             const m = milestoneNamed(project.milestones, view.version);
-            if (!m) return fail(400, `No version is named "${view.version}". The named versions: ${project.milestones.map((x) => x.name).join(", ")}, or "now" for the piece as it is`);
+            if (!m) return fail(400, `No version is named "${view.version}". The named versions: ${project.milestones.map((x) => quotedName(x.name)).join(", ")}, or "now" for the piece as it is`);
             const kept = store.versions.show(project.slug, m.sha);
             if (!kept) return fail(400, `The version "${m.name}" couldn't be read`);
             view.version = m.name;
@@ -878,12 +879,15 @@ export function createApp(opts: {
         case "POST /api/versions/restore": {
           if (turn) return fail(409, "Claude is working. Wait or stop it first.");
           const sha = String((await body()).sha ?? "");
-          const v = store.versions.log(project.slug).find((x) => x.sha === sha) ?? project.milestones.find((m) => m.sha === sha);
-          const d = v && store.versions.show(project.slug, sha);
-          if (!v || !d) return fail(404, "There's no such version");
-          if (JSON.stringify(d) === JSON.stringify(project.design)) return json(200, { ok: true, already: true });
-          const named = project.milestones.find((m) => m.sha === sha);
-          project.replace(d, "you", named ? `Go back to "${named.name}"` : `Restore the version from ${plainTime(v.at)}`);
+          let back: ReturnType<typeof restoreVersion>;
+          try {
+            back = restoreVersion(store.versions, project, sha, "you");
+          } catch (e) {
+            if (e instanceof UnreadableVersion) return fail(400, e.message);
+            throw e;
+          }
+          if (!back) return fail(404, "There's no such version");
+          if (back.already) return json(200, { ok: true, already: true });
           broadcastState();
           return json(200, { ok: true });
         }
@@ -897,28 +901,19 @@ export function createApp(opts: {
         case "POST /api/milestones": {
           const b = await body();
           try {
-            const change = ((): MilestoneChange => {
-              if (b.action === "remove") return { action: "remove", name: String(b.name ?? "") };
-              if (b.action === "rename") return { action: "rename", name: String(b.name ?? ""), to: String(b.to ?? "") };
-              if (b.action !== "name") throw new MilestoneError("action must be name, rename or remove");
+            let already: boolean;
+            if (b.action === "name") {
               // With no version given, it's the one saved last, which is the design as it is unless Claude is part way through a change.
               if (!b.sha && turn) throw new MilestoneError("Claude is working. Wait or stop it first");
-              const v = store.versions.log(project.slug).find((x) => !b.sha || x.sha === b.sha);
-              if (!v) throw new MilestoneError(b.sha ? "There's no such version" : "There's no saved version to name, so the design history may be off");
-              const kept = store.versions.text(project.slug, v.sha);
-              if (kept === null) throw new MilestoneError("There's no design in that version, such as when it was deleted");
-              if (!b.sha && kept !== JSON.stringify(project.design)) throw new MilestoneError("The latest change isn't in the design history yet, so there's nothing to name. Make a change and try again");
-              // Just as a named version was, it's that one, not a second the same.
-              const twin = project.milestones.find((m) => store.versions.text(project.slug, m.sha) === kept);
-              if (twin) return { action: "name", name: String(b.name ?? ""), version: twin };
-              return { action: "name", name: String(b.name ?? ""), version: v };
-            })();
-            const next = changeMilestones(project.milestones, change);
-            const already = next === project.milestones;
-            if (!already) {
-              project.setMilestones(next);
-              broadcastState();
+              ({ already } = nameVersion(store.versions, project, String(b.name ?? ""), b.sha ? String(b.sha) : undefined));
+            } else {
+              if (b.action !== "rename" && b.action !== "remove") throw new MilestoneError("action must be name, rename or remove");
+              const name = String(b.name ?? "");
+              const next = changeMilestones(project.milestones, b.action === "remove" ? { action: "remove", name } : { action: "rename", name, to: String(b.to ?? "") });
+              already = next === project.milestones;
+              if (!already) project.setMilestones(next);
             }
+            if (!already) broadcastState();
             return json(200, { ok: true, already });
           } catch (e) {
             if (e instanceof MilestoneError) return fail(400, e.message);
@@ -1570,13 +1565,6 @@ export function createApp(opts: {
 }
 
 class TooLarge extends Error {}
-
-/** A time in plain numbers, such as 2026-10-05 14:30, the same whatever the computer's language. */
-export function plainTime(iso: string): string {
-  const d = new Date(iso);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
-}
 
 /**
  * The spec, written as an issue for Claude Code to

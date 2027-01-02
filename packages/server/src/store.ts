@@ -61,8 +61,8 @@ export type ChatItem =
   | { id: string; kind: "question"; question: string; options: string[]; answered?: string; answered_by?: string; at: string }
   | { id: string; kind: "plan"; plan: Plan; image?: string; answered?: string; answered_by?: string; at: string }
   | { id: string; kind: "part"; proposal: string; part: LibraryPart; status: "proposed" | "approved" | "changes_requested" | "other_version"; at: string }
-  /** A change set. It's marked undone while Undo has taken it back. */
-  | { id: string; kind: "change"; change: number; author: Author; label: string; edits: number; undone?: true; at: string }
+  /** A change set. It's marked undone while Undo has taken it back, and restored when it went back to a saved version. */
+  | { id: string; kind: "change"; change: number; author: Author; label: string; edits: number; undone?: true; restored?: true; at: string }
   | { id: string; kind: "tool_request"; request: string; at: string }
   | { id: string; kind: "tool_built"; request: string; pr_url?: string; at: string }
   | {
@@ -302,7 +302,7 @@ export class Project {
   /** Claude's current or last request on this design since the app started. */
   job: Job | null = null;
   private nextId: number;
-  private open: { author: Author; label: string; before: Design; edits: number } | null = null;
+  private open: { author: Author; label: string; before: Design; edits: number; restored?: true } | null = null;
 
   constructor(
     readonly slug: string,
@@ -392,7 +392,7 @@ export class Project {
     return this.between(() => {
       this.beginChange(author, label);
       this.design = structuredClone(design);
-      if (this.open) this.open.edits = 1;
+      if (this.open) Object.assign(this.open, { edits: 1, restored: true });
       return this.endChange();
     });
   }
@@ -411,6 +411,14 @@ export class Project {
     } finally {
       if (held) this.open = { author: held.author, label: held.label, before: this.design, edits: 0 };
     }
+  }
+
+  /**
+   * Saves the work so far in the open change set as a step and a version of
+   * its own, and carries on. With nothing changed yet, it does nothing.
+   */
+  saveStep() {
+    this.between(() => {});
   }
 
   /** Starts a change set. Everything until endChange undoes as one step. */
@@ -439,7 +447,7 @@ export class Project {
     const entry: HistoryEntry = { id: this.nextId++, author: open.author, label: open.label, at: now(), before: open.before, after: this.design };
     this.history.push(entry);
     this.redo = [];
-    this.chat.push({ id: `c${entry.id}-${Date.now()}`, kind: "change", change: entry.id, author: open.author, label: open.label, edits: open.edits, at: now() });
+    this.chat.push({ id: `c${entry.id}-${Date.now()}`, kind: "change", change: entry.id, author: open.author, label: open.label, edits: open.edits, ...(open.restored ? { restored: true as const } : {}), at: now() });
     if (open.author !== "claude") this.notes.push(`changed: ${open.label}`);
     this.record(open.label, open.author);
     return entry;

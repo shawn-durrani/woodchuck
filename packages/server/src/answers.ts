@@ -121,7 +121,7 @@ export function summarise(s: AppState): string {
   const opens = whatOpens(derive(d));
   if (opens.length) lines.push(`What opens, by id: ${listed(opens.map((o) => `${o.id} (${o.label}${o.needs.length ? `, opens after ${listed(o.needs)}` : ""})`), 20)}`);
   // A change's number is what woodchuck_undo and woodchuck_redo take.
-  const said = (c: Change) => `${c.id} "${c.label}"`;
+  const said = (c: Change) => `${c.id} ${quotedName(c.label)}`;
   if (s.history?.length) lines.push(`Changes, latest first: ${listed([...s.history].reverse().map(said), 5)}`);
   if (s.undone?.length) lines.push(`Undone, next to redo first: ${listed([...s.undone].reverse().map(said), 5)}`);
   lines.push(...claudeLines(s, false));

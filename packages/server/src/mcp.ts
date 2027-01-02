@@ -20,7 +20,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { MAX_FADE_COLOURS, MAX_VARIATION_NAME, JOINT_TYPES, ORBIT_SPEED, ROW_SPACING, SIDE_TABS, STANDS, type JointType, DRAWING_PARTS, type DrawingPart } from "@woodchuck/core";
-import { background, describe, hasReply, itemsAfter, progressText, type Item, type Progress } from "./progress.js";
+import { background, describe, hasReply, itemsAfter, progressText, quotedName, type Item, type Progress } from "./progress.js";
 import type { AppState } from "./answers.js";
 import { READ_PARTS } from "./reads.js";
 
@@ -159,11 +159,11 @@ async function historyStep(which: "undo" | "redo", change: number) {
   const r = await fetch(`${BASE}/api/${which}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ change }) });
   const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean; entry?: { id: number; label: string } | null };
   if (!r.ok) return refusal({ status: r.status, ...(j.error ? { error: j.error } : {}) });
-  const label = j.entry?.label ?? "";
-  if (j.already) return text(`Change ${change}, "${label}", is ${which === "undo" ? "undone" : "in the design"} already, so nothing changed.`);
+  const label = quotedName(j.entry?.label ?? "");
+  if (j.already) return text(`Change ${change}, ${label}, is ${which === "undo" ? "undone" : "in the design"} already, so nothing changed.`);
   return which === "undo"
-    ? text(`Undid change ${change}, "${label}". woodchuck_redo with change ${change} puts it back.`)
-    : text(`Redid change ${change}, "${label}". woodchuck_undo with change ${change} takes it out again.`);
+    ? text(`Undid change ${change}, ${label}. woodchuck_redo with change ${change} puts it back.`)
+    : text(`Redid change ${change}, ${label}. woodchuck_undo with change ${change} takes it out again.`);
 }
 
 export interface DesignRequest {
@@ -240,13 +240,13 @@ async function designAction(a: DesignRequest) {
 const shortSha = (sha: string) => sha.slice(0, 7);
 
 /** The named versions, oldest first. */
-const namedList = (s: AppState) => ((s.milestones ?? []).length ? `Named versions, oldest first: ${s.milestones!.map((m) => `"${m.name}" (${shortSha(m.sha)})`).join(", ")}.` : "No version has a name.");
+const namedList = (s: AppState) => ((s.milestones ?? []).length ? `Named versions, oldest first: ${s.milestones!.map((m) => `${quotedName(m.name)} (${shortSha(m.sha)})`).join(", ")}.` : "No version has a name.");
 
 /** The design's saved versions, newest first, by short id. */
 export function versionList(s: AppState, max = 15): string {
   const all = s.versions ?? [];
   if (!all.length) return "There are no saved versions of this design yet.";
-  const lines = all.slice(0, max).map((v) => `- ${shortSha(v.sha)}: ${v.message}, ${v.at.slice(0, 16).replace("T", " ")}, by ${v.author === "claude" ? "Woodchuck's Claude" : "the woodworker"}`);
+  const lines = all.slice(0, max).map((v) => `- ${shortSha(v.sha)}: ${quotedName(v.message)}, ${v.at.slice(0, 16).replace("T", " ")}, by ${v.author === "Claude" ? "Woodchuck's Claude" : "the woodworker"}`);
   return ["Versions of the open design, newest first, by id:", ...lines, ...(all.length > max ? [`and ${all.length - max} older`] : []), ...((s.milestones ?? []).length ? [namedList(s)] : [])].join("\n");
 }
 
@@ -1002,13 +1002,13 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         const v = found[0]!;
         if (action === "name") return await tell({ action: "name", name, sha: v.sha }, `Named version ${shortSha(v.sha)} "${name}".`);
         if (!confirmed) {
-          return text(`Nothing changed yet. Restoring ${shortSha(v.sha)}, "${v.message}", replaces the whole design with it, as one change the woodworker can undo. Ask them, then call again with confirmed true.`);
+          return text(`Nothing changed yet. Restoring ${shortSha(v.sha)}, ${quotedName(v.message)}, replaces the whole design with it, as one change the woodworker can undo. Ask them, then call again with confirmed true.`);
         }
         const r = await fetch(`${BASE}/api/versions/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sha: v.sha }) });
         const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean };
         if (!r.ok) return refusal({ status: r.status, ...(j.error ? { error: j.error } : {}) });
         if (j.already) return text(`The design is already as version ${shortSha(v.sha)}, so nothing changed.`);
-        return text(`Restored version ${shortSha(v.sha)}, "${v.message}". It's one change the woodworker can undo.`);
+        return text(`Restored version ${shortSha(v.sha)}, ${quotedName(v.message)}. It's one change the woodworker can undo.`);
       } catch (e) {
         return unreachable(e);
       }

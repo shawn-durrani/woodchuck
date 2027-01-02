@@ -24,6 +24,8 @@ export type Where =
   | "cut-list"
   /** Check. */
   | "check"
+  /** History. */
+  | "history"
   /** The camera menu over the 3D view. */
   | "camera"
   /** The design's name in the top bar. */
@@ -81,6 +83,9 @@ export const PLACES: Record<string, Where> = {
   preview_change: "ghost",
   show_joint: "drawer",
   open_print: "none",
+  list_versions: "none",
+  name_version: "history",
+  restore_version: "history",
   ask_user: "chat",
   request_tool: "chat",
 };
@@ -94,6 +99,7 @@ export const AREAS: Record<Area, { tab: Tab | null; make?: MakeView; label: stri
   layout: { tab: "make", make: "layout", label: "Cut layout" },
   "cut-list": { tab: "make", make: "list", label: "Make" },
   check: { tab: "check", label: "Check" },
+  history: { tab: "history", label: "History" },
   camera: { tab: null, label: null },
   name: { tab: null, label: null },
 };
@@ -322,6 +328,14 @@ export function describe(place: Place, look: Lookup): Described {
     case "clear_design":
       verb = "cleared";
       thing = "the design";
+      break;
+    case "name_version":
+      verb = "named";
+      thing = `a version ${id}`;
+      break;
+    case "restore_version":
+      verb = "went back to";
+      thing = "an earlier version";
       break;
     case "add_panel":
       verb = "added";

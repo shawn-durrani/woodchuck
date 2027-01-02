@@ -28,7 +28,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { AXIS_INDEX, derive, FACE_AXIS, FACE_IS_MAX, insideConvex, isRecess, readViewCommand, segmentDistance, type Axis, type AxisSpec, type Bound, type DeriveResult, type Design, type Face, type PanelCut, type ProfileCut, type Pt, type ViewCommand, type ViewName } from "@woodchuck/core";
 import { cacheControl, cacheTtl, systemPrompt, type CacheTtl } from "./prompt.js";
+import { versionAccess } from "./goBack.js";
 import { mendInterrupted } from "./interrupted.js";
+import { quotedName } from "./progress.js";
 import type { RenderOptions } from "./render.js";
 import type { ChatItem, Compaction, Job, Pending, Pin, Project, Refused, RoundTiming, Store } from "./store.js";
 import { atLeast, effortRouting, isEffort, needsJudgement, routeTurn, type Effort, type Route } from "./route.js";
@@ -719,8 +721,21 @@ function pointedAt(input: TurnInput, design: Design): string {
   return `${sel}${pins}${view}`;
 }
 
+/**
+ * A note with its change's label quoted, on one line and cut short, since
+ * another chat can write one. Notes are kept with the label as it was, so
+ * ones saved by an older Woodchuck are quoted too.
+ */
+function quoteLabel(note: string): string {
+  const changed = /^changed: ([\s\S]*)$/.exec(note);
+  if (changed) return `changed: ${quotedName(changed[1])}`;
+  const back = /^((?:undid|redid) (?:your|their) change) "([\s\S]*)"$/.exec(note);
+  return back ? `${back[1]} ${quotedName(back[2])}` : quotedName(note);
+}
+
 /** Your edits as Claude reads them. A long run, such as trying colours, is summed up rather than listed. */
-function editList(notes: string[]): string {
+function editList(raw: string[]): string {
+  const notes = raw.map(quoteLabel);
   const kept = notes.length > 12 ? [`made ${notes.length - 10} other changes`, ...notes.slice(-10)] : notes;
   return kept.join("; ");
 }
@@ -797,6 +812,10 @@ function toolSummary(name: string, input: Record<string, unknown>): string {
       return "submit a plan";
     case "set_stock":
       return `set stock${input.material ? ` ${String(input.material)}` : ""}`;
+    case "name_version":
+      return `name version ${quotedName(input.name ?? "")}`;
+    case "restore_version":
+      return `restore version ${quotedName(input.version ?? "")}`;
     case "apply_edits": {
       const n = Array.isArray(input.edits) ? input.edits.length : 0;
       return n ? `apply ${n} edit${n === 1 ? "" : "s"}` : "apply edits";
@@ -1101,6 +1120,7 @@ export class Turn {
       renderPng: (views, opts) => this.renderPng(project, views, opts),
       chat: () => project.chat,
       openPrint: (sheets) => this.events.view?.(readViewCommand({ from: "Claude", tab: "make", print: sheets })) ?? 0,
+      versions: versionAccess(this.store.versions, project, () => this.events.changed()),
     };
 
     let usage = { input: 0, cached: 0, written: 0, output: 0 };
@@ -1230,6 +1250,9 @@ export class Turn {
           const waits = WAITING_TOOLS[call.name];
           if (waits && waiting.some((w) => w.kind === waits)) {
             out = { content: `Not run: this reply already calls ${call.name}, and the woodworker answers one at a time. Call it again after they reply.`, isError: true };
+          } else if (call.name === "restore_version" && waiting.length) {
+            // The card they're about to answer is about the design as it is.
+            out = { content: "Not run: this reply has already asked the woodworker something about the design as it is. Go back after they answer, if they still want to.", isError: true };
           } else {
             const ran = this.clock();
             try {

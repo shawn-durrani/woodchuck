@@ -85,7 +85,8 @@ export function describe(items: Item[], stillWorking: boolean, ctx: DescribeCont
         out.push(requestLine(String(c.request), ctx.toolRequests?.find((r) => r.id === c.request), ctx.repo ?? null));
         break;
       case "change":
-        if (c.author === "claude") out.push(`(Woodchuck's Claude made ${String(c.edits)} edit${c.edits === 1 ? "" : "s"}.)`);
+        if (c.author === "claude" && c.restored) out.push("(Woodchuck's Claude put the design back to a saved version.)");
+        else if (c.author === "claude") out.push(`(Woodchuck's Claude made ${String(c.edits)} edit${c.edits === 1 ? "" : "s"}.)`);
         break;
       case "error":
         // A dropped connection Claude got past isn't news.
@@ -267,7 +268,7 @@ export function progress(o: {
   const waitingFor = !o.busy && o.waiting.length ? o.waiting[0]! : null;
   const state: JobState = o.busy ? "running" : waitingFor ? "waiting" : job?.error ? "failed" : job?.stopped ? "stopped" : job ? "done" : "idle";
   const end = o.busy || !job?.ended_at ? o.now : Date.parse(job.ended_at);
-  const edits = items.filter((c) => c.kind === "change" && c.author === "claude").reduce((n, c) => n + Number(c.edits ?? 0), 0) + (o.busy ? (o.openEdits ?? 0) : 0);
+  const edits = items.filter((c) => c.kind === "change" && c.author === "claude" && !c.restored).reduce((n, c) => n + Number(c.edits ?? 0), 0) + (o.busy ? (o.openEdits ?? 0) : 0);
   const answered = job ? answeredBy(o.chat, job.id) : "";
   const ctx = { toolRequests: o.toolRequests ?? [], repo: o.repo ?? null };
   let reply = "";

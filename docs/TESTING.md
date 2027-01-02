@@ -230,6 +230,15 @@ Named versions are tested for what they mustn't do: change the design, add
 to its history, or take a name that's in use. A name has to last through a
 restart, and a damaged file has to leave the design opening as usual.
 
+Claude's version tools are tested in whole turns with scripted replies. Going
+back has to give the same design that was saved, as one undo, with the edits
+around it kept as steps of their own. A second send has to change nothing,
+and an unknown version has to bring back the real list. A damaged version has
+to be refused before anything changes, and a label another chat wrote has to
+reach Claude quoted and on one line. The scripts can't
+show when the real Claude chooses to go back, or how it words it, so try
+that by hand after a change to its instructions.
+
 ### The server
 
 The server tests in `packages/server/test` drive the whole app through its
