@@ -197,7 +197,8 @@ export function Inspector({
           const t = d.axes[a];
           const thick = panel.thickness_axis === a;
           return (
-            <div key={a} className="axis">
+            // Each part gets its own fields. Shared ones would keep what you typed for the last part, and save it to this one.
+            <div key={`${d.id}:${a}`} className="axis">
               <div className="axis-head">
                 {AXIS_LABEL[a]}
                 {a === panel.grain_axis && <span className="badge">grain</span>}
