@@ -85,7 +85,7 @@ describe("while Claude works", () => {
     }
 
     const mid = await progress();
-    expect(mid).toMatchObject({ busy: true, job: started.job, state: "running", steps: 1, stage: "Sizes first.", queued: [{ id: steered.item, text: "Make it oak" }] });
+    expect(mid).toMatchObject({ busy: true, job: started.job, state: "running", steps: 1, stage: "Thinking", said: "Sizes first.", queued: [{ id: steered.item, text: "Make it oak" }] });
     const state = await get<{ chat: Chat }>("/api/state");
     expect(state.chat.find((c) => c.id === steered.item)).toMatchObject({ kind: "user", during: true });
 

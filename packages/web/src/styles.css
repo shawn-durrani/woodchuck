@@ -437,9 +437,63 @@ details.change-line ul {
   font-weight: 600;
 }
 .working {
+  display: flex;
+  gap: 4px;
   color: var(--muted);
   font-style: italic;
   margin: 8px 0;
+}
+.working-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.turn-clock {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+/* Words for a screen reader alone. */
+.working-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* On the 3D view while it's empty and Claude is working. */
+.empty-view-note {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* A phone's keyboard can leave the view no height, and then the note goes too. */
+  overflow: hidden;
+  pointer-events: none;
+}
+.empty-view-note > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 8px 14px;
+  border: 1px solid var(--wc-overlay-line);
+  border-radius: 18px;
+  background: var(--wc-overlay);
+  color: var(--wc-overlay-ink);
+  font-size: 14px;
+}
+/* A phone's strip of model can be short, so the note keeps clear of the Following Claude chip at its top. */
+.app.phone .empty-view-note {
+  box-sizing: border-box;
+  padding-top: 42px;
+}
+.app.phone .empty-view-note > div {
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
 }
 .cursor {
   animation: blink 1s steps(2) infinite;
@@ -1880,10 +1934,6 @@ input[aria-invalid="true"] {
   display: block;
   margin-top: 6px;
   color: var(--muted);
-}
-.working-step {
-  font-style: normal;
-  font-size: 12px;
 }
 .pointing-line {
   font-size: 12px;

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CheckReport, CutList, Derived, Design, JointType, LibraryPart, Op, Plan, Stands, ViewCommand } from "@woodchuck/core";
 import { lockEvents } from "./lock";
+import { anchored, type Working, type WorkingNow } from "./working";
 
 export type Author = "you" | "claude" | "example";
 
@@ -106,6 +107,8 @@ export interface ServerState {
   chat: ChatItem[];
   waiting: ("question" | "plan" | "part" | "preview")[];
   busy: boolean;
+  /** What Claude is doing now and since when, while it works. */
+  working?: Working | null;
   model: string;
   models: readonly { id: string; label: string; note: string }[];
   has_key: boolean;
@@ -204,7 +207,8 @@ export function useServer(role?: "render"): { state: ServerState | null; connect
       };
       ws.onmessage = (ev) => {
         const msg = JSON.parse(String(ev.data)) as
-          | { type: "state"; state: ServerState }
+          | { type: "state"; state: ServerState & { working?: WorkingNow | null } }
+          | { type: "working"; working: WorkingNow | null }
           | { type: "chat"; item: ChatItem }
           | { type: "delta"; id: string; text: string }
           | { type: "view"; view: ViewCommand }
@@ -217,9 +221,12 @@ export function useServer(role?: "render"): { state: ServerState | null; connect
           captureRequests.dispatchEvent(new CustomEvent("capture", { detail: { id: msg.id, withPhoto: !!msg.withPhoto } }));
           return;
         }
+        const at = Date.now();
+        const steady = performance.now();
         setState((prev) => {
-          if (msg.type === "state") return msg.state;
+          if (msg.type === "state") return { ...msg.state, working: anchored(prev?.working, msg.state.working, at, steady) };
           if (!prev) return prev;
+          if (msg.type === "working") return { ...prev, working: anchored(prev.working, msg.working, at, steady) };
           if (msg.type === "chat") {
             const i = prev.chat.findIndex((c) => c.id === msg.item.id);
             const chat = [...prev.chat];

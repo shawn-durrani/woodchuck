@@ -106,6 +106,16 @@ export type JobState = "running" | "waiting" | "done" | "failed" | "stopped" | "
 export type BlockState = "running" | "waiting" | "done" | "idle";
 export type WaitingFor = "question" | "preview" | "plan" | "part";
 
+/** What Claude is doing now, in words that follow "Claude is". The window and other chats say the same ones. */
+export interface Doing {
+  stage: string;
+  /** For a new design, the parts in it and the ones Claude is writing now. */
+  parts?: number;
+}
+
+/** What Claude is doing now, with how far it's got: "writing the design, 6 parts so far". */
+export const doingLine = (d: Doing) => (d.parts ? `${d.stage}, ${plural(d.parts, "part")} so far` : d.stage);
+
 /** Claude's current or last request, as the server keeps it. */
 export interface JobRecord {
   /** The chat line of the message that started it. */
@@ -118,6 +128,8 @@ export interface JobRecord {
   error?: string;
   /** Set when Stop ended it. */
   stopped?: true;
+  /** What Claude is doing now, while it runs. */
+  doing?: Doing;
 }
 
 export interface Progress {
@@ -137,8 +149,10 @@ export interface Progress {
   error: string;
   /** A plan or question this request was started by answering, with a message sent while Claude worked. */
   answered: string;
-  /** What Claude is doing, in one plain line. */
+  /** What Claude is doing now, in the window's words. Empty unless it's running. */
   stage: string;
+  /** While it runs, the last line Claude said out loud in this request, or "". */
+  said: string;
   /** The last three tool calls, oldest first. */
   recent: string[];
   waiting_for: WaitingFor | null;
@@ -155,11 +169,24 @@ const STAGE_MAX = 160;
 
 const clip = (s: string, n = STAGE_MAX) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
+/** Text from elsewhere on one line, with no control characters. */
+const oneLine = (s: unknown) => String(s).replace(/[\s\p{C}]+/gu, " ").trim();
+
 /**
  * A part's name came from a web page, so another chat reads it on one line,
  * shortened and in quotes, where it can't pass for the app's own words.
  */
-export const quotedName = (name: unknown) => JSON.stringify(clip(String(name).replace(/[\s\p{C}]+/gu, " ").trim(), 80));
+export const quotedName = (name: unknown) => JSON.stringify(clip(oneLine(name), 80));
+
+/** A search's words or a page's address, the same way. Its own double quotes turn single, so a searched phrase stays easy to read. */
+export const quotedWords = (words: unknown, max = 80) => `"${clip(oneLine(words), max).replaceAll('"', "'")}"`;
+
+/** A step's line for another chat, where a look-up's words are cut shorter than in Woodchuck's own. */
+function shortStep(c: Item): string {
+  const line = String(c.summary ?? "");
+  const look = c.name === "web_search" || c.name === "web_fetch" ? /^([^"]*)"(.*)"$/s.exec(line) : null;
+  return look ? `${look[1]}${quotedWords(look[2])}` : line;
+}
 
 /** A line of plain words: no markdown emphasis or heading marks. */
 const plain = (s: string) =>
@@ -187,18 +214,24 @@ function firstSentence(text: string): string {
   return first.split(/(?<=[.!?])\s/)[0]!;
 }
 
+/** The last line Claude said in a request, cut short, or "". */
+function saidLast(items: Item[]): string {
+  const said = items.findLast((c) => c.kind === "assistant" && lastLine(String(c.text ?? "")));
+  return said ? clip(oneLine(lastLine(String(said.text)))) : "";
+}
+
 /**
- * One plain line for what Claude is doing: its latest narration line if it
+ * One plain line for where a running request got to: its latest narration line if it
  * has said one, else the first sentence of its latest thinking, else its
  * latest tool call.
  */
 export function stageOf(items: Item[]): string {
-  const said = items.findLast((c) => c.kind === "assistant" && lastLine(String(c.text ?? "")));
-  if (said) return clip(lastLine(String(said.text)));
+  const said = saidLast(items);
+  if (said) return said;
   const thought = items.findLast((c) => c.kind === "thinking" && firstSentence(String(c.text ?? "")));
   if (thought) return clip(firstSentence(String(thought.text)));
   const tool = items.findLast((c) => c.kind === "tool");
-  return tool ? clip(String(tool.summary ?? "")) : "";
+  return tool ? clip(shortStep(tool)) : "";
 }
 
 /** What Claude is waiting on, in a few words: the question, or the preview's, plan's or part's name. */
@@ -270,6 +303,7 @@ export function progress(o: {
   const end = o.busy || !job?.ended_at ? o.now : Date.parse(job.ended_at);
   const edits = items.filter((c) => c.kind === "change" && c.author === "claude" && !c.restored).reduce((n, c) => n + Number(c.edits ?? 0), 0) + (o.busy ? (o.openEdits ?? 0) : 0);
   const answered = job ? answeredBy(o.chat, job.id) : "";
+  const doing = o.busy && job?.doing ? doingLine(job.doing) : "";
   const ctx = { toolRequests: o.toolRequests ?? [], repo: o.repo ?? null };
   let reply = "";
   if (state === "failed" || state === "stopped") {
@@ -294,8 +328,9 @@ export function progress(o: {
     edits,
     error: state === "failed" ? job!.error! : "",
     answered,
-    stage: stageOf(items),
-    recent: tools.slice(-3).map((c) => String(c.summary ?? "")),
+    stage: doing ? doing.charAt(0).toUpperCase() + doing.slice(1) : o.busy ? stageOf(items) : "",
+    said: doing ? saidLast(items) : "",
+    recent: tools.slice(-3).map(shortStep),
     waiting_for: waitingFor,
     ask: waitingFor ? askOf(o.chat, waitingFor) : "",
     queued: o.queued,
@@ -330,6 +365,7 @@ export function progressText(p: Progress): string {
   switch (p.state) {
     case "running":
       lines.push(`Woodchuck's Claude is working${p.stage ? `: ${p.stage}` : "."} (${steps}, ${duration(p.elapsed_s)} so far.)`);
+      if (p.said) lines.push(`It last said: ${p.said}`);
       if (p.recent.length) lines.push(`Latest steps: ${p.recent.join("; ")}.`);
       break;
     case "waiting":
@@ -377,6 +413,8 @@ export interface Background {
   edits: number;
   /** A line when a message sent while Claude worked was taken as the reply to its plan or question, else "". */
   answered: string;
+  /** While it runs, the last line Claude said out loud, or "". */
+  said: string;
 }
 
 export function background(p: Progress): { background: Background } {
@@ -398,6 +436,7 @@ export function background(p: Progress): { background: Background } {
       parts: p.parts,
       edits: p.edits,
       answered: p.answered,
+      said: p.said,
     },
   };
 }

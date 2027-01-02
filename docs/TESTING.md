@@ -743,6 +743,15 @@ back, and never while it's out of view.
 
 ### Timing, dropped connections and backups
 
+What Claude is doing is read from its reply as it streams in. The tests hold
+two open windows, a reload and another chat to the same words before any
+tool has run, with a look-up in the chat once, while it runs. They cover a
+stop, a dropped connection, a message sent mid-turn and a turn that only
+answers. A stop or an error leaves the next request as it would have been
+without the look-up's line. In the web tests a phone whose clock is wrong or
+jumps still shows the turn's real time, a window that's offline shows no
+time, and a screen reader never hears the clock.
+
 Each turn's usage line is held to its timing on a fake clock. That covers
 every request to Claude, the level it ran at, the wait for its first
 streamed words, its tokens and tool calls, any retries, and the time the
@@ -901,7 +910,12 @@ rule that picked the turn's level, the whole turn's time, the time the
 tools took, and a record for each request to Claude. A record has the
 level the request ran at, its time, the wait for its first thinking or
 words, its tokens and its tool calls. An apply_edits call counts once,
-and the record keeps the number of edits it listed apart. The chat shows
+and the record keeps the number of edits it listed apart.
+
+The line also splits the wait on Claude into thinking, looking things up
+on the web and writing. Thinking includes the wait for a reply to start,
+and a failed try counts too. Another number is how long the turn took to
+add its first part to the design, when it added one. The chat shows
 the time and the number of requests at each turn's foot.
 
 The stats script sums them up across every design in a data folder, and
@@ -913,16 +927,16 @@ npx tsx scripts/turn-stats.ts [data-folder]
 ```
 
 It prints a line per turn, then the median and 90th percentile of rounds,
-seconds and tokens. It also gives the share of requests that carried more
-than one tool call, and how often a turn started on a cold cache. It
-tallies the level of every request and the rule behind each turn, and
-the edits made through apply_edits. Warm-ups of the cache aren't turns,
-and it sums up their tokens, times and what set them off on a line of
-their own. Designs
-are numbered, and it prints no names, chat text or design content. Turns
-from older chats have no timing of their own. The script rebuilds their
-rounds and tool calls from the saved conversation, and their seconds from
-the chat's timestamps.
+seconds and tokens. The same summary covers thinking, look-ups, writing and
+the time to the first part, for turns that kept them. It also gives the
+share of requests that carried more than one tool call, and how often a turn
+started on a cold cache. It tallies the level of every request and the rule
+behind each turn, and the edits made through apply_edits. Warm-ups of the
+cache aren't turns, and it sums up their tokens, times and what set them off
+on a line of their own. Designs are numbered, and it prints no names, chat
+text or design content. Turns from older chats have no timing of their own.
+The script rebuilds their rounds and tool calls from the saved conversation,
+and their seconds from the chat's timestamps.
 
 ## The quality benchmark
 
@@ -1120,3 +1134,9 @@ long and never reaches the chat. Put one in each reply to try a long
 build, then send messages and edits while it runs. Tests hold a reply
 with a gate block instead, which waits until the test opens it, so the
 tests of a build in progress pass however busy the machine is.
+
+A `{"type": "pause", "ms": 4000}` block stops the reply where it sits
+between two others. A `{"type": "pace", "chars": 30, "ms": 100}` block
+streams the whole reply in pieces that size, with that wait before each.
+Together they show what the window says while Claude thinks, looks
+something up and writes.

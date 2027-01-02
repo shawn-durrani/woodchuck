@@ -157,7 +157,7 @@ describe("turn stats", () => {
     expect(spread([5, 1, 4, 2, 3, 10, 6, 7, 8, 9])).toEqual({ n: 10, median: 5, p90: 9 });
     expect(spread([])).toEqual({ n: 0, median: null, p90: null });
     const round = { effort: "high" as const, ttft_ms: 1, ms: 2, input: 10, cached: 0, written: 9_000, output: 5, calls: 0 };
-    const turn = { design: 1, turn: 1, timed: true, calls: [0], ms: 2, tool_ms: 0, model: null, efforts: ["high"], route: null, edits: 0, input: 0, cached: 0, written: 0, output: 0 };
+    const turn = { design: 1, turn: 1, timed: true, calls: [0], ms: 2, tool_ms: 0, thinking_ms: null, lookup_ms: null, writing_ms: null, first_part_ms: null, model: null, efforts: ["high"], route: null, edits: 0, input: 0, cached: 0, written: 0, output: 0 };
     expect(coldStart({ ...turn, rounds: [round] })).toBe(true);
     expect(coldStart({ ...turn, rounds: [{ ...round, cached: 9_000, written: 200 }] })).toBe(false);
   });
@@ -178,6 +178,10 @@ describe("turn stats", () => {
         route: "build",
         ms: 6_000,
         tool_ms: 80,
+        thinking_ms: 2_500,
+        lookup_ms: 0,
+        writing_ms: 3_400,
+        first_part_ms: 4_200,
         // One apply_edits call carrying a whole stage, then a reply in words.
         rounds: [
           { ...round, effort: "medium", calls: 1, edits: 12 },
@@ -196,6 +200,12 @@ describe("turn stats", () => {
       { role: "user", content: "Try Amsterdam on the top" },
       { role: "assistant", content: [{ type: "text", text: "Done." }] },
     ]);
+    // A turn from before the split was kept has none, and doesn't count as nought.
+    expect(turns.map((t) => [t.thinking_ms, t.lookup_ms, t.writing_ms, t.first_part_ms])).toEqual([
+      [2_500, 0, 3_400, 4_200],
+      [null, null, null, null],
+    ]);
+    expect(report(turns)).toMatch(/thinking seconds per turn +2\.5 +2\.5 +1\n.*\nwriting seconds per turn +3\.4 +3\.4 +1\nseconds to first part +4\.2 +4\.2 +1/);
     expect(turns.map((t) => [t.timed, t.efforts, t.route, t.edits, t.calls])).toEqual([
       [true, ["medium", "high"], "build", 12, [1, 0]],
       [false, ["low"], "finish", null, [0]],

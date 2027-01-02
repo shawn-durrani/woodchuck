@@ -28,6 +28,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { AXIS_INDEX, derive, FACE_AXIS, FACE_IS_MAX, insideConvex, isRecess, readViewCommand, segmentDistance, type Axis, type AxisSpec, type Bound, type DeriveResult, type Design, type Face, type PanelCut, type ProfileCut, type Pt, type ViewCommand, type ViewName } from "@woodchuck/core";
 import { cacheControl, cacheTtl, systemPrompt, type CacheTtl } from "./prompt.js";
+import { DoingNow, DRAWING, followReply, lookUpLine, RETRYING, running, TALKING, THINKING, type LookUp } from "./doing.js";
 import { versionAccess } from "./goBack.js";
 import { mendInterrupted } from "./interrupted.js";
 import { quotedName } from "./progress.js";
@@ -445,6 +446,8 @@ export interface TurnEvents {
   chat(item: ChatItem): void;
   delta(id: string, text: string): void;
   changed(): void;
+  /** What Claude is doing now has changed, on the design's job. */
+  doing?(): void;
   /** Changes what the open windows show, and says how many there are. */
   view?(view: ViewCommand): number;
 }
@@ -616,6 +619,8 @@ export interface MessagesClient {
   stream(body: Anthropic.Beta.MessageCreateParamsStreaming): {
     on(event: "text" | "thinking", cb: (delta: string) => void): unknown;
     finalMessage(): Promise<Anthropic.Beta.BetaMessage>;
+    /** Every event as it streams in, for saying what Claude is doing. A client without it says so from the words and thinking alone. */
+    onEvent?(cb: (event: Anthropic.Beta.BetaRawMessageStreamEvent) => void): unknown;
     abort(): void;
   };
   /** The API's token count for a request, which is free. A client without it gets a rough count instead. */
@@ -659,6 +664,7 @@ export function keepSignatures(stream: RawStream): ReturnType<MessagesClient["st
   });
   return {
     on: (event, cb) => stream.on(event, cb),
+    onEvent: (cb) => stream.on("streamEvent", cb),
     abort: () => stream.abort(),
     finalMessage: async () => {
       const message = await stream.finalMessage();
@@ -1004,6 +1010,12 @@ export class Turn {
   private readonly rounds: RoundTiming[] = [];
   /** Which rule picked the turn's starting level. */
   private route: Route | null = null;
+  /** What Claude is doing now, and the time spent on each kind of waiting. */
+  private now!: DoingNow;
+  /** Whether the design had no parts when the turn began. */
+  private newDesign = false;
+  /** The web look-ups already in the chat, by their calls' ids, so each shows once. */
+  private readonly lookedUp = new Set<string>();
   /** The latest request a summary written in the background could stand in for. */
   private asked: Asked | null = null;
 
@@ -1047,6 +1059,12 @@ export class Turn {
     }
     const job: Job = { id: queued[0] ?? project.chat.at(-1)!.id, after: project.chat.at(-1)!.id, started_at: now() };
     project.job = job;
+    this.newDesign = project.design.parts.length === 0;
+    this.now = new DoingNow(this.clock, (doing) => {
+      job.doing = doing;
+      this.events.doing?.();
+    });
+    this.now.set("thinking", THINKING);
 
     // A step cut short by a stop left a call with no result, which the API refuses.
     if (mendInterrupted(project)) console.log("Woodchuck stopped partway through Claude's last step, so Claude is told that step was interrupted.");
@@ -1105,11 +1123,14 @@ export class Turn {
     project.save();
 
     project.beginChange("claude", input.text.length > 60 ? `${input.text.slice(0, 57)}...` : input.text);
+    let firstPartMs: number | null = null;
     const ctx: ToolContext = {
       library: this.library,
       design: () => project.design,
       apply: (op) => {
+        const had = project.design.parts.length;
         const d = project.apply([op]);
+        if (project.design.parts.length > had) firstPartMs ??= this.clock() - started;
         this.events.changed();
         return d;
       },
@@ -1180,6 +1201,8 @@ export class Turn {
           ...(edits === null ? {} : { edits }),
           ...(compacted ? { compacted: true as const } : {}),
         });
+        // Any look-up the stream didn't show, so none is ever missing.
+        for (const b of message.content) if (b.type === "server_tool_use") this.showLookUp(project, b);
         project.messages.push({ role: "assistant", content: message.content as Anthropic.Beta.BetaContentBlockParam[] });
         project.save();
         // A summary in the background covers exactly what a request carried,
@@ -1222,22 +1245,8 @@ export class Turn {
 
         const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
         const waiting: { tool_use_id: string; kind: "question" | "plan" | "part" | "preview" }[] = [];
-        // Show what Claude looked up on the web.
-        for (const b of message.content) {
-          if (b.type !== "server_tool_use") continue;
-          const inp = (b.input ?? {}) as { query?: string; url?: string };
-          // Chats from before the web tools were called directly can still hold code Claude ran.
-          const summary =
-            b.name === "web_search"
-              ? `search the web for "${inp.query ?? ""}"`
-              : b.name === "web_fetch"
-                ? `read ${inp.url ?? "a page"}`
-                : "sift what it found";
-          const item: ChatItem = { id: nextId("w"), kind: "tool", name: b.name, summary, is_error: false, at: now() };
-          this.steps++;
-          project.addChat(item);
-          this.events.chat(item);
-        }
+        // Only a whole reply's look-ups count as steps, since a stop or an error tells Claude how many it took.
+        this.steps += message.content.filter((b) => b.type === "server_tool_use").length;
         // A reply can carry many calls. They run in order, so a call can use
         // what an earlier one added, and a failed call doesn't stop the rest.
         // Calls after a waiting tool still run, and the turn waits once the
@@ -1255,6 +1264,7 @@ export class Turn {
             out = { content: "Not run: this reply has already asked the woodworker something about the design as it is. Go back after they answer, if they still want to.", isError: true };
           } else {
             const ran = this.clock();
+            this.now.set(null, running(call.name));
             try {
               out = runTool(call.name, input, ctx);
             } catch (e) {
@@ -1314,6 +1324,7 @@ export class Turn {
               // A picture of the draft as it stood when the plan was pinned.
               let drawing: string | undefined;
               const drew = this.clock();
+              this.now.set(null, DRAWING);
               try {
                 drawing = project.saveRender(this.renderPng(project, ["iso", "front"], {}));
               } catch {
@@ -1367,6 +1378,7 @@ export class Turn {
     } finally {
       this.stream = null;
       job.ended_at = now();
+      delete job.doing;
       const usageItem: ChatItem = {
         id: nextId("n"),
         kind: "usage",
@@ -1376,6 +1388,8 @@ export class Turn {
         ...(this.route ? { route: this.route.reason } : {}),
         ms: Math.round(this.clock() - started),
         tool_ms: Math.round(toolMs),
+        ...this.now.times(),
+        ...(firstPartMs === null ? {} : { first_part_ms: Math.round(firstPartMs) }),
         rounds: [...this.rounds],
       };
       project.addChat(usageItem);
@@ -1471,9 +1485,18 @@ export class Turn {
       const live: { text?: ChatItem & { kind: "assistant" }; thinking?: ChatItem & { kind: "thinking" } } = {};
       const sent = this.clock();
       let firstEvent: number | null = null;
+      const looked: { call: string; item: string }[] = [];
+      this.now.set("thinking", THINKING);
       const stream = (this.stream = this.client.stream(body));
+      stream.onEvent?.(
+        followReply(this.now, this.newDesign ? project.design.parts.length : null, (l) => {
+          const item = this.showLookUp(project, l);
+          if (item) looked.push({ call: l.id, item });
+        }),
+      );
       stream.on("thinking", (delta) => {
         firstEvent ??= this.clock();
+        this.now.set("thinking", THINKING);
         if (!live.thinking) {
           live.thinking = { id: nextId("t"), kind: "thinking", text: "", at: now() };
           project.addChat(live.thinking);
@@ -1484,6 +1507,7 @@ export class Turn {
       });
       stream.on("text", (delta) => {
         firstEvent ??= this.clock();
+        this.now.set("writing", TALKING);
         if (!live.text) {
           live.text = { id: nextId("a"), kind: "assistant", text: "", at: now(), streaming: true };
           project.addChat(live.text);
@@ -1508,8 +1532,10 @@ export class Turn {
       } catch (e) {
         const wait = this.retryDelaysMs[attempt];
         if (this.stopped || wait === undefined || !transient(e)) throw e;
-        // The next try streams its own thinking and words, so the cut-off ones go.
-        const partial = [live.text?.id, live.thinking?.id];
+        // The next try streams its own thinking, words and look-ups, so the cut-off ones go.
+        const partial = [live.text?.id, live.thinking?.id, ...looked.map((l) => l.item)];
+        for (const l of looked) this.lookedUp.delete(l.call);
+        this.now.set(null, RETRYING);
         project.chat = project.chat.filter((c) => !partial.includes(c.id));
         const why = e instanceof Anthropic.APIConnectionError || !(e instanceof Anthropic.APIError) ? "The connection to Claude dropped" : "Claude's API is busy";
         this.error(project, `${why}, so Woodchuck is trying again (${attempt + 1} of ${this.retryDelaysMs.length}).`, true);
@@ -1518,10 +1544,22 @@ export class Turn {
         if (this.stopped) throw e;
       } finally {
         this.stream = null;
+        // What's left of the step is this computer's work, or the wait before a new try.
+        this.now.count(null);
         // However the reply ends, it's no longer being typed.
         if (live.text) delete live.text.streaming;
       }
     }
+  }
+
+  /** Puts a web look-up in the chat, once. Returns its line's id, or null when it's there already. */
+  private showLookUp(project: Project, l: LookUp): string | null {
+    if (this.lookedUp.has(l.id)) return null;
+    this.lookedUp.add(l.id);
+    const item: ChatItem = { id: nextId("w"), kind: "tool", name: l.name, summary: lookUpLine(l), is_error: false, at: now() };
+    project.addChat(item);
+    this.events.chat(item);
+    return item.id;
   }
 
   /** Waits before a new try, or until Stop. */

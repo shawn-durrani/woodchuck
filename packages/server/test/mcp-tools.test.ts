@@ -113,7 +113,7 @@ describe("the MCP tools while Claude builds", () => {
     const asked = await tool("woodchuck_ask", { message: "Build a bookcase" });
     expect(asked.ms).toBeLessThan(5000);
     expect(asked.text).toMatch(/^Woodchuck's Claude has started on it/);
-    expect(asked.bg).toMatchObject({ state: "running", stage: "Sides first.", steps: 1, reply: "" });
+    expect(asked.bg).toMatchObject({ state: "running", stage: "Thinking", steps: 1, reply: "" });
     const job = asked.bg!.job;
 
     const steer = await tool("woodchuck_ask", { message: "Make the shelves adjustable" });
@@ -123,7 +123,7 @@ describe("the MCP tools while Claude builds", () => {
 
     const now = await tool("woodchuck_progress");
     expect(now.ms).toBeLessThan(2000);
-    expect(now.text).toMatch(/^Woodchuck's Claude is working: Sides first\. \(1 step, \d+ s so far\.\)/);
+    expect(now.text).toMatch(/^Woodchuck's Claude is working: Thinking \(1 step, \d+ s so far\.\)\nIt last said: Sides first\.\n/);
     expect(now.text).toContain("One message is waiting to reach it after its current step.");
     expect(Object.keys(now.bg!)).toEqual([
       "job",
@@ -141,6 +141,7 @@ describe("the MCP tools while Claude builds", () => {
       "parts",
       "edits",
       "answered",
+      "said",
     ]);
     // Claude's edit so far counts before its change set closes, so another app hears the design is growing.
     expect(now.bg).toMatchObject({ outcome: null, error: "", parts: 0, edits: 1 });
@@ -568,7 +569,7 @@ describe("woodchuck_set_param and woodchuck_design", () => {
     replies.push([held.block, call("t1", "set_param", { name: "lp_clear", expr: "321", unit: "mm" })], [{ type: "text", text: "Done." }]);
     const started = tool("woodchuck_ask", { message: "Make room for thicker sleeves" });
     await until(async () => (await app("/api/busy")).busy === true);
-    expect((await tool("woodchuck_design")).text).toContain("Woodchuck's Claude is working right now.");
+    expect((await tool("woodchuck_design")).text).toContain("Woodchuck's Claude is working right now: thinking.");
 
     const r = await tool("woodchuck_set_param", { params: [{ name: "carcass_height", value_mm: 420 }] });
     expect(r.ms).toBeLessThan(2000);

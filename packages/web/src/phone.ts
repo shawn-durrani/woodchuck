@@ -192,11 +192,12 @@ export function replyId(chat: ChatItem[]): string | null {
 
 /**
  * The words on the status pill, and its colour. A phone has room for the
- * worst count only, and Check says the rest. It's never green while Claude
+ * worst count only, and Check says the rest. An empty design has no
+ * problems to count, so it says what Claude is doing too. It's never green while Claude
  * is working or waiting for an answer, since either can change the design.
  */
 export function statusPill(report: ReadyReport, claude: ClaudeNow, empty: boolean, short: boolean): { words: string; tone: "ok" | "warn" | "bad" } {
-  const now = report.ready_to_cut ? claudeWords(claude) : null;
+  const now = report.ready_to_cut || empty ? claudeWords(claude) : null;
   return { words: now ?? statusWords(report, empty, short), tone: now ? "warn" : report.ready_to_cut ? "ok" : report.errors ? "bad" : "warn" };
 }
 
