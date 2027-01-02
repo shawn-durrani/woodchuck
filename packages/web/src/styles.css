@@ -1687,6 +1687,56 @@ li.version {
 .error-note.at-view {
   margin: 6px 10px 0;
 }
+/* What your last changes did to the problems. It takes its own room over the model, so it covers nothing. */
+.change-note {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.change-note-words {
+  flex: 1;
+  min-width: 0;
+}
+.change-note-words > div {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.change-note-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.change-note-actions button {
+  white-space: nowrap;
+}
+.change-note-actions button[aria-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+/* Read out by a screen reader, and never seen. */
+.only-read-out {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.change-note-actions .change-note-close {
+  font-size: 18px;
+  line-height: 1;
+  text-decoration: none;
+}
 .photo-bar .error-note {
   flex-basis: 100%;
 }
@@ -3985,6 +4035,40 @@ a.primary-link:hover {
     font-size: 20px;
     justify-content: center;
     text-decoration: none;
+  }
+
+  /* On a phone the words sit over the buttons, and more than one kind of news has a line each, so the model keeps its room. */
+  .app.phone .change-note {
+    display: block;
+    padding: 6px 12px 0;
+  }
+  .app.phone .change-note-words > div:not(:only-child) {
+    -webkit-line-clamp: 1;
+  }
+  .app.phone .change-note-actions {
+    gap: 20px;
+  }
+  .app.phone .change-note-actions .change-note-close {
+    margin-left: auto;
+    font-size: 20px;
+  }
+  /* A short phone hasn't the height for two rows, so the buttons go beside the words. */
+  @media (max-height: 620px) {
+    .app.phone .change-note {
+      display: flex;
+      padding: 0 12px;
+      font-size: 12px;
+    }
+    .app.phone .change-note-words > div:only-child {
+      -webkit-line-clamp: 3;
+    }
+    .app.phone .change-note-actions {
+      gap: 0;
+    }
+    /* Nor has it room for the note as you follow Claude over the panels. The note is back once that ends. */
+    .app.phone.sheet-panels:has([data-follow-stop]) .change-note {
+      display: none;
+    }
   }
 
   .app.phone .offline-bar {

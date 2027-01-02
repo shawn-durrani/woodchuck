@@ -549,7 +549,10 @@ export function paramChangeText(planned: PlannedChange[], change: EditSummary, u
   lines.push(`Checks: ${plural(p.errors, "error")} and ${plural(p.warnings, "warning")}, ${p.ready_words}.`);
   // Every new problem is named, up to a cap that keeps a broken change from flooding a voice model's context.
   const fresh = p.new.slice(0, NEW_PROBLEMS_SHOWN).map((i) => `- New ${i.severity}: ${clip(i.message, 200)}`);
-  lines.push(...(fresh.length ? fresh : ["No new errors or warnings."]));
+  const worse = p.worse.slice(0, NEW_PROBLEMS_SHOWN).map((m) => `- Made worse: ${clip(m, 240)}`);
+  const changed = p.changed.slice(0, NEW_PROBLEMS_SHOWN).map((m) => `- Changed: ${clip(m, 200)}`);
+  const all = [...fresh, ...worse, ...changed];
+  lines.push(...(all.length ? all : ["No new errors or warnings."]));
   if (p.new.length > NEW_PROBLEMS_SHOWN) lines.push(`- and ${p.new.length - NEW_PROBLEMS_SHOWN} more new problems, which woodchuck_design lists`);
   if (p.fixed.length) lines.push(`Fixed: ${listed(p.fixed.map((m) => clip(m, 120)), 4)}.`);
   if (unchanged.length) lines.push(`${listed(unchanged)}, so that stays as it was.`);

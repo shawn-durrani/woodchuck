@@ -17,6 +17,7 @@ import type { TurnInput } from "./agent.js";
 import type { Doing } from "./progress.js";
 import type { Effort, RouteReason } from "./route.js";
 import type { ToolRequest } from "./tools.js";
+import { Effect } from "./effect.js";
 import { readMilestones, type Milestone } from "./milestones.js";
 import { DesignHistory } from "./versions.js";
 import { readWorkshop, workshopFromFile, type Workshop } from "./workshop.js";
@@ -315,6 +316,8 @@ export class Project {
   queued: Queued[] = [];
   /** Claude's current or last request on this design since the app started. */
   job: Job | null = null;
+  /** What your last changes did to the design's problems. */
+  private readonly effect = new Effect();
   private nextId: number;
   private open: { author: Author; label: string; before: Design; edits: number; restored?: true } | null = null;
 
@@ -453,6 +456,11 @@ export class Project {
     return this.open ? { author: this.open.author, edits: this.open.edits } : null;
   }
 
+  /** What your last changes broke, made worse or fixed, or null when there's nothing to say. */
+  get effectNote() {
+    return this.effect.note(this);
+  }
+
   /** Closes the change set. Returns its history entry if anything changed. */
   endChange(): HistoryEntry | null {
     const open = this.open;
@@ -461,6 +469,7 @@ export class Project {
     const entry: HistoryEntry = { id: this.nextId++, author: open.author, label: open.label, at: now(), before: open.before, after: this.design };
     this.history.push(entry);
     this.redo = [];
+    this.effect.changed(entry);
     this.chat.push({ id: `c${entry.id}-${Date.now()}`, kind: "change", change: entry.id, author: open.author, label: open.label, edits: open.edits, ...(open.restored ? { restored: true as const } : {}), at: now() });
     if (open.author !== "claude") this.notes.push(`changed: ${open.label}`);
     this.record(open.label, open.author);
@@ -508,6 +517,7 @@ export class Project {
     if (!e) return null;
     this.design = e.before;
     this.redo.push(e);
+    this.effect.undid(e);
     this.markUndone(e.id, true);
     this.notes.push(`undid ${e.author === "claude" ? "your" : "their"} change "${e.label}"`);
     this.record(`Undo: ${e.label}`, "you");
@@ -519,6 +529,7 @@ export class Project {
     if (!e) return null;
     this.design = e.after;
     this.history.push(e);
+    this.effect.redid(e);
     this.markUndone(e.id, false);
     this.notes.push(`redid ${e.author === "claude" ? "your" : "their"} change "${e.label}"`);
     this.record(`Redo: ${e.label}`, "you");

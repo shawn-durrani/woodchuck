@@ -184,6 +184,6 @@ export function slideCountChecks(d: SlideDesign): DeriveIssue[] {
       c.per === 1
         ? `Each drawer takes one centre-mount slide. ${set} ${pairs}`
         : `That's neither ${count(n, "pair")} nor ${count(2 * n, "single runner")}. ${set} ${pairs} to count in pairs, or ${singles} to count single runners`;
-    return [{ severity: "warning", code: "slide_count", message: `${found} ${fix}`, parts: c.drawers }];
+    return [{ severity: "warning", code: "slide_count", message: `${found} ${fix}`, parts: c.drawers, names: sources.slice(0, 4).map((h) => h.name) }];
   });
 }

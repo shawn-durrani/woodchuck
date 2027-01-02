@@ -263,17 +263,25 @@ describe("view commands reach the toolbar", () => {
     const photoBar = readViewCommand({ photoLens: 55, photoShadow: 0.4, blend: true });
     // The Print window, which leaves the view as it is.
     const printing = readViewCommand({ print: ["plan"] });
-    const routed = [...Object.keys(printing), ...Object.keys(every), ...Object.keys(orbit), ...Object.keys(tab), ...Object.keys(apart), ...Object.keys(open), ...Object.keys(row), ...Object.keys(versions), ...Object.keys(photoBar)].filter((k) => k !== "from" && k !== "note");
+    const putAway = readViewCommand({ changeNote: "close" });
+    const routed = [...Object.keys(printing), ...Object.keys(putAway), ...Object.keys(every), ...Object.keys(orbit), ...Object.keys(tab), ...Object.keys(apart), ...Object.keys(open), ...Object.keys(row), ...Object.keys(versions), ...Object.keys(photoBar)].filter((k) => k !== "from" && k !== "note");
     expect(routed.sort()).toEqual(Object.keys(ROUTES).sort());
     const ids = [...allControls(base).keys()];
     for (const [key, home] of Object.entries(ROUTES)) {
-      // The model, the drawer and the side panel's tab bar are homes outside the toolbar.
-      if (home === "canvas" || home === "drawer" || home === "tabs") continue;
+      // The model, the drawer, the side panel's tab bar and the note over the model are homes outside the toolbar.
+      if (home === "note" || home === "canvas" || home === "drawer" || home === "tabs") continue;
       expect(
         ids.some((id) => id === home || id.startsWith(`${home}.`)),
         `${key} goes to ${home}`,
       ).toBe(true);
     }
+  });
+
+  it("puts the note about the last change away without touching the view", () => {
+    const command = readViewCommand({ changeNote: "close" });
+    expect(describeView(command)).toBe("the note about the last change put away");
+    expect(applyView({ ...view, mode: "2d" }, command, false).state).toEqual({ ...view, mode: "2d" });
+    expect(() => readViewCommand({ changeNote: "open" })).toThrow(/changeNote/);
   });
 
   it("pulls the piece apart, or one joint, and puts it back together (#66)", () => {

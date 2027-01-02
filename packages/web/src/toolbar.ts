@@ -341,7 +341,8 @@ export function allControls(s: ToolbarState): Map<string, Control> {
  * Where each part of a view command from outside the window lands: the
  * control that shows it, or a menu's choices by their shared prefix. Turn,
  * zoom, an orbit and the parts to pick act on the model itself, the
- * drawer is its own, and a tab opens in the side panel's tab bar. Typed so a new kind of command can't arrive without a home.
+ * drawer is its own, a tab opens in the side panel's tab bar, and the note
+ * about the last change is over the model. Typed so a new kind of command can't arrive without a home.
  */
 export const ROUTES: Record<Exclude<keyof ViewCommand, "from" | "note">, string> = {
   mode: "views",
@@ -373,6 +374,7 @@ export const ROUTES: Record<Exclude<keyof ViewCommand, "from" | "note">, string>
   drawer: "drawer",
   tab: "tabs",
   print: "share.print",
+  changeNote: "note",
 };
 
 /** The view settings a command from outside can change. */
@@ -417,7 +419,7 @@ export interface ViewEffects {
 /**
  * A view command applied to the window's settings. A command shows the 3D
  * view unless it asks for the plan views, as it always has, but one that
- * only stops an orbit, opens a tab or works the Print window leaves the view as it is. A tab brings
+ * only stops an orbit, opens a tab, works the Print window or puts a note away leaves the view as it is. A tab brings
  * the panels back when the 3D view fills the window. Asking for the Finished
  * look's lighting, or where the piece stands in its room, brings the
  * Finished look, since they only show there. A camera view with the plan views picks that drawing too. An
@@ -433,7 +435,7 @@ export interface ViewEffects {
  */
 export function applyView(s: ViewState, v: ViewCommand, hasPhoto: boolean, openables: readonly Openable[] = []): { state: ViewState; effects: ViewEffects } {
   const keepsMode =
-    (v.orbit === "stop" || !!v.tab || !!v.print) && Object.keys(v).every((k) => k === "from" || k === "note" || k === "tab" || k === "print" || (k === "orbit" && v.orbit === "stop"));
+    (v.orbit === "stop" || !!v.tab || !!v.print || !!v.changeNote) && Object.keys(v).every((k) => k === "from" || k === "note" || k === "tab" || k === "print" || k === "changeNote" || (k === "orbit" && v.orbit === "stop"));
   const next: ViewState = { ...s, mode: v.mode === "plan" ? "2d" : keepsMode ? s.mode : "3d" };
   if (v.seeThrough !== undefined) next.xray = v.seeThrough;
   if (v.photo !== undefined) next.photo = v.photo && hasPhoto;

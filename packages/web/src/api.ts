@@ -2,7 +2,7 @@
 // few JSON calls for changes.
 
 import { useEffect, useRef, useState } from "react";
-import type { CheckReport, CutList, Derived, Design, JointType, LibraryPart, Op, Plan, Stands, ViewCommand } from "@woodchuck/core";
+import type { CheckReport, CutList, Derived, Design, DidKind, DidLine, JointType, LibraryPart, Op, Plan, Stands, ViewCommand } from "@woodchuck/core";
 import { lockEvents } from "./lock";
 import { anchored, type Working, type WorkingNow } from "./working";
 
@@ -92,6 +92,19 @@ export interface ToolRequest {
   pr_url?: string;
 }
 
+/** What your last changes did to the problems, in the server's words. */
+export interface EffectNote {
+  /** Which go it's about. */
+  n: number;
+  lines: { kind: DidKind; label: string; words: string }[];
+  /** The problems behind the words, for Show me. */
+  problems: DidLine[];
+  /** The change Undo takes back, when that clears all the news. */
+  undo: number | null;
+  /** The change Redo puts back, when an undo did this. */
+  redo: number | null;
+}
+
 export interface ServerState {
   /** The open design. A design started from the record console example says so. */
   project: { slug: string; name: string; example?: "record_console" };
@@ -102,6 +115,8 @@ export interface ServerState {
   cutlist: CutList;
   history: { id: number; author: Author; label: string; at: string }[];
   redo: number;
+  /** What your last changes broke, made worse or fixed, or null when there's nothing to say. */
+  effect?: EffectNote | null;
   /** The changes undone, next to redo last. */
   undone?: { id: number; author: Author; label: string; at: string }[];
   chat: ChatItem[];

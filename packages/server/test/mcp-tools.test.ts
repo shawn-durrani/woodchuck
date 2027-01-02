@@ -293,6 +293,17 @@ describe("woodchuck_view", () => {
     win.ws.close();
   });
 
+  it("puts the note about the last change away, the same however often it's sent", async () => {
+    const win = await windowOpen();
+    const close = () => tool("woodchuck_view", { change_note: "close" });
+    const first = await close();
+    expect(first.text).toBe("The Woodchuck window now shows the note about the last change put away.");
+    expect((await close()).text).toBe(first.text);
+    await win.got(2);
+    expect(win.views.map(({ from: _, ...v }) => v)).toEqual([{ changeNote: "close" }, { changeNote: "close" }]);
+    win.ws.close();
+  });
+
   // Seen in a demo: a voice chat asked Woodchuck's Claude for the cut list, a turn it didn't need.
   it("opens a side panel tab, and tells a voice model to open Make for the cut list", async () => {
     const { tools } = await client.listTools();
@@ -622,6 +633,42 @@ describe("woodchuck_undo, woodchuck_redo and woodchuck_designs", () => {
     expect(((await (await post("/api/undo", { change: Number(b) })).json()) as { already?: boolean }).already).toBe(true);
     await post("/api/undo", { change: Number(a) });
     expect(await expr("undo_a")).toBeUndefined();
+  });
+
+  // The same words the window's note has, for a change that breaks, worsens or fixes something.
+  it("says what a change did to the problems, once however often it's sent", async () => {
+    const shelf = (id: string, x: string) => ({ op: "add_panel", id, name: id, material: "note_ply", thickness_axis: "y", grain_axis: "x", x: { start: { at: x }, size: "600" }, y: { start: { at: "3000" } }, z: { start: { at: "0" }, size: "300" } });
+    const setup = [
+      { op: "set_param", name: "note_at", expr: "600", unit: "mm" },
+      { op: "define_material", id: "note_ply", name: "Birch ply", kind: "sheet", thickness_mm: 18, grained: false },
+      shelf("note_left", "0"),
+      shelf("note_right", "note_at"),
+    ];
+    await post("/api/ops", { ops: setup, label: "Two boards" });
+    const number = async () => ((await state()) as unknown as { history: { id: number }[] }).history.at(-1)!.id;
+    const set = async (value_mm: number) => (await tool("woodchuck_set_param", { params: [{ name: "note_at", value_mm }] })).text;
+    expect(await set(590)).toContain("- New error: note_left and note_right overlap by 10 × 18 × 300 mm");
+    expect(await set(585)).toContain("- Made worse: note_left and note_right run into each other by 15 mm, up from 10 mm");
+    expect(await set(585)).toMatch(/^Nothing changed/);
+    const worse = await number();
+    const undo = () => tool("woodchuck_undo", { change: worse });
+    // Less of the same fault isn't news.
+    expect((await undo()).text).not.toMatch(/Broke|Made worse|Fixed/);
+    expect((await undo()).text).toMatch(/is undone already, so nothing changed\.$/);
+    const redo = () => tool("woodchuck_redo", { change: worse });
+    expect((await redo()).text).toContain("\nMade worse: note_left and note_right run into each other by 15 mm, up from 10 mm.");
+    expect((await redo()).text).toMatch(/is in the design already, so nothing changed\.$/);
+    await undo();
+    const broke = await number();
+    expect((await tool("woodchuck_undo", { change: broke })).text).toMatch(/\nFixed: note_left and note_right overlap by 10 × 18 × 300 mm and no joint explains it\.$/);
+    expect((await tool("woodchuck_undo", { change: broke })).text).not.toContain("Fixed");
+    // Going back to the version with the fault says so, and only the time it's done.
+    const bad = ((await state()) as unknown as { versions: { sha: string; message: string }[] }).versions.findLast((v) => v.message.includes("590"))!;
+    const back = async () => (await tool("woodchuck_history", { action: "restore", version: bad.sha.slice(0, 7), confirmed: true })).text;
+    expect(await back()).toMatch(/^Restored version .*\nBroke: note_left and note_right overlap by 10 × 18 × 300 mm and no joint explains it\.$/);
+    expect(await back()).toMatch(/so nothing changed\.$/);
+    await post("/api/undo", { change: await number() });
+    await post("/api/undo", { change: await number() });
   });
 
   it("starts, copies, renames, stars, opens and deletes designs, each once however often it's sent", async () => {

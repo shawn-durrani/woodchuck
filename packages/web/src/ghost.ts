@@ -7,7 +7,7 @@
 // until you click Apply. The phone layout draws the same ghost. Kept free of
 // React and three.js so the tests can hold it.
 
-import { applyOps, derive, diffDesigns, fmt, runChecks, shapeSig, type Box, type CheckReport, type Derived, type DerivedPart, type Design, type Op, type PartProfile } from "@woodchuck/core";
+import { applyOps, changedWords, compareProblems, derive, diffDesigns, fmt, runChecks, shapeSig, worseWords, type Box, type CheckReport, type Derived, type DerivedPart, type Design, type Op, type PartProfile } from "@woodchuck/core";
 import type { ChatItem, ServerState } from "./api";
 import { waitingMoments } from "./waiting";
 
@@ -26,8 +26,11 @@ export interface PreviewResult {
   added: string[];
   /** Parts the change takes away. */
   removed: string[];
-  /** Problems the change brings, and the ones it fixes. */
+  /** Problems the change brings, the ones it makes worse or changes, and the ones it fixes. */
   newProblems: string[];
+  worse: string[];
+  /** Problems still there in other words, with no telling if they're better or worse. */
+  changedProblems: string[];
   fixes: string[];
   /** A change of colour or timber, which only shows in the Finished look. */
   aboutFinish: boolean;
@@ -51,8 +54,7 @@ export function previewChange(now: Pick<ServerState, "design" | "derived" | "rep
     const report = runChecks(proposed, after);
     const before = new Map(drawn(now.derived.parts).map((p) => [p.id, p]));
     const later = new Set(after.parts.filter((p) => !p.broken).map((p) => p.id));
-    const oldKeys = new Set(now.report.issues.map((i) => i.key));
-    const newKeys = new Set(report.issues.map((i) => i.key));
+    const did = compareProblems(now.report.issues, report.issues, proposed.rules);
     const changed: string[] = [];
     const added: string[] = [];
     for (const p of drawn(after.parts)) {
@@ -68,8 +70,10 @@ export function previewChange(now: Pick<ServerState, "design" | "derived" | "rep
       changed,
       added,
       removed: [...before.keys()].filter((id) => !later.has(id)),
-      newProblems: report.issues.filter((i) => !oldKeys.has(i.key)).map((i) => i.message),
-      fixes: now.report.issues.filter((i) => !newKeys.has(i.key)).map((i) => i.message),
+      newProblems: did.broke.map((i) => i.message),
+      worse: did.worse.map(worseWords),
+      changedProblems: did.changed.map(changedWords),
+      fixes: did.fixed.map((i) => i.message),
       aboutFinish: ops.some((o) => o.op === "set_finish" || o.op === "set_variation" || (o.op === "define_material" && "species" in o && o.species !== undefined)),
     };
   } catch (e) {

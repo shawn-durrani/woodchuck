@@ -776,6 +776,62 @@ or tools, or a change to your workshop, still leaves an open chat working.
 The API drops the earlier reasoning that doesn't match, and Claude
 carries on without it.
 
+## The app says when a change makes things worse
+
+The count of errors can stay the same while a fault gets bigger. After a
+change by hand, a note over the model says what it broke, made worse,
+changed and fixed. The same goes for an undo, a redo and a change from
+another chat. Claude's own changes make no note, since its reply says what
+it did. A version Claude goes back to counts as its own work. One you or
+another chat goes back to gets the note.
+
+One comparison of the checks before and after serves the note, the replies
+to other chats, Claude's tools and the card for a suggested change. It's in
+`packages/core/src/compare.ts`. A problem is the same one when it's the same
+check on the same parts. A rule is known by its id, and hardware by its own
+id too. A problem is worse when the check gives a figure for how far out it
+is and that figure grew. These checks give a figure:
+
+| Check | How far out it is |
+| --- | --- |
+| Two parts overlap, or hardware runs into a part | The shortest way out of the overlap |
+| A rule of the design's own | The gap between its two sides, when it's one plain `<`, `<=`, `>` or `>=` |
+| A board too wide | The width past the widest board |
+| A part too long | The length past the longest stock length |
+
+An overlap of two plain boxes is also worse when it spreads one way and
+shrinks in none. The other checks give no figure, and nothing reads one out
+of a check's words. Most of them, such as a board too big for its sheet,
+write sizes that move with every small edit, and a note each time would be
+noise. They stay quiet until the problem comes or goes. A few checks can
+find several faults in one place, such as the checks on a joint, and only
+the words tell those apart. `KEYED_BY_MESSAGE` in
+`packages/core/src/checks.ts` lists them. When the words of one move, the
+app says "Changed" with the new words, and doesn't claim it got better or
+worse. The same goes for any problem that turns from a warning into an
+error, or back. A new check needs a row in
+`packages/core/test/compareEvery.test.ts`, which holds what the note says
+for each one.
+
+An edit to a rule says nothing about the piece. A rule given other words or
+another sum makes no note while it still fails, and a deleted one isn't
+called fixed. A fault hidden by a size that couldn't be worked out reads as
+"Changed" when the size is put right, since nobody knows if it's new.
+
+Changes within ten seconds of each other are judged as one, from the design
+as it was before the first. A value stepped up and straight back says
+nothing. The note's Undo and Redo each take one step, the last one. They
+show only when the design that leads to has none of the news in the note.
+A change after those ten seconds replaces the note, or clears it when it
+brings no news. One you put away stays away until something else breaks or
+the fault grows. What Claude does in the meantime is never put down to you.
+A fault it makes bigger keeps the figure from your change, and one it puts
+right leaves the note.
+
+The server keeps the start in memory only, so opening a design clears the
+note. The checks run once for each change, and the window, the note and the
+replies share the result.
+
 ## You can talk and edit while Claude works
 
 A build can take minutes, so the chat box and the edit controls stay open

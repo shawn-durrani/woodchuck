@@ -5,6 +5,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { readyWords } from "./answers.js";
+import { checked } from "./effect.js";
 import { recallChat } from "./recall.js";
 import { VersionError, type VersionAccess } from "./goBack.js";
 import { MAX_MILESTONE_NAME, MilestoneError } from "./milestones.js";
@@ -15,6 +16,8 @@ import {
   MAX_VARIATIONS,
   VARIATION_ACTIONS,
   canStop,
+  changedWords,
+  compareProblems,
   cutList,
   cutLayout,
   fixingsList,
@@ -42,8 +45,10 @@ import {
   JOINT_LIBRARY,
   PALETTES,
   QueryError,
+  quotedMessage,
   runChecks,
   whyNotReady,
+  worseWords,
   SPECIES_IDS,
   summarisePart,
   verifyPlan,
@@ -904,7 +909,7 @@ function compactIssues(report: CheckReport, limit = 12) {
 }
 
 /** What an edit changed, in the measurements Claude needs to check it. */
-export function changeSummary(before: DeriveResult, beforeReport: CheckReport, after: DeriveResult, afterReport: CheckReport) {
+export function changeSummary(before: DeriveResult, beforeReport: CheckReport, after: DeriveResult, afterReport: CheckReport, rules: Design["rules"]) {
   // A part changes when its box moves or its cuts leave another shape, even with the box where it was.
   const sig = (p: DerivedPart) => [...p.box.min, ...p.box.max].map((v) => Math.round(v * 100)).join(",") + (p.profile ? `|${shapeSig(p)}` : "");
   const beforeSig = new Map(before.parts.map((p) => [p.id, sig(p)]));
@@ -924,8 +929,7 @@ export function changeSummary(before: DeriveResult, beforeReport: CheckReport, a
     return was ? { shape: ["no cuts: the whole blank"] } : {};
   };
   const removed = before.parts.filter((p) => !afterIds.has(p.id)).map((p) => p.id);
-  const oldKeys = new Set(beforeReport.issues.map((i) => i.key));
-  const newKeys = new Set(afterReport.issues.map((i) => i.key));
+  const did = compareProblems(beforeReport.issues, afterReport.issues, rules);
   return {
     ok: true,
     added,
@@ -938,8 +942,11 @@ export function changeSummary(before: DeriveResult, beforeReport: CheckReport, a
     problems: {
       errors: afterReport.errors,
       warnings: afterReport.warnings,
-      new: afterReport.issues.filter((i) => !oldKeys.has(i.key)).slice(0, 8).map((i) => i.message),
-      fixed: beforeReport.issues.filter((i) => !newKeys.has(i.key)).slice(0, 8).map((i) => i.message),
+      new: did.broke.slice(0, 8).map(quotedMessage),
+      ...(did.worse.length ? { worse: did.worse.slice(0, 8).map(worseWords) } : {}),
+      // Still there with other figures, and no telling if it's better or worse.
+      ...(did.changed.length ? { changed: did.changed.slice(0, 8).map(changedWords) } : {}),
+      fixed: did.fixed.slice(0, 8).map(quotedMessage),
     },
   };
 }
@@ -952,21 +959,21 @@ export function changeSummary(before: DeriveResult, beforeReport: CheckReport, a
  * that asked has to say each one to the woodworker.
  */
 export function editSummary(beforeDesign: Design, afterDesign: Design) {
-  const before = derive(beforeDesign);
-  const after = derive(afterDesign);
-  const beforeReport = runChecks(beforeDesign, before);
-  const afterReport = runChecks(afterDesign, after);
-  const { ok: _ok, problems: _problems, ...changed } = changeSummary(before, beforeReport, after, afterReport);
-  const oldKeys = new Set(beforeReport.issues.map((i) => i.key));
-  const newKeys = new Set(afterReport.issues.map((i) => i.key));
+  const { derived: before, report: beforeReport } = checked(beforeDesign);
+  const { derived: after, report: afterReport } = checked(afterDesign);
+  const { rules } = afterDesign;
+  const { ok: _ok, problems: _problems, ...changed } = changeSummary(before, beforeReport, after, afterReport, rules);
+  const did = compareProblems(beforeReport.issues, afterReport.issues, rules);
   const problems = {
     errors: afterReport.errors,
     warnings: afterReport.warnings,
     ready_to_cut: afterReport.ready_to_cut,
     /** The same in words, with what holds it back. */
     ready_words: readyWords(afterReport),
-    new: afterReport.issues.filter((i) => !oldKeys.has(i.key)).map((i) => ({ severity: i.severity, message: i.message })),
-    fixed: beforeReport.issues.filter((i) => !newKeys.has(i.key)).map((i) => i.message),
+    new: did.broke.map((i) => ({ severity: i.severity, message: quotedMessage(i) })),
+    worse: did.worse.map(worseWords),
+    changed: did.changed.map(changedWords),
+    fixed: did.fixed.map(quotedMessage),
   };
   const valueOf = (d: DeriveResult, name: string) => {
     const v = d.params[name];
@@ -1070,7 +1077,7 @@ function applyEdits(input: Record<string, unknown>, ctx: ToolContext, before: De
   }
   const design = ctx.design();
   const after = derive(design);
-  const { ok: _ok, ...changed } = changeSummary(before, beforeReport, after, runChecks(design, after));
+  const { ok: _ok, ...changed } = changeSummary(before, beforeReport, after, runChecks(design, after), design.rules);
   const there = already.length ? { already_there: already } : {};
   // Plain JSON with no indents, since a stage's summary can be long.
   if (!failed) return { content: JSON.stringify({ ok: true, applied: made, ...there, ...changed }) };
@@ -1101,7 +1108,7 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
       const next = ctx.apply(op);
       if (next === was) return { content: json({ ok: true, unchanged: `${editName(op)} is already there as given, so nothing changed` }) };
       const after = derive(next);
-      return { content: json(changeSummary(before, beforeReport, after, runChecks(next, after))) };
+      return { content: json(changeSummary(before, beforeReport, after, runChecks(next, after), next.rules)) };
     }
     const design = ctx.design();
     const d = derive(design);
@@ -1222,7 +1229,7 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
         const changes = diffDesigns(design, proposed);
         if (!changes.length) throw new QueryError("Those edits don't change anything");
         const after = derive(proposed);
-        const summary = changeSummary(d, runChecks(design, d), after, runChecks(proposed, after));
+        const summary = changeSummary(d, runChecks(design, d), after, runChecks(proposed, after), proposed.rules);
         return {
           content: json({ shown: "The preview is drawn on the model, waiting for Apply or Not now.", changes, problems: summary.problems }),
           waitFor: { kind: "preview", title, explanation, ops },
@@ -1272,7 +1279,7 @@ export function runTool(name: string, input: Record<string, unknown>, ctx: ToolC
         if (back.already) return { content: back.text };
         const restored = ctx.design();
         const after = derive(restored);
-        return { content: `${back.text}\n${JSON.stringify(changeSummary(d, runChecks(design, d), after, runChecks(restored, after)))}` };
+        return { content: `${back.text}\n${JSON.stringify(changeSummary(d, runChecks(design, d), after, runChecks(restored, after), restored.rules))}` };
       }
       case "ask_user": {
         const question = String(input.question ?? "").trim();

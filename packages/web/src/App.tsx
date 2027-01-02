@@ -9,7 +9,7 @@
 // chat and the tabs share one bottom sheet (PhoneShell and BottomSheet).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { captureRequests, post, saveInOrder, useServer, viewRequests, type ServerState } from "./api";
+import { captureRequests, post, saveInOrder, useServer, viewRequests, type EffectNote, type ServerState } from "./api";
 import { describeWindow, loadImage, toShot, type Shot } from "./screenshot";
 import { Passkeys, PasskeysButton } from "./components/Passkeys";
 import { ChatPanel } from "./components/ChatPanel";
@@ -41,7 +41,7 @@ import { NO_SLOTS, openSlot, type Slots } from "./waiting";
 import { warmWhenSeen } from "./warm";
 import { draftView, ghostShown, hideGhost, livePreview, modelView, previewChange, seeIt, showGhost, type GhostPref, type PreviewResult, type Side } from "./ghost";
 import { ALL_SECTIONS, PILL_TAB, readMake, readTab, routeView, tabAfterPick, waitingIn, type MakeView, type Section, type Tab } from "./tabs";
-import { boxOf } from "./checkFixes";
+import { boxOf, effectParts } from "./checkFixes";
 import { partNamer } from "./names";
 import { compose, DEFAULT_PHOTO, PhotoStage, readPhoto, type BlendPictures, type PhotoSettings } from "./components/PhotoStage";
 import { BLEND_NEEDS_KEY, blendInputs, pasteBack, withLabel } from "./blend";
@@ -52,6 +52,7 @@ import { layoutFor, statusPill } from "./phone";
 import { EmptyViewNote, WorkingSaid } from "./components/Working";
 import { useLayout, usePhoneShell, useUndoneNote } from "./components/PhoneShell";
 import { SheetBar, UndoneNote } from "./components/BottomSheet";
+import { ChangeNote, NoteSaid, REST_MS, staysAway } from "./components/ChangeNote";
 import { isPicked, openHere, type WantedVersion } from "./rowOpen";
 
 /** The box round some others, or null round none. */
@@ -390,6 +391,15 @@ export function App() {
     page: allPage !== null,
   });
   const undoneNote = useUndoneNote(phone, state);
+  /** The note about your last changes that was put away, until there's something new to say. */
+  const [noteClosed, setNoteClosed] = useState<EffectNote | null>(null);
+  const hasEffect = !!state?.effect;
+  useEffect(() => {
+    if (!hasEffect) setNoteClosed(null);
+  }, [hasEffect]);
+  /** What the notes over the model showed as Undo or Redo was clicked. They hold still for a moment, so a second click lands on a button at rest. */
+  const [held, setHeld] = useState<{ note: EffectNote | null; undone: string | null } | null>(null);
+  const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** Undo or redo while it runs, with the history it started from, so the button shows it's busy until the change lands. */
   const [undoing, setUndoing] = useState<{ which: "undo" | "redo"; from: string } | null>(null);
   /** A short note over the 3D view, such as when something outside it changes the view or a file is saved. */
@@ -567,6 +577,7 @@ export function App() {
         if (!(v.from === "Claude" && stateRef.current?.busy)) shell.followForget();
         else claudeOpens.current();
       }
+      if (v.changeNote) setNoteClosed(stateRef.current?.effect ?? null);
       if (effects.print) setPrinting(effects.print === "close" ? null : [...effects.print]);
       if (routed.ghost) setGhostPref(routed.ghost);
       if (routed.drawer === "close") setSlots(NO_SLOTS);
@@ -1148,17 +1159,19 @@ export function App() {
         </button>
       </div>
     ) : null;
-  const undoRedo = async (which: "undo" | "redo") => {
+  const undoRedo = async (which: "undo" | "redo", named?: number | null) => {
+    setHeld({ note: effect, undone: undoneUp ? undoneNote.undone : null });
+    clearTimeout(resting.current);
+    resting.current = setTimeout(() => setHeld(null), REST_MS);
     setUndoing({ which, from: historyKey });
     // If nothing comes back, such as when another window undid it first, the button frees itself.
     setTimeout(() => setUndoing(null), 10_000);
     // It names the change it means, so a second click before the first lands can't undo or redo another.
-    const change = which === "undo" ? state.history.at(-1)?.id : state.undone?.at(-1)?.id;
+    const change = named ?? (which === "undo" ? state.history.at(-1)?.id : state.undone?.at(-1)?.id);
     const r = await post(`/api/${which}`, change === undefined ? {} : { change });
     if (!r.ok) setUndoing(null);
     say("history", r);
   };
-
   // While the server is away, nothing here can save, so every control
   // pauses under a bar that says so, and comes back with the connection.
   const offline = !connected;
@@ -1357,6 +1370,11 @@ export function App() {
     const box = around([...live.filter((p) => !poses.has(p.id)).map((p) => p.nominal), ...awayBoxes(live, poses)]);
     if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
   };
+  // On a phone the note and the one that says what was undone share the top of the model, so only one shows: this one, unless the other has the Redo.
+  const effect = held ? held.note : state.effect && !(noteClosed && staysAway(noteClosed, state.effect)) ? state.effect : null;
+  const undoneSaid = held ? held.undone : undoneNote.undone;
+  const undoneUp = phone && !!undoneSaid && !(effect && effect.redo !== null);
+  const effectShows = effect ? effectParts(effect.problems, state.design, state.derived.parts) : [];
   // The ghost of the waiting change: See it flips the model, and the switch over the model picks a side.
   const see = (id: string) => {
     if (id !== liveId) return openDrawer({ kind: "preview", id });
@@ -1464,7 +1482,7 @@ export function App() {
         )}
         <span className="topbar-group">
           <button
-            className={undoing?.which === "undo" ? "working-button" : ""}
+            className={`undo-button${undoing?.which === "undo" ? " working-button" : ""}`}
             disabled={!state.history.length || state.busy || !!undoing}
             aria-busy={undoing?.which === "undo"}
             aria-keyshortcuts="Meta+Z"
@@ -1504,8 +1522,8 @@ export function App() {
       {!leftOpen && <Rail label="Chat" onOpen={() => setLeftOpen(true)} />}
       <aside className="left" hidden={!leftOpen && !phone} inert={offline}>
         {phone && <SheetBar shell={shell} />}
-        {phone && undoneNote.undone && (
-          <UndoneNote undone={undoneNote.undone} canRedo={!!state.redo && !state.busy && !undoing} onRedo={() => void undoRedo("redo")} onDismiss={undoneNote.dismiss} />
+        {undoneUp && (
+          <UndoneNote undone={undoneSaid} resting={!!held} canRedo={!!state.redo && !state.busy && !undoing} onRedo={() => void undoRedo("redo")} onDismiss={undoneNote.dismiss} />
         )}
         <ChatPanel
           state={state}
@@ -1577,6 +1595,24 @@ export function App() {
           }}
         />
         {errorAt("view")}
+        <NoteSaid note={undoneUp ? null : effect} />
+        {effect && !undoneUp && (
+          <ChangeNote
+            note={effect}
+            canShow={effectShows.length > 0}
+            canStep={!state.busy && !undoing}
+            resting={!!held}
+            onShow={() => {
+              if (!phone) return showMe(effectShows);
+              // The sheet covers most of a phone's model, so it goes down first, and the parts are framed in the room that leaves.
+              setLeftOpen(false);
+              setRightOpen(false);
+              setTimeout(() => showMe(effectShows), 400);
+            }}
+            onStep={() => void (effect.undo !== null ? undoRedo("undo", effect.undo) : undoRedo("redo", effect.redo))}
+            onClose={() => setNoteClosed(effect)}
+          />
+        )}
         <div className={`stage${slots.section ? " beside-joint" : ""}`}>
           <FollowChip mode={follow.chip} onStop={follow.stop} />
           {/* The 3D view stays put under the 2D view, so coming back to it is instant. */}

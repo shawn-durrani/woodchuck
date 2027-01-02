@@ -112,6 +112,12 @@ export function showMeParts(issue: Pick<Issue, "code" | "message" | "parts">, de
   return live.filter((p) => read.has(p.id) || (p.copy > 1 && read.has(p.source))).map((p) => p.id);
 }
 
+/** The parts Show me picks for what a change did: those it broke or made worse, or when it only fixed things, those. */
+export function effectParts(problems: (Pick<Issue, "code" | "message" | "parts"> & { kind: string })[], design: Design, parts: DerivedPart[]): string[] {
+  const bad = problems.filter((p) => p.kind !== "fixed");
+  return [...new Set((bad.length ? bad : problems).flatMap((p) => showMeParts(p, design, parts)))];
+}
+
 /** The box round some parts, for framing them. */
 export function boxOf(parts: DerivedPart[], ids: string[]): Box | null {
   const pick = new Set(ids);
