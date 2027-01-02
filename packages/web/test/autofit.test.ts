@@ -3,7 +3,7 @@
 // into a corner, and never during a drag.
 
 import { describe, expect, it } from "vitest";
-import { autoFit, frameStands, framing, pastFrame, type FitEvent, type FitMemory } from "../src/autofit.js";
+import { autoFit, closeUp, frameStands, framing, pastFrame, standOff, type FitEvent, type FitMemory } from "../src/autofit.js";
 
 const look = (over: Partial<Extract<FitEvent, { kind: "look" }>> = {}): FitEvent => ({ kind: "look", design: "reading-bench", width: 688, height: 815, overflow: false, ...over });
 
@@ -112,5 +112,21 @@ describe("fitting the model again by itself", () => {
     expect(frameStands(frame, "asked", "oak-table")).toBe(false);
     expect(frameStands(frame, "ready", "reading-bench")).toBe(false);
     expect(frameStands(null, "ready", "oak-table")).toBe(false);
+  });
+});
+
+// Show me works out what hides a part from where the camera will stand, so both read these (#210).
+describe("framing some of the parts", () => {
+  it("stands further back in a tall, narrow window", () => {
+    expect(standOff(500, 35, 0.5)).toBeGreaterThan(standOff(500, 35, 1.5));
+    expect(standOff(1000, 35, 1)).toBeCloseTo(2 * standOff(500, 35, 1));
+  });
+
+  it("keeps some of the piece round a small part", () => {
+    const whole = { min: [0, 0, 0], max: [2000, 2000, 500] } as Parameters<typeof closeUp>[1];
+    const small = { min: [100, 100, 100], max: [120, 120, 120] } as Parameters<typeof closeUp>[0];
+    expect(closeUp(small, whole)).toEqual({ min: [70, 70, 70], max: [150, 150, 150] });
+    // Never past the edge of the piece.
+    expect(closeUp(whole, whole)).toEqual({ min: [0, 0, 0], max: [2000, 2000, 500] });
   });
 });

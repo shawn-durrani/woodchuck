@@ -492,7 +492,7 @@ export interface TurnInput {
   /** Spots the woodworker pinned on the model. */
   pins?: Pin[];
   /** A picture of the model from the woodworker's camera, already stored. */
-  view?: { media_type: ImageType; data: string; name: string };
+  view?: { media_type: ImageType; data: string; name: string; opened?: string[]; through?: string[] };
   /**
    * Chat lines already shown, for messages sent while the last turn worked
    * that it didn't take in. The turn starts with them instead of a new line.
@@ -721,8 +721,10 @@ function pictures(input: TurnInput): Anthropic.Beta.BetaContentBlockParam[] {
 function pointedAt(input: TurnInput, design: Design): string {
   const sel = input.selection.length ? `\n\n(Selected in the app: ${input.selection.join(", ")})` : "";
   const pins = input.pins?.length ? `\n\n(Pinned in the app: ${describePins(input.pins, design)}.)` : "";
+  const { opened = [], through = [] } = input.view ?? {};
+  const helped = [...(opened.length ? [`${opened.join(", ")} opened`] : []), ...(through.length ? [`${through.join(", ")} see-through`] : [])].join(" and ");
   const view = input.view
-    ? "\n\n(The last picture is the woodworker's view of the model right now. Selected parts are blue and pins are numbered red dots.)"
+    ? `\n\n(The last picture is the woodworker's view of the model right now. Selected parts are blue and pins are numbered red dots.${helped ? ` To show a part, it has ${helped} for now.` : ""})`
     : "";
   return `${sel}${pins}${view}`;
 }

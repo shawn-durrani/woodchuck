@@ -307,6 +307,21 @@ door opens the door too, and closing the door closes the drawer. A name
 nothing has is refused with a list of what opens. The plan views, the room
 photo, `explode` and `focus_joint` can't go with `open`.
 
+## Showing a hidden part
+
+`woodchuck_view` with `highlight` picks parts by id. A part already in
+sight is only picked. For a hidden one, the window does what Show me does.
+It turns the view, opens the drawer or door the part is behind, or makes
+what's in front see-through. A camera view, turn or zoom in the same call
+is kept, and so is anything `open` closes. Send `reveal` as false to pick
+the parts and move nothing.
+
+An empty `highlight` puts the view back, and so does highlighting something
+else. `woodchuck_screenshot` and a picture saved with `render` show the
+parts as the window does. Both wait for anything still moving. The
+screenshot's words say what was opened or made see-through. Sending the same
+highlight twice changes nothing more.
+
 ## What a change did to the problems
 
 A change can break something, or make a fault bigger, without the count of

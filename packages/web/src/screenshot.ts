@@ -33,6 +33,8 @@ export interface WindowView {
   /** A joint's section and sizes, open beside the model. */
   section: string | null;
   picked: string[];
+  /** What Show me has opened or made see-through, in words. */
+  helped?: string | null;
   inPhoto: boolean;
   /** The room photo is in the picture too. */
   withPhoto: boolean;
@@ -55,7 +57,8 @@ export function describeWindow(w: WindowView): string {
   if (w.inPhoto) bits.push(w.withPhoto ? "placed in the room photo" : "placed in the room photo, which is left out of the picture");
   const said = bits.length > 1 ? `${bits.slice(0, -1).join(", ")} and ${bits.at(-1)}` : bits[0];
   const section = w.section ? ` The second picture is joint ${w.section} cut through, with its sizes, as the drawer beside the model shows it.` : "";
-  return `The ${w.design} window shows ${said}.${section}`;
+  const helped = w.helped ? ` To show what's picked, the window has ${w.helped} for now.` : "";
+  return `The ${w.design} window shows ${said}.${helped}${section}`;
 }
 
 /** Draws an image onto a canvas no bigger than the longest side a model needs, on white, and returns it as JPEG. */

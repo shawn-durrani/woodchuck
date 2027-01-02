@@ -3350,6 +3350,10 @@ a.primary-link:hover {
     max-width: calc(100% - 24px);
     white-space: normal;
   }
+  /* Under the chip, so a step's note leaves its stop in reach. */
+  .app.phone .centre:has(.follow-chip) .toast {
+    top: 56px;
+  }
   /* Under the explode bar, which keeps the top strip. */
   .app.phone .centre:has(.explode-bar) .toast {
     top: 124px;

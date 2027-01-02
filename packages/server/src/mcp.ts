@@ -565,7 +565,11 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         photo: z.boolean().optional().describe("Place the design in its room photo, or put the photo away"),
         render: z.boolean().optional().describe("After the other changes, save a picture of what the window shows to the woodworker's downloads"),
         fill_window: z.boolean().optional().describe("true fills the window with the 3D view; false brings the panels back"),
-        highlight: z.array(z.string()).optional().describe("Part ids to pick so they're highlighted; an empty list clears it"),
+        highlight: z.array(z.string()).optional().describe("Part ids to pick so they're highlighted, and to bring into sight if something hides them; an empty list clears it and puts the view back"),
+        reveal: z
+          .boolean()
+          .optional()
+          .describe("Goes with highlight. Hidden parts are shown by turning the view, opening the drawer or door they're behind, or making what's in front see-through, until something else is picked. false only picks them, and puts back anything opened or made see-through before"),
         show_preview: z.boolean().optional().describe("Open the preview Woodchuck's Claude is waiting on"),
         show_joint: z.enum(JOINT_TYPES as unknown as [JointType, ...JointType[]]).optional().describe("Open a worked example of this joint"),
         close_drawer: z.boolean().optional(),
@@ -611,6 +615,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         if (a.fit) view.fit = true;
         if (a.fill_window !== undefined) view.fill = a.fill_window;
         if (a.highlight) view.select = a.highlight;
+        if (a.reveal !== undefined) view.reveal = a.reveal;
         if (a.show_preview) view.drawer = "preview";
         else if (a.show_joint) view.drawer = { joint: a.show_joint };
         else if (a.close_drawer) view.drawer = "close";

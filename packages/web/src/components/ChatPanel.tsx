@@ -204,7 +204,8 @@ export function ChatPanel({
   onSelect: (ids: string[]) => void;
   pins: Pin[];
   onPins: (pins: Pin[]) => void;
-  captureView: () => { media_type: "image/jpeg"; data: string } | null;
+  /** Your view as a picture, with the ids of what Show me has opened or made see-through in it. */
+  captureView: () => { media_type: "image/jpeg"; data: string; opened?: string[]; through?: string[] } | null;
   /** Shows a preview, on the model while Claude waits on it and in the drawer after, or a joint example in the drawer. */
   onOpen: (d: Drawer) => void;
   /** See it in the waiting bar: flips the model between now and with the change. */

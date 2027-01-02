@@ -854,7 +854,43 @@ the status pill opens Check. A suggested change is held to the parts it
 moves, the size of each move, and its Now and With the change sides. A
 view command's drawer and highlight land on the model, the drawer and
 Edit, and a tab opens with the side panel. Check's fixes name the problem, and Show me picks the parts a rule
-reads. Each item in the design menu calls its own endpoint. The keyboard
+reads.
+
+### Showing a hidden part
+
+What Show me does about a hidden part is tested apart from the drawing, on
+a made-up cabinet in `packages/web/test/hideaway.ts`. A part in sight
+changes nothing. One inside a drawer, behind a door or deeper still opens
+only what's on the way. The tests hold that a turn of the view comes first
+and see-through last, on as few parts as will do. They also hold that a
+door you opened stays open, and that a hundred parts stay quick.
+
+When the help ends is tested there too: for a cleared pick, a pick from a
+list, one on the model, a shift-click, a changed setting and a deleted part.
+Whether the camera moves at all is tested too. Other tests hold what you get
+back once following Claude or Show me how ends, and which place the camera
+keeps for you meanwhile. No test drives the window itself, so
+look at these in a browser after a change there:
+
+- The camera goes back after several Show mes, and stays once you've turned it.
+- A click inside an opened drawer leaves it open.
+- Render and a screenshot show what the window shows, with nothing part way.
+- After Show me, a turn of Claude's gives back your pick and the camera, with
+  nothing left open. Show me how does the same.
+- A click while Show me how plays still lets the camera go back. A turn of
+  the view keeps it where you put it.
+- Turning the view while Claude works leaves the camera where you let go,
+  even when the computer is busy.
+- A picture asked for while the tab is in the background shows the part, and
+  comes within a few seconds.
+- The note about what a change did, what Show me did and the stop chip don't
+  cover each other, on a phone or a wide window.
+- Another chat's note and what Show me did come as one note.
+- Show me stops an orbit, and a phone's sheet goes back after Claude's turn.
+
+### The design menu and the rest
+
+Each item in the design menu calls its own endpoint. The keyboard
 shortcuts stay quiet in fields, and the model frames itself again only
 when it should.
 

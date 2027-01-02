@@ -36,6 +36,11 @@ describe("the words with a screenshot", () => {
     expect(describeWindow({ ...base, inPhoto: true, withPhoto: true })).toMatch(/placed in the room photo\.$/);
   });
 
+  it("say what Show me opened or made see-through (#210)", () => {
+    expect(describeWindow({ ...base, picked: ["tray"], helped: "opened Door" })).toMatch(/and tray picked\. To show what's picked, the window has opened Door for now\.$/);
+    expect(describeWindow({ ...base, picked: ["tray"], helped: null })).not.toContain("for now");
+  });
+
   it("say which drawers and doors are open", () => {
     expect(describeWindow({ ...base, open: { names: ["Top drawer", "Door"], amount: 1 } })).toContain("Top drawer and Door open");
     expect(describeWindow({ ...base, open: { names: ["Door"], amount: 0.5 } })).toContain("Door partly open");

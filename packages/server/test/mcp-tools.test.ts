@@ -355,6 +355,29 @@ describe("woodchuck_view", () => {
     await fetch(`${process.env.WOODCHUCK_URL}/api/undo`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   });
 
+  // Issue #210: a highlight brings hidden parts into sight, or only picks them, the same however often it's sent.
+  it("shows the picked parts, or only picks them, and sends the same thing twice", async () => {
+    const post = (p: string, body: unknown) => fetch(`${process.env.WOODCHUCK_URL}${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const ops = [
+      { op: "define_material", id: "ply18", name: "18 mm ply", kind: "sheet", thickness_mm: 18, grained: true },
+      { op: "add_panel", id: "shelf", name: "Shelf", material: "ply18", thickness_axis: "y", grain_axis: "x", x: { start: { at: "0" }, size: "600" }, y: { start: { at: "300" } }, z: { start: { at: "0" }, size: "400" } },
+    ];
+    expect((await post("/api/ops", { ops })).status).toBe(200);
+    const win = await windowOpen();
+    const calls: [Record<string, unknown>, RegExp, Record<string, unknown>][] = [
+      [{ highlight: ["shelf"] }, /shows .+ picked\./, { select: ["shelf"] }],
+      [{ highlight: ["shelf"], reveal: false }, /picked and nothing moved to show them\./, { select: ["shelf"], reveal: false }],
+      [{ highlight: [] }, /nothing picked\./, { select: [] }],
+    ];
+    for (const [args, said] of calls) for (let i = 0; i < 2; i++) expect((await tool("woodchuck_view", args)).text).toMatch(said);
+    await win.got(6);
+    expect(win.views.map(({ from: _, ...v }) => v)).toEqual(calls.flatMap(([, , v]) => [v, v]));
+    expect((await tool("woodchuck_view", { reveal: false })).text).toMatch(/^Woodchuck refused that: reveal says whether/);
+    expect(win.views).toHaveLength(6);
+    win.ws.close();
+    await post("/api/undo", {});
+  });
+
   // Issue #148: whatever the window's Open, its list and its slider do, another chat can do too, and a call sent twice changes nothing more.
   it("opens the drawers and doors, or one by name, and closes them, the same however often it's sent", async () => {
     const post = (p: string, body: unknown) => fetch(`${process.env.WOODCHUCK_URL}${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
