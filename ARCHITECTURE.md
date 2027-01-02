@@ -1484,6 +1484,41 @@ pin on an open door is saved at its spot on the closed one. A piece is
 either opened or pulled apart, so each puts the other away. Open waits for
 the plan views, the room photo and a suggested change, as Explode does.
 
+## Show me clears the way, then puts it back
+
+A part named in a check, or in a step Claude took, can sit inside a closed
+drawer. Show me picks and frames it, then makes sure you can see it.
+`packages/web/src/reveal.ts` works out what's in the way, apart from any
+drawing. A part counts as seen when about a third of what it shows on
+that side is clear. A part already in sight is only picked and framed.
+
+The gentlest help that works wins. First the view turns to a side that
+shows the part. Next the drawer or door it's in or behind opens, along with
+anything in front of that. Last, whatever still hides it goes see-through,
+as few parts as will do. The view never looks up from under the floor. A
+note over the model says what was opened or made see-through.
+
+The help is lent. A part you pick on the model keeps it, so you can look
+round inside an open drawer. It ends when you clear the pick, pick from a
+list, or change Open, Explode or See-through yourself. Clearing, or picking
+from a list, puts the camera back where it was before the first Show me. It
+stays put if you changed one of those settings or moved the camera yourself.
+A door you opened stays open. Nothing is saved, and no step is added to undo.
+
+A picture shows what the window shows. Render, a screenshot for another chat
+and the AI blend all keep the help, and wait for anything still moving. A
+tab in the background draws no frames, so it's moved on by hand for them.
+Claude is told what was opened or made see-through when your view goes with a
+message. With more than 40 parts, they're framed without looking for what
+hides them.
+
+Following Claude as it works opens nothing, since the view would never sit
+still. When that ends, or Show me how does, your own pick comes back. Any
+help Show me had given ends too. The camera goes back to where it was before
+the first Show me, unless you've moved it yourself. With a finger or the
+mouse down, it waits to see whether that press turns the view. With no Show
+me before it, a turn you followed leaves the camera where Claude's work was.
+
 ## Other chats use the same tools
 
 Woodchuck is also an MCP server, so a chat app such as Crossband can work

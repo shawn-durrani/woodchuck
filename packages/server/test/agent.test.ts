@@ -147,6 +147,13 @@ describe("a Claude turn", () => {
     expect(store.project.chat.find((c) => c.kind === "user")).toMatchObject({ view: "1-view.jpg", pins: [{ n: 1 }, { n: 2 }] });
   });
 
+  it("tells Claude what Show me opened or made see-through in the woodworker's view", async () => {
+    const client = scripted([[{ type: "text", text: "Got it." }]]);
+    await turn(client).run({ text: "Is this right?", selection: [], view: { media_type: "image/jpeg", data: "aGk=", name: "1-view.jpg", opened: ["upper_front"], through: ["left", "slide"] } });
+    const content = client.sent[0]!.messages.at(-1)!.content as unknown as Block[];
+    expect(content[1]!.text).toContain("numbered red dots. To show a part, it has upper_front opened and left, slide see-through for now.)");
+  });
+
   it("pins a plan with a drawing of the draft and waits", async () => {
     const client = scripted([
       [

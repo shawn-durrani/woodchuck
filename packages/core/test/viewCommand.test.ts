@@ -109,6 +109,11 @@ describe("view commands from outside the window", () => {
     expect(() => readViewCommand({ look: "shiny" })).toThrow(/look "shiny"/);
     expect(() => readViewCommand({ drawer: { joint: "bridle" } })).toThrow(/drawer must be/);
     expect(() => readViewCommand({ select: "shelf_2" })).toThrow(/list of part ids/);
+    // Whether hidden parts get shown goes with the parts, issue #210.
+    expect(readViewCommand({ select: ["shelf_2"], reveal: false })).toEqual({ select: ["shelf_2"], reveal: false });
+    expect(describeView({ select: ["shelf_2"], reveal: false })).toBe("shelf_2 picked and nothing moved to show them");
+    expect(describeView({ select: ["shelf_2"], reveal: true })).toBe("shelf_2 picked");
+    expect(() => readViewCommand({ reveal: false })).toThrow(/goes with select/);
     expect(() => readViewCommand({ from: "Crossband" })).toThrow(/Say what to change: .*drawer, tab, print, changeNote or render/);
   });
 });

@@ -98,6 +98,8 @@ export interface ViewCommand {
   fill?: boolean;
   /** Parts to pick, so they're highlighted. An empty list clears the selection. */
   select?: string[];
+  /** False only picks the parts. Otherwise, parts that are hidden are shown, by turning the view, opening a drawer or a door, or making what's in front see-through. */
+  reveal?: boolean;
   /** Open the waiting preview or a joint example in the drawer, or close it. */
   drawer?: "preview" | "close" | { joint: JointType };
   /** Open this tab of the side panel, bringing the panel back if it's folded. */
@@ -226,6 +228,10 @@ export function readViewCommand(input: unknown): ViewCommand {
     if (!Array.isArray(o.select) || o.select.some((s) => typeof s !== "string")) throw new Error("select must be a list of part ids");
     c.select = o.select as string[];
   }
+  if (typeof o.reveal === "boolean") {
+    if (!c.select) throw new Error("reveal says whether picked parts that are hidden get shown, so it goes with select");
+    c.reveal = o.reveal;
+  }
   if (o.drawer !== undefined && o.drawer !== null) {
     if (o.drawer === "preview" || o.drawer === "close") c.drawer = o.drawer;
     else if (typeof o.drawer === "object" && JOINT_TYPES.includes((o.drawer as { joint?: JointType }).joint as JointType)) {
@@ -249,7 +255,7 @@ export function readViewCommand(input: unknown): ViewCommand {
   if (typeof o.from === "string" && o.from.trim()) c.from = o.from.trim().slice(0, 40);
   if (typeof o.note === "string" && o.note.trim()) c.note = o.note.trim().slice(0, 160);
   if (Object.keys(c).filter((k) => k !== "from").length === 0) {
-    throw new Error("Say what to change: mode, look, lighting, stands, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, version, spacingMm, photo, photoLens, photoShadow, blend, fill, select, drawer, tab, print, changeNote or render");
+    throw new Error("Say what to change: mode, look, lighting, stands, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, version, spacingMm, photo, photoLens, photoShadow, blend, fill, select, reveal, drawer, tab, print, changeNote or render");
   }
   return c;
 }
@@ -287,7 +293,7 @@ export function describeView(c: ViewCommand, nameOf: (id: string) => string = (i
   if (c.blend) parts.push("the AI blend started");
   if (c.fill === true) parts.push("the 3D view filling the window");
   if (c.fill === false) parts.push("the panels back");
-  if (c.select) parts.push(c.select.length ? `${c.select.slice(0, 3).join(", ")}${c.select.length > 3 ? ` and ${c.select.length - 3} more` : ""} picked` : "nothing picked");
+  if (c.select) parts.push(c.select.length ? `${c.select.slice(0, 3).join(", ")}${c.select.length > 3 ? ` and ${c.select.length - 3} more` : ""} picked${c.reveal === false ? " and nothing moved to show them" : ""}` : "nothing picked");
   if (c.drawer === "preview") parts.push("the waiting preview open");
   else if (c.drawer === "close") parts.push("the drawer closed");
   else if (c.drawer) parts.push(`a worked ${JOINT_LIBRARY[c.drawer.joint].name.toLowerCase()} open`);

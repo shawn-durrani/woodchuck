@@ -30,6 +30,7 @@ import {
   touch,
   type Follow,
 } from "./following";
+import { whenFollowingEnds } from "./reveal";
 import type { MakeView, Tab } from "./tabs";
 
 /** How following moves the screen: the same calls the app's own controls make. */
@@ -40,8 +41,10 @@ export interface FollowMoves {
   ended: (played: boolean) => void;
   /** Picks parts, as a click on them does. */
   pick: (ids: string[]) => void;
-  /** Gives back the parts and faces you had picked before following picked its own. */
-  restore: (picked: Picked) => void;
+  /** Gives back the parts and faces you had picked before following picked its own, and ends Show me's help. No pick leaves it as it is. */
+  restore: (picked: Picked | null) => void;
+  /** Gives back the camera, once no press is down, so a press that turns the view isn't fought over. */
+  lookBack: () => void;
   /** Frames a box in the 3D view, as Show me does. */
   frame: (box: Box) => void;
   /** A short note over the 3D view. */
@@ -115,6 +118,16 @@ export function useFollow(state: ServerState | null, picked: Picked, moves: Foll
   const before = useRef<Design | null>(null);
   /** A press is down somewhere in the page. */
   const held = useRef(false);
+  /** Your camera is due back once the press that's down has ended. */
+  const owed = useRef(false);
+  const settleUp = useCallback(() => {
+    // After the press has done what it does, so a turn of the view or a click has had its say.
+    setTimeout(() => {
+      if (!owed.current || held.current) return;
+      owed.current = false;
+      movesRef.current.lookBack();
+    }, 0);
+  }, []);
   /** What the design showed each of Claude's finishes doing, by its chat line, for Show me how later. */
   const finishSeen = useRef(new Map<string, FinishSeen>());
   const lastFinish = useRef<string | null>(null);
@@ -131,7 +144,10 @@ export function useFollow(state: ServerState | null, picked: Picked, moves: Foll
 
   useEffect(() => {
     const down = () => (held.current = true);
-    const up = () => (held.current = false);
+    const up = () => {
+      held.current = false;
+      if (owed.current) settleUp();
+    };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", up, true);
@@ -142,7 +158,7 @@ export function useFollow(state: ServerState | null, picked: Picked, moves: Foll
       window.removeEventListener("pointercancel", up, true);
       window.removeEventListener("blur", up);
     };
-  }, []);
+  }, [settleUp]);
 
   // Claude's turn beginning and ending, each step it takes, and what the design shows changing.
   useEffect(() => {
@@ -277,9 +293,12 @@ export function useFollow(state: ServerState | null, picked: Picked, moves: Foll
     if (f.on || !b) return;
     borrowed.current = null;
     // Only if the pick is still the one following made, so a part you've clicked since stays picked.
-    const now = pickedRef.current;
-    if (!now.faces.length && now.selection.join("\n") === b.mine) movesRef.current.restore(b.before);
-  }, [f.on]);
+    const { pick, view } = whenFollowingEnds(b.before, b.mine, pickedRef.current);
+    if (!view) return;
+    movesRef.current.restore(pick);
+    owed.current = true;
+    settleUp();
+  }, [f.on, settleUp]);
 
   // The camera glides to frame them, a moment after they settle, and never during a drag.
   const frameKey = view ? view.frame.join("\n") : "";

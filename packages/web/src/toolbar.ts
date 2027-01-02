@@ -371,6 +371,7 @@ export const ROUTES: Record<Exclude<keyof ViewCommand, "from" | "note">, string>
   render: "share.render",
   fill: "share.full",
   select: "canvas",
+  reveal: "canvas",
   drawer: "drawer",
   tab: "tabs",
   print: "share.print",

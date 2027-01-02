@@ -1079,15 +1079,24 @@ export function createApp(opts: {
           }
           const pins = parsePins(b.pins);
           if (pins === null) return fail(400, "Pins must each have a number, a part, a face and a point in mm");
-          let view: { media_type: ImageType; data: string; name: string } | undefined;
+          let view: TurnInput["view"];
           if (b.view) {
-            const v = b.view as { media_type?: string; data?: string };
+            const v = b.view as { media_type?: string; data?: string; opened?: unknown; through?: unknown };
             if ((v.media_type !== "image/jpeg" && v.media_type !== "image/png") || typeof v.data !== "string") {
               return fail(400, "The view must be a JPEG or PNG picture");
             }
             const bytes = Buffer.from(v.data, "base64");
             if (bytes.length > 5 * 1024 * 1024) return fail(400, "The view picture must be under 5 MB");
-            view = { media_type: v.media_type, data: v.data, name: project.saveReference(bytes, v.media_type === "image/png" ? "png" : "jpg") };
+            // What Show me opened or made see-through goes to Claude by id, never by name, so nothing else can ride along.
+            const ids = (x: unknown) => (Array.isArray(x) ? x.filter((id): id is string => typeof id === "string" && /^[\w.#-]{1,80}$/.test(id)).slice(0, 12) : []);
+            const [opened, through] = [ids(v.opened), ids(v.through)];
+            view = {
+              media_type: v.media_type,
+              data: v.data,
+              name: project.saveReference(bytes, v.media_type === "image/png" ? "png" : "jpg"),
+              ...(opened.length ? { opened } : {}),
+              ...(through.length ? { through } : {}),
+            };
           }
           const input: TurnInput = { text, selection, images, pins, ...(view ? { view } : {}) };
           // While Claude works, a message waits for its next step. It shows in the chat at once.

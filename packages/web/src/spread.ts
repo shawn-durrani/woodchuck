@@ -19,6 +19,12 @@ export interface Spread {
 
 export const together = (): Spread => ({ plan: null, shown: 0, offsets: new Map(), open: new Map(), parts: new Map(), hardware: new Map() });
 
+/** Whether every part has got to where it was asked to be: this far apart, or these drawers and doors open this much. */
+export function arrived(s: Spread, apart: number, goal: ReadonlyMap<string, number>): boolean {
+  if (apart > 0) return s.shown === apart && !s.open.size;
+  return s.shown === 0 && s.open.size === goal.size && [...goal].every(([id, k]) => s.open.get(id) === k);
+}
+
 /** Where a part sits now, or null when it's in its own place. */
 export function placeOf(s: Spread, id: string): Pose | null {
   const o = s.offsets.get(id);

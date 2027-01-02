@@ -264,7 +264,9 @@ describe("view commands reach the toolbar", () => {
     // The Print window, which leaves the view as it is.
     const printing = readViewCommand({ print: ["plan"] });
     const putAway = readViewCommand({ changeNote: "close" });
-    const routed = [...Object.keys(printing), ...Object.keys(putAway), ...Object.keys(every), ...Object.keys(orbit), ...Object.keys(tab), ...Object.keys(apart), ...Object.keys(open), ...Object.keys(row), ...Object.keys(versions), ...Object.keys(photoBar)].filter((k) => k !== "from" && k !== "note");
+    // Whether a pick shows parts that are hidden, issue #210.
+    const reveal = readViewCommand({ select: ["shelf_2"], reveal: false });
+    const routed = [...Object.keys(printing), ...Object.keys(putAway), ...Object.keys(reveal).filter((k) => k !== "select"), ...Object.keys(every), ...Object.keys(orbit), ...Object.keys(tab), ...Object.keys(apart), ...Object.keys(open), ...Object.keys(row), ...Object.keys(versions), ...Object.keys(photoBar)].filter((k) => k !== "from" && k !== "note");
     expect(routed.sort()).toEqual(Object.keys(ROUTES).sort());
     const ids = [...allControls(base).keys()];
     for (const [key, home] of Object.entries(ROUTES)) {

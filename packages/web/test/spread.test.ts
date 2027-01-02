@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { openPoses, placed, type Openable, type Vec3 } from "@woodchuck/core";
 import { OpenBar, needsWords } from "../src/components/OpenBar.js";
-import { awayBoxes, hardwarePlace, ownPoint, placeOf, together, whereNow } from "../src/spread.js";
+import { arrived, awayBoxes, hardwarePlace, ownPoint, placeOf, together, whereNow } from "../src/spread.js";
 import { partsInRect } from "../src/select.js";
 
 const door = { id: "door", nominal: { min: [0, 0, 400] as Vec3, max: [600, 800, 418] as Vec3 } };
@@ -21,6 +21,24 @@ const opened = (k: number) => {
   const { parts, hardware } = openPoses(items, new Map([["door", k], ["front", k]]));
   return { ...together(), parts, hardware };
 };
+
+describe("whether the parts have got to where they're going (#210)", () => {
+  it("waits for a drawer opening, and for it shutting", () => {
+    const half = { ...together(), open: new Map([["front", 0.5]]) };
+    expect(arrived(together(), 0, new Map())).toBe(true);
+    expect(arrived(together(), 0, new Map([["front", 1]]))).toBe(false);
+    expect(arrived(half, 0, new Map([["front", 1]]))).toBe(false);
+    expect(arrived(half, 0, new Map([["front", 0.5]]))).toBe(true);
+    expect(arrived(half, 0, new Map())).toBe(false);
+  });
+
+  it("waits for the piece to come apart, and to go back together", () => {
+    expect(arrived(together(), 1, new Map())).toBe(false);
+    expect(arrived({ ...together(), shown: 0.4 }, 1, new Map())).toBe(false);
+    expect(arrived({ ...together(), shown: 1 }, 1, new Map())).toBe(true);
+    expect(arrived({ ...together(), shown: 1 }, 0, new Map())).toBe(false);
+  });
+});
 
 describe("where a part sits now", () => {
   it("is its own place, untouched, with nothing open or pulled apart", () => {

@@ -124,3 +124,23 @@ export function framing(corners: readonly Corner[]): { overflow: boolean; small:
   const up = (Math.max(...ys) - Math.min(...ys)) / 2;
   return { overflow, small: !overflow && Math.max(across, up) < SMALL_SHARE };
 }
+
+interface Region {
+  min: Corner;
+  max: Corner;
+}
+
+/** How far back the camera stands for a ball of this radius to fit both across and up the canvas, with its lens in degrees. */
+export function standOff(radius: number, fov: number, aspect: number): number {
+  const up = (fov * Math.PI) / 180;
+  const across = 2 * Math.atan(Math.tan(up / 2) * aspect);
+  return (radius / Math.sin(Math.min(up, across) / 2)) * 1.08;
+}
+
+/** What to frame for a few parts: their box with room round it, and never more than Fit would frame of the whole model. */
+export function closeUp(box: Region, whole: Region): { min: [number, number, number]; max: [number, number, number] } {
+  const by = Math.min(150, Math.max(30, Math.hypot(...[0, 1, 2].map((k) => box.max[k]! - box.min[k]!)) * 0.08));
+  const min = box.min.map((v, k) => Math.max(v - by, whole.min[k]!)) as [number, number, number];
+  const max = box.max.map((v, k) => Math.min(v + by, whole.max[k]!)) as [number, number, number];
+  return min.some((v, k) => v > max[k]!) ? { min: [...box.min], max: [...box.max] } : { min, max };
+}

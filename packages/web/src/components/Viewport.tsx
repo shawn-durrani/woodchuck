@@ -35,7 +35,7 @@ import {
 } from "@woodchuck/core";
 import type { Row, RowPiece } from "../row";
 import { facesOf, NO_TOUCH_BOX, partsInRect, touchBox, type FingerEvent, type TouchBox } from "../select";
-import { autoFit, frameStands, framing, type FitMemory, type FitReason } from "../autofit";
+import { autoFit, closeUp, frameStands, framing, standOff, type FitMemory, type FitReason } from "../autofit";
 import { orbitStep, turnAround } from "../orbit";
 import { lookKey, makeWoodMaterial, setWood, woodLookOf, type WoodLook } from "../wood";
 import { useScene, type SceneColours } from "../theme";
@@ -43,7 +43,8 @@ import { PhotoLights, type Lighting } from "./Lights";
 import { RoomLights, type RoomLight } from "./RoomLights";
 import type { Ghost, MoveMark, Vec } from "../ghost";
 import { faceOfHit, faceSheetGeometry, shapeGeometry, type Shaped } from "../shapeMesh";
-import { awayBoxes, hardwarePlace, ownPoint, placeOf, together, whereNow, type Spread } from "../spread";
+import { placeKept } from "../reveal";
+import { arrived, awayBoxes, hardwarePlace, ownPoint, placeOf, together, whereNow, type Spread } from "../spread";
 import { drawAsFloor, FLOOR_GRID, GRID_RENDER_ORDER } from "../floorGrid";
 
 /** Plain colours for editing, or the timber and its finish. */
@@ -92,6 +93,8 @@ const lessMotion = () => typeof matchMedia === "function" && matchMedia("(prefer
 
 /** How long a drawer or a door takes to open, in seconds. */
 const OPEN_SECONDS = 0.6;
+/** Longer than anything takes to open or come apart, so one frame this long after the last finishes it. */
+const LEAP_MS = 5000;
 
 /**
  * Moves the shown amount towards the one asked for, once a frame, and works
@@ -193,6 +196,25 @@ export interface ViewportApi {
   snapshot(): string | null;
   /** Turns the camera around the model (degrees, positive to the right) and moves it closer by a factor. */
   nudge(turnDegrees: number, zoom: number): void;
+  /** Where you're looking from, and the lens. Once Show me has moved the camera it's where you were before, unless the camera is held where it is. */
+  looking(held?: boolean): { eye: Vec3; way: Vec3; fov: number; aspect: number };
+  /** Show me's help is over: the camera goes back to where you had it, or stays, as it does once you've moved it yourself. Keep holds on to that place, for when following Claude ends. */
+  doneShowing(back: boolean, keep?: boolean): void;
+  /** The camera is gliding, or parts are still on their way, so a picture would catch them part way. */
+  moving(): boolean;
+  /** Moves everything on its way to where it's going, now, ready for a picture. For a tab in the background, which draws none by itself and has nobody watching it glide. */
+  finish(): void;
+}
+
+/** What the camera itself can answer, for the API above. */
+type CameraCalls = Pick<ViewportApi, "looking" | "doneShowing"> & { gliding(): boolean; land(): void };
+
+/** A few parts to frame, once per key. From turns the view to look that way, and lend keeps where you were, to go back to. */
+export interface Frame {
+  box: Box;
+  key: number;
+  from?: Vec3;
+  lend?: boolean;
 }
 
 /** Where a click landed on a part, and the face it counts as when the part names its faces itself. */
@@ -256,14 +278,37 @@ function PinMarker({ pin, scene }: { pin: Pin; scene: SceneColours }) {
 }
 
 /** Hands the app a way to capture the canvas and project points onto it. */
-function ApiBridge({ apiRef, roomLight }: { apiRef: React.MutableRefObject<ViewportApi | null>; roomLight: React.MutableRefObject<RoomLight | null> }) {
-  const { gl, camera, size, scene } = useThree();
+function ApiBridge({ apiRef, roomLight, rig, placed }: { apiRef: React.MutableRefObject<ViewportApi | null>; roomLight: React.MutableRefObject<RoomLight | null>; rig: React.MutableRefObject<CameraCalls | null>; placed: React.MutableRefObject<() => boolean> }) {
+  const { gl, camera, size, scene, advance, clock, internal } = useThree();
   const controls = useThree((s) => s.controls) as OrbitControlsImpl | null;
   useEffect(() => {
     apiRef.current = {
+      looking: (held) => rig.current!.looking(held),
+      doneShowing: (back, keep) => rig.current?.doneShowing(back, keep),
+      moving: () => !!rig.current?.gliding() || !placed.current(),
+      finish() {
+        const moving = () => !!rig.current?.gliding() || !placed.current();
+        if (!moving()) return;
+        // Nothing is drawn on the way, since a picture draws its own frame, and drawing in the background is slow.
+        internal.priority++;
+        // A drawer behind a door waits for it, so each has a frame of its own.
+        try {
+          for (let n = 0; n < 8 && moving(); n++) {
+            rig.current?.land();
+            clock.oldTime -= LEAP_MS;
+            advance(performance.now());
+          }
+          // Every part goes where the last one left it.
+          advance(performance.now());
+        } finally {
+          internal.priority--;
+        }
+      },
       settle: (maxMs) => roomLight.current?.settle(maxMs),
       capture() {
-        roomLight.current?.settle(1500);
+        // Drawn now, since a tab in the background has drawn nothing since it was last seen.
+        if (roomLight.current) roomLight.current.settle(1500);
+        else gl.render(scene, camera);
         const src = gl.domElement;
         const scale = Math.min(1, 1568 / Math.max(src.width, src.height));
         const out = document.createElement("canvas");
@@ -320,7 +365,7 @@ function ApiBridge({ apiRef, roomLight }: { apiRef: React.MutableRefObject<Viewp
         }
       },
     };
-  }, [gl, camera, size, scene, controls, apiRef, roomLight]);
+  }, [gl, camera, size, scene, controls, apiRef, roomLight, rig, placed, advance, clock, internal]);
   return null;
 }
 
@@ -403,9 +448,7 @@ function frameBox(camera: THREE.Camera, box: THREE.Box3, canvas: { width: number
   const centre = box.getCenter(new THREE.Vector3());
   const radius = box.getSize(new THREE.Vector3()).length() / 2;
   // Back off until the whole piece fits both across and up the canvas.
-  const vfov = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov ?? 35);
-  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * (canvas.width / Math.max(canvas.height, 1)));
-  const dist = (radius / Math.sin(Math.min(vfov, hfov) / 2)) * 1.08;
+  const dist = standOff(radius, (camera as THREE.PerspectiveCamera).fov ?? 35, canvas.width / Math.max(canvas.height, 1));
   return { position: centre.clone().add(dir.clone().normalize().multiplyScalar(dist)), target: centre, far: dist * 20 + 10000 };
 }
 
@@ -441,7 +484,12 @@ function CameraRig({
   paused = false,
   orbit = null,
   spin,
+  rig,
+  following = false,
 }: {
+  /** Claude is being followed, live or in Show me how, so its frames keep the place Show me's help holds for you. */
+  following?: boolean;
+  rig: React.MutableRefObject<CameraCalls | null>;
   /** Where the piece stands in the Compare row. Moving to another in the same row slides the camera too, so the row holds still. */
   slide?: Pick<Row, "along" | "id"> | null;
   parts: DerivedPart[];
@@ -450,8 +498,8 @@ function CameraRig({
   view: CameraView;
   fitKey: string;
   focus?: Box;
-  /** Frames these few parts once per key, from the angle you're looking from, as Show me does. */
-  target?: { box: Box; key: number } | null;
+  /** Frames these few parts once per key, from the angle you're looking from unless it says another, as Show me does. */
+  target?: Frame | null;
   auto?: boolean;
   designKey?: string;
   /** A drag in the view, such as a box select, is under way. */
@@ -482,6 +530,13 @@ function CameraRig({
   const now = useRef({ box, view, canvas, paused, design, orbit });
   now.current = { box, view, canvas, paused, design, orbit };
 
+  /** Where you had the camera before Show me's help moved it, until you move it yourself. */
+  const lent = useRef<{ goal: Goal; memory: FitMemory | null } | null>(null);
+  /** The camera is on its way back there, so a click on the way doesn't leave it short. */
+  const goingBack = useRef<Goal | null>(null);
+  // Another design has its own place for the camera.
+  useLayoutEffect(() => void (lent.current = null), [designKey]);
+
   const place = (g: Goal) => {
     camera.position.copy(g.position);
     camera.lookAt(g.target);
@@ -492,14 +547,16 @@ function CameraRig({
   };
   const fit = (dir: THREE.Vector3, animate: boolean, b: THREE.Box3 = now.current.box) => {
     const { canvas: c, paused: p } = now.current;
-    const goal = frameBox(camera, b, c, dir);
+    glideTo(frameBox(camera, b, c, dir), animate && !p);
+  };
+  const glideTo = (goal: Goal, animate: boolean) => {
     camera.near = 1;
     camera.far = Math.max(goal.far, animate ? camera.far : 0);
     camera.updateProjectionMatrix();
     glide.current = null;
     // A fit lands where it was asked to, and an orbit eases in again from there.
     spin.current = 0;
-    if (animate && !p) {
+    if (animate) {
       const from = { position: camera.position.clone(), target: controls?.target.clone() ?? goal.target.clone(), far: camera.far };
       glide.current = { from, to: goal, start: performance.now() };
     } else place(goal);
@@ -522,13 +579,11 @@ function CameraRig({
   };
   /** The last frame asked for on purpose, until Fit, a camera view or another design replaces it. */
   const asked = useRef<{ box: Box; design: string } | null>(null);
-  /** Frames a few parts with room round them, from where you're looking, as a view you've moved. */
-  const frameParts = (box: Box, animate: boolean) => {
-    const picked = new THREE.Box3(new THREE.Vector3(...box.min), new THREE.Vector3(...box.max));
-    const b = picked.clone().expandByScalar(Math.min(150, Math.max(30, picked.getSize(new THREE.Vector3()).length() * 0.08)));
-    // Never wider than Fit would frame the whole model.
-    b.intersect(now.current.box);
-    fit(looking(), animate, b.isEmpty() ? picked : b);
+  /** Frames a few parts with room round them, from where you're looking unless it's told another way, as a view you've moved. */
+  const frameParts = (box: Box, animate: boolean, from?: Vec3) => {
+    const whole = now.current.box;
+    const b = closeUp(box, { min: whole.min.toArray(), max: whole.max.toArray() });
+    fit(from ? new THREE.Vector3(...from) : looking(), animate, new THREE.Box3(new THREE.Vector3(...b.min), new THREE.Vector3(...b.max)));
     // The model now reaches past the frame on purpose, so only Fit or another design frames it all again.
     const { canvas: c, design: d } = now.current;
     const base = memory.current ?? autoFit(null, { kind: "fitted", design: d, width: c.width, height: c.height }).memory;
@@ -539,6 +594,35 @@ function CameraRig({
     if (reason) fit(reason === "design" ? new THREE.Vector3(...DIRS[now.current.view]) : looking(), reason !== "design");
   };
 
+  /** Where the camera is, or is gliding to. */
+  const here = (): Goal => glide.current?.to ?? { position: camera.position.clone(), target: controls?.target.clone() ?? now.current.box.getCenter(new THREE.Vector3()), far: camera.far };
+  rig.current = {
+    looking(held) {
+      const g = (held ? null : lent.current?.goal) ?? here();
+      const way = g.position.clone().sub(g.target);
+      const c = now.current.canvas;
+      return {
+        eye: g.position.toArray(),
+        way: way.lengthSq() > 1e-6 ? way.toArray() : DIRS[now.current.view],
+        fov: (camera as THREE.PerspectiveCamera).fov ?? 35,
+        aspect: c.width / Math.max(c.height, 1),
+      };
+    },
+    doneShowing(back, keep) {
+      const was = lent.current;
+      if (!keep) lent.current = null;
+      if (!back || !was) return;
+      asked.current = null;
+      memory.current = was.memory;
+      glideTo(was.goal, !now.current.paused);
+      goingBack.current = was.goal;
+    },
+    gliding: () => glide.current !== null,
+    land() {
+      if (glide.current) glide.current.start = -GLIDE_MS;
+    },
+  };
+
   /** One frame of an orbit: the camera and what it looks at both turn around the model's middle. */
   const orbitFrame = (delta: number) => {
     const aim = now.current.orbit ?? 0;
@@ -546,6 +630,7 @@ function CameraRig({
     const step = orbitStep(spin.current, aim, delta * 1000);
     spin.current = step.speed;
     if (!step.degrees) return;
+    lent.current = null;
     const middle = now.current.box.getCenter(new THREE.Vector3()).toArray();
     camera.position.fromArray(turnAround(camera.position.toArray(), middle, step.degrees));
     const target = controls?.target ?? new THREE.Vector3(...middle);
@@ -604,7 +689,7 @@ function CameraRig({
   useEffect(() => {
     const why = lastAsk.current.view !== view || lastAsk.current.fitKey !== fitKey ? "asked" : "ready";
     lastAsk.current = { view, fitKey };
-    if (why === "asked") asked.current = null;
+    if (why === "asked") asked.current = lent.current = null;
     if (frameStands(asked.current, why, designKey)) return frameParts(asked.current!.box, false);
     fit(new THREE.Vector3(...DIRS[view]), false);
     if (auto) memory.current = autoFit(memory.current, { kind: "fitted", design, width: canvas.width, height: canvas.height }).memory;
@@ -616,7 +701,9 @@ function CameraRig({
   useEffect(() => {
     if (!target) return;
     asked.current = { box: target.box, design: designKey };
-    frameParts(target.box, true);
+    const kept = placeKept({ lend: !!target.lend, following, has: !!lent.current });
+    if (kept !== "keep") lent.current = kept === "take" ? { goal: here(), memory: memory.current } : null;
+    frameParts(target.box, true, target.from);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target?.key]);
 
@@ -647,7 +734,9 @@ function CameraRig({
   useEffect(() => {
     if (!auto || !controls) return;
     let at: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
+    let back: Goal | null = null;
     const onStart = () => {
+      back = glide.current && glide.current.to === goingBack.current ? glide.current.to : null;
       glide.current = null;
       at = { position: camera.position.clone(), target: controls.target.clone() };
       memory.current = autoFit(memory.current, { kind: "hold" }).memory;
@@ -656,6 +745,9 @@ function CameraRig({
       // A click that didn't move the camera isn't a turn. A turn from outside, such as Crossband's, has no start.
       const turned = !at || at.position.distanceTo(camera.position) > 0.5 || at.target.distanceTo(controls.target) > 0.5;
       at = null;
+      if (turned) lent.current = null;
+      else if (back) glideTo(back, true);
+      back = null;
       const r = autoFit(memory.current, { kind: "release", ...sits(), turned });
       memory.current = r.memory;
       act(r.fit);
@@ -1116,8 +1208,10 @@ export function Viewport({
   designKey,
   paused = false,
   ghost = null,
+  through = null,
   outline = [],
   frame = null,
+  following = false,
   orbit = null,
   onOrbitEnd,
   explode = null,
@@ -1178,10 +1272,14 @@ export function Viewport({
   paused?: boolean;
   /** A suggested change drawn over the model as it is. */
   ghost?: Ghost | null;
+  /** Parts and hardware Show me has made see-through, by id, so what's behind them shows. */
+  through?: { parts: readonly string[]; hardware: readonly string[] } | null;
   /** Parts outlined in the ghost's colour, as the design with a suggested change shows them. */
   outline?: string[];
   /** A few parts to frame, once per key, as Show me does. */
-  frame?: { box: Box; key: number } | null;
+  frame?: Frame | null;
+  /** Claude is being followed, live or in Show me how. */
+  following?: boolean;
   /** Keep turning around the model at this many degrees a second, as another app can ask. Null holds it still. */
   orbit?: number | null;
   /** The woodworker took the camera, so the orbit is over. */
@@ -1235,6 +1333,8 @@ export function Viewport({
   const spin = useRef(0);
   /** Where each part sits now as the piece comes apart or opens. */
   const spread = useRef<Spread>(together());
+  const placed = useRef<() => boolean>(() => true);
+  placed.current = () => arrived(spread.current, explode?.plan ? explode.amount : 0, open?.goal ?? NONE_OPEN);
   /** Any part is away from its place, so the joints' tongues and cut-outs show. */
   const [apart, setApart] = useState(false);
   const focusJoint = explode?.joint ?? null;
@@ -1265,6 +1365,7 @@ export function Viewport({
     [live, hardware, ghostBoxes, reach, rowBoxes, flung],
   );
   const roomLight = useRef<RoomLight | null>(null);
+  const rig = useRef<CameraCalls | null>(null);
   const frameExtra = ghostBoxes || apartBoxes || openBoxes || rowBoxes ? [...(ghostBoxes ?? []), ...(apartBoxes ?? []), ...(openBoxes ?? []), ...(rowBoxes ?? [])] : undefined;
   // Out of sight or lined up with a photo, the camera stops dead.
   const inPhoto = !!photo;
@@ -1375,7 +1476,7 @@ export function Viewport({
         </>
       )}
       {live.map((p) => {
-        const faded = fade.has(p.id) || !inFocus(p.id);
+        const faded = fade.has(p.id) || !inFocus(p.id) || !!through?.parts.includes(p.id);
         return (
           <Moved key={p.id} id={p.id} spread={spread}>
             <Part
@@ -1407,7 +1508,15 @@ export function Viewport({
               onPointerOut={() => setJointHover(null)}
             >
               <boxGeometry args={boxSize(b)} />
-              <meshStandardMaterial color={scene.hardware} metalness={0.6} roughness={0.35} transparent={!!focusJoint} opacity={focusJoint ? 0.28 : 1} />
+              <meshStandardMaterial
+                key={through?.hardware.includes(h.id) ? "faded" : "usual"}
+                color={scene.hardware}
+                metalness={0.6}
+                roughness={0.35}
+                transparent={!!focusJoint || !!through?.hardware.includes(h.id)}
+                opacity={focusJoint || through?.hardware.includes(h.id) ? 0.28 : 1}
+                depthWrite={!through?.hardware.includes(h.id)}
+              />
               <Edges color={scene.hardwareEdge} />
             </mesh>
           ))}
@@ -1479,9 +1588,11 @@ export function Viewport({
         paused={paused}
         orbit={paused || inPhoto ? null : orbit}
         spin={spin}
+        rig={rig}
+        following={following}
       />
       {photo && <PhotoCamera fov={photo.fov} memoryKey={photo.memoryKey} />}
-      <ApiBridge apiRef={apiRef} roomLight={roomLight} />
+      <ApiBridge apiRef={apiRef} roomLight={roomLight} rig={rig} placed={placed} />
     </Canvas>
     {mode === "box" && (
       <div

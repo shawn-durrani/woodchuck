@@ -22,7 +22,7 @@ import { ChangeLists } from "./components/ChangeLists";
 import { DesignMenu } from "./components/DesignMenu";
 import { Toolbar, type ToolbarMenu } from "./components/Toolbar";
 import type { Lighting } from "./lighting";
-import { Viewport, type CameraView, type ExplodeView, type Look, type OpenView, type Pin, type PointMode, type ViewportApi } from "./components/Viewport";
+import { Viewport, type CameraView, type ExplodeView, type Look, type Frame, type OpenView, type Pin, type PointMode, type ViewportApi } from "./components/Viewport";
 import { ExplodeBar } from "./components/ExplodeBar";
 import { OpenBar } from "./components/OpenBar";
 import { SpacingSlider } from "./components/SpacingSlider";
@@ -31,7 +31,10 @@ import { NamedVersionList, VersionBar } from "./components/NamedVersions";
 import { NOW, useNamedVersions, versionEntries } from "./namedVersions";
 import { makeRow } from "./row";
 import { awayBoxes } from "./spread";
-import { describeView, DRAWING_PARTS, type DrawingPart, explodeJoint, explodeOffsets, explodePiece, FACES, JOINT_LIBRARY, jointSection, openAfter, type Openable, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type Stands, type ViewCommand } from "@woodchuck/core";
+import { closeUp } from "./autofit";
+import { pause } from "./pause";
+import { boxesNow, eyeFor, framesThem, helpStays, helpToSee, helpWords, hull, inSight, openedToo, type Help, type Scene } from "./reveal";
+import { describeView, DRAWING_PARTS, type DrawingPart, explodeJoint, explodeOffsets, explodePiece, FACES, hardwareOffset, JOINT_LIBRARY, jointSection, openAfter, type Openable, openAmounts, openPoses, sheetSvg, variationsOf, whatOpens, whyNothingOpens, withNeeds, withoutThese, type Box, type Face, type OpenNow, type Stands, type Vec3, type ViewCommand } from "@woodchuck/core";
 import { allControls, applyView, blenderUrl, TIPS, toolbarState, WAIT_FOR_CLAUDE, type Mode, type Paper, type PlanView, type ViewState, type Comparing } from "./toolbar";
 import { shortcutFor, type Shortcut } from "./shortcuts";
 import { isFace, startFinish, type Clicks } from "./select";
@@ -240,6 +243,26 @@ function useKept<T extends string>(key: string, fallback: T, read?: (stored: str
   return [value, set] as const;
 }
 
+/** How long after a command from another chat its changes have all begun, and the longest a picture then waits for them to finish. */
+const BEGIN_MS = 300;
+const FINISH_MS = 5000;
+
+/** How a show is asked for. Another chat's highlight leaves parts that are in sight alone. */
+interface ShowAsk {
+  /** Leave the camera where it is. */
+  hold?: boolean;
+  /** Leave the drawers and doors as they are. */
+  shut?: boolean;
+  /** Do nothing for parts already in sight, where the camera is now. */
+  ifHidden?: boolean;
+  /** What to frame when nothing hides them, if it's more than the parts themselves, as for a step that moved others too. */
+  box?: Box;
+}
+
+/** Show me's help while it's on: what it's for, the view it was worked out for, and what it did in words. With nothing to open or see through, it only keeps where the camera was. */
+type Helping = Help & { picked: readonly string[]; view: string; words: string | null };
+const NO_HELP: Help = { way: null, open: [], parts: [], hardware: [] };
+
 export function App() {
   const { state, connected } = useServer();
   const [selection, setSelection] = useState<string[]>([]);
@@ -253,7 +276,18 @@ export function App() {
   /** A change you're typing in the Edit tab, such as a cut's new end, drawn as a ghost until you make it or put it back. */
   const [draft, setDraft] = useState<PreviewResult | null>(null);
   /** A few parts Show me framed, once per key. */
-  const [frame, setFrame] = useState<{ box: Box; key: number } | null>(null);
+  const [frame, setFrame] = useState<Frame | null>(null);
+  /** What Show me has opened, turned or made see-through, until you move on. */
+  const [helping, setHelping] = useState<Helping | null>(null);
+  /** The pick as it was last made on the model, by a click, a tap or a box. Any other pick isn't this one. */
+  const [modelPick, setModelPick] = useState<string[] | null>(null);
+  /** When the last command from another chat will have begun all its moves, so a picture doesn't come before them. */
+  const begunAt = useRef(0);
+  /** The note that says what Show me did, taken down once that's undone. */
+  const helpNote = useRef<string | null>(null);
+  /** Show me has shown something since following Claude ended. */
+  const shownSince = useRef(false);
+  const showRef = useRef<(ids: string[], o: ShowAsk) => string | null>(() => null);
   /** Words for the chat box, such as Check's request to fix a problem, once per n. */
   const [fillReq, setFillReq] = useState<{ text: string; n: number } | null>(null);
   const [view, setView] = useState<CameraView>("iso");
@@ -448,8 +482,11 @@ export function App() {
   const onShortcut = useRef<(e: KeyboardEvent) => void>(() => {});
   /** The latest Render, so a request from outside renders what the window shows then. */
   const renderRef = useRef<(() => Promise<void>) | null>(null);
+  /** Says what Show me did in the one note, with another chat's own words first. */
+  const tellRef = useRef<(did: string | null, line?: string) => void>(() => {});
   /** What the window shows, as pictures and words, for another chat that asks to see it. */
   const shotRef = useRef<(withPhoto: boolean) => Promise<{ images: Shot[]; shows: string }>>(async () => ({ images: [], shows: "The window is still opening." }));
+  const takeShotRef = useRef(shotRef.current);
   /** The AI blend as another chat starts it, once the woodworker has said yes there. */
   const blendRef = useRef<(() => Promise<void>) | null>(null);
   /** Sets the room photo's lens or shadow, as its sliders do. */
@@ -470,11 +507,21 @@ export function App() {
       setSelection(ids);
     },
     restore: (p) => {
+      shownSince.current = false;
+      setHelping(null);
+      setOpenGlide(true);
+      if (!p) return;
       setSelection(p.selection);
       setFaces(p.faces);
     },
-    // The camera stays lined up with a room photo.
-    frame: (box) => !(photoOn === "on" && state?.backdrop) && setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 })),
+    // The camera goes back to where you first had it, unless the same press asked for something else to be shown.
+    lookBack: () => !shownSince.current && viewportApi.current?.doneShowing(true),
+    frame: (box) => {
+      // A step's link and Show me how show the parts as Show me does. Following Claude as it works only frames them.
+      if (!follow.isLive() && follow.view?.pick.length) return tellRef.current(showRef.current(follow.view.pick, { box }));
+      // The camera stays lined up with a room photo.
+      if (!(photoOn === "on" && state?.backdrop)) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
+    },
     note,
   });
   /** Claude opened a tab itself while you follow it, so the phone goes back to where its sheet was. */
@@ -509,6 +556,9 @@ export function App() {
   // Another chat, such as Crossband, can change what this window shows.
   useEffect(() => {
     const apply = (v: ViewCommand) => {
+      begunAt.current = Date.now() + BEGIN_MS;
+      // The caller's name starts the line, so it takes a capital, as "another app" does here.
+      const who = v.from ? v.from.charAt(0).toUpperCase() + v.from.slice(1) : "Another chat";
       // The same settings the toolbar's controls change, so each command shows on its control.
       const opens = v.open === undefined || !stateRef.current ? [] : whatOpens(stateRef.current.derived);
       const hasPhoto = !!stateRef.current?.backdrop;
@@ -578,6 +628,10 @@ export function App() {
         setFaceMode(false);
         setFaces([]);
         setSelection(routed.select);
+        if (v.reveal === false) {
+          viewportApi.current?.doneShowing(true);
+          setHelping(null);
+        }
       }
       if (routed.tab) {
         setTab(routed.tab);
@@ -599,7 +653,7 @@ export function App() {
       }
       // Turning, zooming and rendering wait for the view above to be in place.
       const nudge = effects.nudge;
-      if (nudge) setTimeout(() => viewportApi.current?.nudge(nudge.turn, nudge.zoom), 150);
+      if (nudge) void pause(150).then(() => viewportApi.current?.nudge(nudge.turn, nudge.zoom));
       if (effects.render) setTimeout(() => void renderRef.current?.(), 900);
       if (v.photoLens !== undefined || v.photoShadow !== undefined) {
         photoRef.current({ ...(v.photoLens !== undefined ? { fov: v.photoLens } : {}), ...(v.photoShadow !== undefined ? { shadow: v.photoShadow } : {}) });
@@ -608,10 +662,23 @@ export function App() {
       // It was for the design open now, so it's dropped if another opens first.
       const forSlug = stateRef.current?.project.slug;
       if (v.blend) setTimeout(() => stateRef.current?.project.slug === forSlug && void blendRef.current?.(), 900);
-      // The caller's name starts the line, so it takes a capital, as "another app" does here.
-      const who = v.from ? v.from.charAt(0).toUpperCase() + v.from.slice(1) : "Another chat";
-      if (still && !routed.note) note(`${who} asked for the model to keep turning, but ${still}`);
-      else note(routed.note ? `${who}: ${routed.note}` : v.note ? `${who}: ${v.note}` : `${who} changed the view: ${describeView(v, (id) => (v.version ? openablesRef.current : opens).find((i) => i.id === id)?.label ?? id.replaceAll("_", " "))}.`);
+      const line =
+        still && !routed.note
+          ? `${who} asked for the model to keep turning, but ${still}`
+          : routed.note
+            ? `${who}: ${routed.note}`
+            : v.note
+              ? `${who}: ${v.note}`
+              : `${who} changed the view: ${describeView(v, (id) => (v.version ? openablesRef.current : opens).find((i) => i.id === id)?.label ?? id.replaceAll("_", " "))}.`;
+      // So does showing what's picked, and one note says both. A command that sets the camera or what's open itself keeps them as it asked.
+      const wanted = routed.select;
+      if (wanted?.length && v.reveal !== false && next.mode === "3d") {
+        const hold = !!(v.view || v.fit || v.turn || v.zoom || v.orbit === "start");
+        void pause(200).then(() => {
+          tellRef.current(showRef.current(wanted, { hold, shut: v.open !== undefined, ifHidden: true }), line);
+          begunAt.current = Math.max(begunAt.current, Date.now() + 100);
+        });
+      } else note(line);
     };
     takeView.current = apply;
     // A command can come in just as the window opens, before the design has drawn.
@@ -837,6 +904,29 @@ export function App() {
     if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
   }, [piecePlan, drawn]);
 
+  // Show me's help lasts while what it showed stays picked and you leave the view's own settings alone.
+  const viewSig = JSON.stringify([state?.project.slug, opened, explodeOn && explode.amount, focusJoint, xray, compare, aside?.key, !!drawn?.ghost, photoUp]);
+  const stays =
+    helping && state
+      ? helpStays(helping, {
+          picked: selection.length ? selection : [...new Set(faces.map((f) => f.slice(0, f.lastIndexOf("."))))],
+          onModel: selection.length ? modelPick === selection : modelPick === faces,
+          view: viewSig,
+          parts: new Set(state.derived.parts.map((p) => p.id)),
+        })
+      : null;
+  const help = stays?.keep ? helping : null;
+  useEffect(() => {
+    if (helping && stays?.keep && stays.picked !== helping.picked) setHelping({ ...helping, picked: stays.picked });
+    if (helping && stays && !stays.keep) {
+      viewportApi.current?.doneShowing(stays.back, follow.chip !== null);
+      setHelping(null);
+      setOpenGlide(true);
+    }
+    if (!help) setToast((t) => (t !== null && t === helpNote.current ? null : t));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [helping, help, selection, faces]);
+
   useEffect(() => {
     if (!state) return;
     const ids = new Set(state.derived.parts.map((p) => p.id));
@@ -867,6 +957,7 @@ export function App() {
     setSlots(NO_SLOTS);
     setGhostPref(null);
     setFrame(null);
+    setHelping(null);
     setExplodeOn(false);
     setExplode({ amount: 0, glide: false });
     setFocusJoint(null);
@@ -1035,6 +1126,18 @@ export function App() {
   // The photo stays behind the 3D view under the 2D view, so coming back is instant.
   const photoShown = photoOn === "on" && !!backdropUrl;
   const inPhoto = photoShown && mode === "3d";
+  /** Waits for the camera and every part to get where they're going, so a picture never catches them part way. */
+  const settled = async () => {
+    const end = Date.now() + FINISH_MS;
+    while (Date.now() < Math.min(end, begunAt.current)) await pause(50);
+    while (viewNow.current.mode === "3d" && viewportApi.current?.moving() && Date.now() < end) {
+      // A tab in the background draws no frames of its own.
+      if (document.hidden) viewportApi.current.finish();
+      await pause(50);
+    }
+  };
+  // Waiting for things to settle leaves time for another design to open, and a picture is only for the one it was asked of.
+  const sameDesign = () => stateRef.current?.project.slug === state.project.slug;
   const saveRender = async () => {
     // In the plan views, the picture is the drawings.
     if (mode === "2d") {
@@ -1047,6 +1150,8 @@ export function App() {
       note(savedNote("the plan views", file));
       return;
     }
+    await settled();
+    if (!sameDesign()) return note("Another design opened first, so no picture was saved.");
     const url = viewportApi.current?.snapshot();
     if (!url) return fail("view", "Couldn't make the picture. Try Render again once the model has drawn.");
     const a = document.createElement("a");
@@ -1077,6 +1182,8 @@ export function App() {
     if (!state.has_openai_key) return fail("photo", BLEND_NEEDS_KEY);
     // Started from another chat, the woodworker has said yes there already.
     if (!asked && !confirm("Send this picture to OpenAI to blend the light? Your room photo goes to OpenAI, and each blend costs money.")) return;
+    await settled();
+    if (!sameDesign()) return note("Another design opened first, so nothing was sent to blend.");
     const model = viewportApi.current?.snapshot();
     if (!model) return fail("photo", "Couldn't make the picture to blend. Try again once the model has drawn.");
     setBlending(true);
@@ -1098,7 +1205,7 @@ export function App() {
   };
   renderRef.current = saveRender;
   // What another chat sees: the 3D view from your own angle, or the plan view's drawing, and a joint's section when it's open.
-  shotRef.current = async (withPhoto: boolean) => {
+  const takeShot = async (withPhoto: boolean) => {
     const images: Shot[] = [];
     if (mode === "2d") {
       const img = document.querySelector<HTMLImageElement>(".plan-view img");
@@ -1142,10 +1249,17 @@ export function App() {
       joint: focusJoint,
       section: section ? slots.section : null,
       picked: selection,
+      helped: help?.words ?? null,
       inPhoto,
       withPhoto: inPhoto && withPhoto,
     });
     return { images, shows };
+  };
+  takeShotRef.current = takeShot;
+  // Anything still moving finishes first, and then the window is asked as it is by then.
+  shotRef.current = async (withPhoto) => {
+    await settled();
+    return takeShotRef.current(withPhoto);
   };
   blendRef.current = () => runBlend(true);
   // A photo comes from the view bar's Photo button or the photo bar's Change photo, and an error shows beside whichever you used.
@@ -1353,8 +1467,9 @@ export function App() {
       }
     : null;
   const openView: OpenView = { items: openables, goal: openGoal, glide: openGlide || !openOn };
-  // The piece as it is shuts while one of the others is picked.
-  const mainOpen: OpenView = aside ? { items: mainOpenables, goal: NONE_OPEN, glide: true } : openView;
+  // The piece as it is shuts while one of the others is picked. Show me can open more of it than you have.
+  const mine: OpenView = aside ? { items: mainOpenables, goal: NONE_OPEN, glide: true } : openView;
+  const mainOpen: OpenView = help?.open.length ? { ...mine, goal: openedToo(mine.items, mine.goal, help.open) } : mine;
   const choosePhoto = () => (backdropUrl ? setPhotoOn(inPhoto ? "off" : "on") : photoFile.current?.click());
   // In the photo, the 3D view shows it; from the 2D view, Photo brings the 3D view back.
   const onPhoto = () => {
@@ -1377,12 +1492,67 @@ export function App() {
   const showMe = (ids: string[]) => {
     select(ids, { stay: true });
     setMode("3d");
-    // An opened part is framed where it sits.
-    const live = state.derived.parts.filter((p) => ids.includes(p.id) && !p.broken);
-    const poses = aside ? new Map() : openPoses(openables, openGoal).parts;
-    const box = around([...live.filter((p) => !poses.has(p.id)).map((p) => p.nominal), ...awayBoxes(live, poses)]);
-    if (box) setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 }));
+    tell(show(ids, {}));
   };
+  /** Frames picked parts, and if something hides them, turns the view, opens a drawer or a door, or makes what's in front see-through. It says what it did, if that shows. */
+  const show = (ids: string[], o: ShowAsk): string | null => {
+    const api = viewportApi.current;
+    if (!api || !drawn) return null;
+    const offsets = plan && explodeView!.amount > 0 ? explodeOffsets(plan, explodeView!.amount) : null;
+    const slid = (move_mm: Vec3 | undefined) => (move_mm ? { move_mm } : null);
+    const scene: Scene = {
+      parts: drawn.parts.filter((p) => !p.broken),
+      hardware: drawn.hardware,
+      beside: row?.others.map((x) => x.box) ?? [],
+      items: mine.items,
+      goal: mine.goal,
+      canOpen: !o.shut && !explodeOn && !ghostOn && !photoShown,
+      ...(offsets ? { apart: { part: (id) => slid(offsets.get(id)), hardware: (id) => slid(hardwareOffset(drawn.hardware.find((h) => h.id === id)!.connects, offsets)) } } : {}),
+      clear: (id) => xray || (!!jointPlan && id !== jointPlan.host && id !== jointPlan.guest),
+    };
+    const these = new Set(ids);
+    // The camera stays lined up with a room photo.
+    const hold = !!o.hold || photoShown;
+    const at = api.looking(hold);
+    const whole = hull([...scene.parts.map((p) => p.nominal), ...scene.beside!]);
+    const out = (b: Box) => {
+      const p = api.project(b.min.map((v, k) => (v + b.max[k]!) / 2) as Vec3);
+      const canvas = document.querySelector(".canvas-wrap canvas");
+      return p.behind || p.x < 0 || p.y < 0 || p.x > (canvas?.clientWidth ?? Infinity) || p.y > (canvas?.clientHeight ?? Infinity);
+    };
+    const framed = framesThem({ hold, onlyIfHidden: !!o.ifHidden, count: these.size, inSight: () => inSight(scene, ids, at.eye), offScreen: () => boxesNow(scene, these).some(out) });
+    // In sight, and only wanted in sight, they're left as they are.
+    if (!framed && !hold) return null;
+    const found = xray
+      ? null
+      : helpToSee(scene, ids, hold ? { way: at.way, eye: () => at.eye, hold: true } : { way: at.way, eye: (way, box) => eyeFor(way, closeUp(box, whole), at) });
+    const boxes = boxesNow(scene, these, found?.open);
+    if (framed && boxes.length) {
+      // The camera is ours while it shows them, so an orbit stops, and it's kept to give back.
+      setOrbit(null);
+      setFrame((f) => ({ box: found ? hull(boxes) : (o.box ?? hull(boxes)), key: (f?.key ?? 0) + 1, lend: true, from: found?.way ?? at.way }));
+    }
+    const words =
+      found &&
+      helpWords(
+        found.open.map((id) => mine.items.find((i) => i.id === id)!.label),
+        [...found.parts.map(named), ...found.hardware.map((id) => drawn.hardware.find((h) => h.id === id)!.name)],
+      );
+    shownSince.current = true;
+    setHelping(found || framed ? { ...(found ?? NO_HELP), picked: ids, view: viewSig, words } : null);
+    setOpenGlide(true);
+    return words && `${words} to show ${ids.length > 1 ? "them" : "it"}.`;
+  };
+  /** Says what Show me did, after what another chat said, as one note. It's taken down once the help ends. */
+  const tell = (did: string | null, line?: string) => {
+    const was = helpNote.current;
+    helpNote.current = did && (line ? `${line} Woodchuck ${did}` : did.charAt(0).toUpperCase() + did.slice(1));
+    const text = helpNote.current ?? line;
+    if (text) note(text);
+    else setToast((t) => (t === was ? null : t));
+  };
+  tellRef.current = tell;
+  showRef.current = show;
   // On a phone the note and the one that says what was undone share the top of the model, so only one shows: this one, unless the other has the Redo.
   const effect = held ? held.note : state.effect && !(noteClosed && staysAway(noteClosed, state.effect)) ? state.effect : null;
   const undoneSaid = held ? held.undone : undoneNote.undone;
@@ -1549,7 +1719,10 @@ export function App() {
           }}
           pins={pins}
           onPins={setPins}
-          captureView={() => (mode === "3d" ? (viewportApi.current?.capture() ?? null) : null)}
+          captureView={() => {
+            const shot = mode === "3d" ? viewportApi.current?.capture() : null;
+            return shot ? { ...shot, ...(help ? { opened: help.open, through: [...help.parts, ...help.hardware] } : {}) } : null;
+          }}
           onOpen={openDrawer}
           onSee={see}
           seeing={shown?.side === "after" ? shown.id : null}
@@ -1569,11 +1742,6 @@ export function App() {
       </aside>
       {leftOpen && <Splitter label="Resize the chat panel" side="left" onDrag={(x) => setLeftW(x)} onCollapse={() => setLeftOpen(false)} />}
       <main className="centre" inert={offline}>
-        {toast && (
-          <div className="toast" role="status">
-            {toast}
-          </div>
-        )}
         <WorkingSaid stage={state.busy ? (state.working?.stage ?? null) : null} />
         <Toolbar
           compact={layout !== "desktop"}
@@ -1630,6 +1798,11 @@ export function App() {
         {full && errorAt("elsewhere")}
         <div className={`stage${slots.section ? " beside-joint" : ""}`}>
           <FollowChip mode={follow.chip} onStop={follow.stop} />
+          {toast && (
+            <div className="toast" role="status">
+              {toast}
+            </div>
+          )}
           {/* The 3D view stays put under the 2D view, so coming back to it is instant. */}
           <div className="canvas-wrap" inert={mode === "2d"} aria-hidden={mode === "2d" || undefined}>
             {(() => {
@@ -1639,8 +1812,10 @@ export function App() {
                   joints={drawn!.joints}
                   hardware={drawn!.hardware}
                   ghost={drawn!.ghost}
+                  through={help}
                   outline={drawn!.outline}
                   frame={frame}
+                  following={follow.chip !== null}
                   selection={selection}
                   highlight={changed}
                   aim={aim}
@@ -1661,14 +1836,20 @@ export function App() {
                   mode={pointMode}
                   pins={pins}
                   apiRef={viewportApi}
-                  onSelect={select}
+                  onSelect={(ids) => {
+                    setModelPick(ids);
+                    select(ids);
+                  }}
                   design={trying && trying.on === drawn!.design.variation && !drawn!.ghost ? { ...drawn!.design, finishes: trying.finishes } : drawn!.design}
                   look={look}
                   lighting={lighting}
                   stands={state.stands}
                   faceMode={faceMode && (pointMode === "pick" || pointMode === "box")}
                   faces={faces}
-                  onFaces={selectFaces}
+                  onFaces={(keys) => {
+                    setModelPick(keys);
+                    selectFaces(keys);
+                  }}
                   onClickFace={setLastFace}
                   onPickAll={tab === "finish" && clicks === "whole" && pointMode === "pick" ? pickAll : undefined}
                   onTapFace={tapping && pointMode === "pick" ? (key) => tapSurface.current?.(key) : undefined}
