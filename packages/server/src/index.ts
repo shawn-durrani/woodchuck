@@ -84,7 +84,7 @@ import {
 } from "./answers.js";
 import { drawingsPdf, onlyOf, paperOf } from "./pdf.js";
 import { blenderFile, blenderSays, openAsked } from "./blender.js";
-import { progress, type Item, quotedName } from "./progress.js";
+import { doingLine, progress, type Item, quotedName } from "./progress.js";
 import { scriptFromFile } from "./scripted.js";
 import { editSummary } from "./tools.js";
 import { Summaries } from "./summaries.js";
@@ -250,6 +250,17 @@ export function createApp(opts: {
     return (p.pending?.waiting.map((w) => w.kind) ?? []).filter((k) => k !== "part" || open);
   };
 
+  /**
+   * What Claude is doing now and how long this turn has taken, for the
+   * windows. It's a length of time, not a start, since a phone's clock can
+   * differ from this computer's.
+   */
+  const working = () => {
+    const job = store.project.job;
+    if (!turn || !job?.doing) return null;
+    return { job: job.id, stage: job.doing.stage, line: doingLine(job.doing), elapsed_ms: Math.max(0, Date.now() - Date.parse(job.started_at)) };
+  };
+
   function snapshot() {
     const p = store.project;
     settleCards(p);
@@ -268,6 +279,7 @@ export function createApp(opts: {
       chat: p.chat.slice(-400),
       waiting: waitingKinds(p),
       busy: turn !== null,
+      working: working(),
       model: currentModel(p.model) ?? MODEL,
       models: MODELS,
       has_key: opts.client !== undefined || hasCredentials(),
@@ -461,6 +473,7 @@ export function createApp(opts: {
         chat: (item: ChatItem) => send({ type: "chat", item }),
         delta: (id, text) => send({ type: "delta", id, text }),
         changed: broadcastState,
+        doing: () => send({ type: "working", working: working() }),
         view: showInWindows,
       },
       (project, views, o) => renderPng(project.design, views, o),

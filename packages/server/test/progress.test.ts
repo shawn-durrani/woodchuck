@@ -37,6 +37,7 @@ describe("progress", () => {
       error: "",
       answered: "",
       stage: "Carcass done. Now the drawers.",
+      said: "",
       recent: ["add panel side_l", "add panel side_r", "add panel top"],
       waiting_for: null,
       ask: "",
@@ -46,6 +47,25 @@ describe("progress", () => {
     expect(progressText(p)).toBe(
       "Woodchuck's Claude is working: Carcass done. Now the drawers. (4 steps, 5 min 12 s so far.)\nLatest steps: add panel side_l; add panel side_r; add panel top.\nNo parts in the design so far, from 0 edits by Woodchuck's Claude in this request, showing live in the Woodchuck window.\nOne message is waiting to reach it after its current step.",
     );
+  });
+
+  it("says what Claude is doing now ahead of what it last said, and only while it works", () => {
+    const doing = { ...job, doing: { stage: "writing the design", parts: 6 } };
+    const p = progress({ ...base, job: doing });
+    expect(p).toMatchObject({ stage: "Writing the design, 6 parts so far", said: "Carcass done. Now the drawers." });
+    expect(background(p).background.stage).toBe("Writing the design, 6 parts so far");
+    expect(progressText(p).split("\n").slice(0, 2)).toEqual([
+      "Woodchuck's Claude is working: Writing the design, 6 parts so far (4 steps, 5 min 12 s so far.)",
+      "It last said: Carcass done. Now the drawers.",
+    ]);
+    expect(progress({ ...base, job: doing, busy: false })).toMatchObject({ stage: "", said: "" });
+    expect(background(p).background.said).toBe("Carcass done. Now the drawers.");
+  });
+
+  it("cuts a look-up's words short for another chat, still in quotes", () => {
+    const look = (name: string, summary: string) => ({ id: "w1", kind: "tool", name, summary });
+    const long = [look("web_search", `search the web for "${"x".repeat(570)}"`), look("web_fetch", 'read "https://initech.example/a"'), look("add_panel", 'add panel "a"')];
+    expect(progress({ ...base, chat: [chat[0]!, ...long] }).recent).toEqual([`search the web for "${"x".repeat(79)}…"`, 'read "https://initech.example/a"', 'add panel "a"']);
   });
 
   it("falls back to the first sentence of Claude's thinking, then its latest step", () => {
@@ -83,7 +103,7 @@ describe("progress", () => {
 
   it("hands another app the background block, in exactly the agreed shape", () => {
     const b = background(progress(base)).background;
-    expect(Object.keys(b)).toEqual(["job", "state", "title", "progress_tool", "stage", "steps", "elapsed_s", "waiting_for", "ask", "reply", "outcome", "error", "parts", "edits", "answered"]);
+    expect(Object.keys(b)).toEqual(["job", "state", "title", "progress_tool", "stage", "steps", "elapsed_s", "waiting_for", "ask", "reply", "outcome", "error", "parts", "edits", "answered", "said"]);
     expect(b).toMatchObject({ job: "u1", state: "running", title: "Woodchuck", progress_tool: "woodchuck_progress", steps: 4, elapsed_s: 312, waiting_for: null, outcome: null });
     expect(background(progress({ ...base, busy: false })).background).toMatchObject({ state: "done", outcome: "finished", error: "" });
   });

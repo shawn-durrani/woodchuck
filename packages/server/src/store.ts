@@ -14,6 +14,7 @@ import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { applyOps, emptyDesign, ROW_SPACING, type Design, type JointType, type LibraryPart, type Op, type Plan } from "@woodchuck/core";
 import type { TurnInput } from "./agent.js";
+import type { Doing } from "./progress.js";
 import type { Effort, RouteReason } from "./route.js";
 import type { ToolRequest } from "./tools.js";
 import { readMilestones, type Milestone } from "./milestones.js";
@@ -101,6 +102,17 @@ export type ChatItem =
       ms?: number;
       /** Time spent running Claude's tool calls on this computer. */
       tool_ms?: number;
+      /**
+       * Time spent waiting on Claude as it thought, looked things up on the
+       * web, and wrote its words and tool calls. Thinking includes the wait
+       * for a reply to start. Tries that failed count, and waits between
+       * tries don't.
+       */
+      thinking_ms?: number;
+      lookup_ms?: number;
+      writing_ms?: number;
+      /** From the turn's start to the first part it added to the design. Missing when it added none. */
+      first_part_ms?: number;
       /** One entry per request Claude replied to, each with the level it was written at. */
       rounds?: RoundTiming[];
       /**
@@ -218,6 +230,8 @@ export interface Job {
   error?: string;
   /** Set when Stop ended it. */
   stopped?: true;
+  /** What Claude is doing now. It goes when the request ends. */
+  doing?: Doing;
 }
 
 /** Where a tool request stands: waiting, sent to build, built, or not needed. */

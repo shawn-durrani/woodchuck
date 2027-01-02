@@ -49,6 +49,7 @@ import { nextSeen, savedNote, type ClaudeChange, type Seen } from "./signals";
 import { useFollow } from "./useFollow";
 import { FollowCaption, FollowChip, FollowSwitch } from "./components/Follow";
 import { layoutFor, statusPill } from "./phone";
+import { EmptyViewNote, WorkingSaid } from "./components/Working";
 import { useLayout, usePhoneShell, useUndoneNote } from "./components/PhoneShell";
 import { SheetBar, UndoneNote } from "./components/BottomSheet";
 import { isPicked, openHere, type WantedVersion } from "./rowOpen";
@@ -1508,6 +1509,7 @@ export function App() {
         )}
         <ChatPanel
           state={state}
+          offline={offline}
           selection={[...selection, ...faces]}
           onSelect={(ids) => {
             select(ids.filter((s) => !isFace(s)));
@@ -1540,6 +1542,7 @@ export function App() {
             {toast}
           </div>
         )}
+        <WorkingSaid stage={state.busy ? (state.working?.stage ?? null) : null} />
         <Toolbar
           compact={layout !== "desktop"}
           state={tools}
@@ -1651,6 +1654,7 @@ export function App() {
                 viewport
               );
             })()}
+            {empty && state.busy && <EmptyViewNote working={offline ? null : state.working} />}
           </div>
           {explodeOn && canExplode && (
             <ExplodeBar

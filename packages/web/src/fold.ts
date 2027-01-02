@@ -128,14 +128,6 @@ export function foldLine(fold: { change: Change | null; steps: Row[]; live: bool
   return `${n} step${n === 1 ? "" : "s"}${fold.live ? " so far" : ""} · ${verb}`;
 }
 
-/** What Claude is doing right now, for the working line, when its newest line is a step. Its words show for themselves. */
-export function latestStep(rows: Row[]): string | null {
-  const r = rows.at(-1);
-  if (r?.kind === "tool") return r.summary;
-  if (r?.kind === "thinking") return "thinking";
-  return null;
-}
-
 const secs = (ms: number) => {
   const s = ms / 1000;
   if (s < 10) return `${Math.round(s * 10) / 10} s`;

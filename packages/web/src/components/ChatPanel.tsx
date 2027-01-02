@@ -14,12 +14,13 @@ import { PartCard } from "./PartCard";
 import type { Pin } from "./Viewport";
 import type { Drawer } from "./PreviewDrawer";
 import { showInChat, WaitingBar } from "./WaitingBar";
+import { WorkingLine } from "./Working";
 import { JOINT_LIBRARY } from "@woodchuck/core";
 import { RichText } from "../richText";
 import { replyId, SETTLE_MS, SHOW_REPLY } from "../phone";
 import { partNamer, pinsLine, selectionLine } from "../names";
 import { changeLine, isUndone } from "../signals";
-import { duringNote, foldLine, foldTurns, joinYourEdits, latestStep, notYetRead, turnTime, type Folded, type Row } from "../fold";
+import { duringNote, foldLine, foldTurns, joinYourEdits, notYetRead, turnTime, type Folded, type Row } from "../fold";
 import { boxPlaceholder, boxReply, buttonReply, keySizeLine, waitingMoments, type Answer, type Reply } from "../waiting";
 import { EMPTY_CHAT, emptyChat, FIX_LP_CHECK, STARTERS, starterFill } from "../starters";
 import { TIPS } from "../toolbar";
@@ -196,6 +197,7 @@ export function ChatPanel({
   onStep,
   placeOf = placeOfLine,
   compact = false,
+  offline = false,
 }: {
   state: ServerState;
   selection: string[];
@@ -221,6 +223,8 @@ export function ChatPanel({
   placeOf?: (line: ToolLine) => Place | null;
   /** On a phone the chat box is one line, so it takes short words, and Stop says who it stops. */
   compact?: boolean;
+  /** The computer isn't answering, so what Claude is doing and for how long aren't known. */
+  offline?: boolean;
 }) {
   const [sendView, setSendView] = useState(true);
   const pointing = selection.length > 0 || pins.length > 0;
@@ -360,7 +364,6 @@ export function ChatPanel({
   // folds its steps into its change line.
   const rows = useMemo(() => joinYourEdits(state.chat, state.history), [state.chat, state.history]);
   const folded = foldTurns(rows, { busy: state.busy, showThinking });
-  const step = state.busy ? latestStep(rows) : null;
   const unread = notYetRead(state.chat);
   const empty = emptyChat(state);
   const selLine = selectionLine(selection, name);
@@ -706,11 +709,7 @@ export function ChatPanel({
           }
           return null;
         })}
-        {state.busy && (
-          <div className="working">
-            Claude is working…{step && <span className="working-step"> {step}</span>}
-          </div>
-        )}
+        {state.busy && <WorkingLine working={offline ? null : state.working} />}
         {unread.map(renderSaid)}
         <div ref={end} />
       </div>

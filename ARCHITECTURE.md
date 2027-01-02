@@ -791,6 +791,15 @@ carries on with it in mind. Your edits reach Claude the same way. Nothing
 earlier in the chat changes to fit them in, which keeps Claude's earlier
 reasoning valid.
 
+Claude's tools run once its whole reply has ended, so a first design can go
+minutes with nothing to draw. The chat and the empty 3D view say what Claude
+is doing and how long the turn has taken. The server works the words out
+from the reply as it streams in, and other chats read the same ones. It
+counts a new design's parts as Claude writes them, on top of the ones
+already in it, and draws none until they've been checked. The API sends a
+long list of edits only once Claude has finished writing it, so the count
+moves a list at a time.
+
 A message that arrives after Claude's last step starts a new turn as soon
 as the old one ends, and so does one waiting when you press Stop. The app
 stays busy across that hand-off, so a restart that waits for it to be free

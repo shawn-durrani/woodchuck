@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { ChatItem } from "../src/api.js";
-import { duringNote, foldLine, foldTurns, joinYourEdits, latestStep, notYetRead, turnTime, type Folded, type Row } from "../src/fold.js";
+import { duringNote, foldLine, foldTurns, joinYourEdits, notYetRead, turnTime, type Folded, type Row } from "../src/fold.js";
 
 const at = "2026-10-04T09:00:00Z";
 const user = (id: string, text: string): ChatItem => ({ id, kind: "user", text, selection: [], at });
@@ -111,14 +111,12 @@ describe("folding a turn's steps", () => {
     expect(shape(foldTurns(yours, quiet))).toEqual(["u1", "fold(x1: x1)", "c1"]);
   });
 
-  it("counts the steps so far in the turn Claude is working on, and names its newest one", () => {
+  it("counts the steps so far in the turn Claude is working on", () => {
     const working: Row[] = [user("u1", "Build it"), tool("x1", "set param a"), tool("x2", "add panel top")];
     const out = foldTurns(working, { busy: true, showThinking: false });
     const fold = out[1] as Extract<Folded, { kind: "steps" }>;
     expect(fold.live).toBe(true);
     expect(foldLine(fold, [], false)).toBe("2 steps so far · show steps");
-    expect(latestStep(working)).toBe("add panel top");
-    expect(latestStep([...working, said("a1", "Nearly there.")])).toBeNull();
   });
 });
 

@@ -32,6 +32,11 @@ export interface TurnStat {
   /** Timed turns only, from here down. */
   rounds: RoundTiming[] | null;
   tool_ms: number | null;
+  /** Time waiting on Claude as it thought, looked things up and wrote, and until the first part landed. Null on turns from before they were kept. */
+  thinking_ms: number | null;
+  lookup_ms: number | null;
+  writing_ms: number | null;
+  first_part_ms: number | null;
   model: string | null;
   /** The level each request was written at, in order, or null when the turn didn't keep them. */
   efforts: string[] | null;
@@ -67,6 +72,9 @@ export function roundsFromMessages(messages: Anthropic.Beta.BetaMessageParam[]):
 
 /** A model, effort or route name, kept only when it looks like one. */
 const word = (v: unknown): string | null => (typeof v === "string" && /^[a-z0-9.-]{1,40}$/.test(v) ? v : null);
+
+/** A time the turn kept, or null. */
+const kept = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 const ms = (from: string | undefined, to: string): number | null => {
   const a = from ? Date.parse(from) : NaN;
@@ -108,6 +116,10 @@ export function turnsOf(chat: ChatItem[], messages: Anthropic.Beta.BetaMessagePa
       ms: timed && typeof u.ms === "number" ? u.ms : ms(start, u.at),
       rounds: timed ? u.rounds! : null,
       tool_ms: timed && typeof u.tool_ms === "number" ? u.tool_ms : null,
+      thinking_ms: kept(u.thinking_ms),
+      lookup_ms: kept(u.lookup_ms),
+      writing_ms: kept(u.writing_ms),
+      first_part_ms: kept(u.first_part_ms),
       model: word(u.model),
       efforts: efforts?.length ? efforts : null,
       route: word(u.route),
@@ -242,6 +254,7 @@ export function report(turns: TurnStat[], warmups: WarmupStat[] = []): string {
   const known = turns.filter((t) => t.calls);
   const rounds = timed.flatMap((t) => t.rounds!);
   const calls = known.flatMap((t) => t.calls!);
+  const times = (key: "tool_ms" | "thinking_ms" | "lookup_ms" | "writing_ms" | "first_part_ms") => spread(timed.flatMap((t) => (t[key] === null ? [] : [t[key]])));
   const rows: [string, ReturnType<typeof spread>, (v: number | null) => string][] = [
     ["rounds per turn", spread(known.map((t) => t.calls!.length)), num],
     ["seconds per turn", spread(turns.flatMap((t) => (t.ms === null ? [] : [t.ms]))), s1],
@@ -254,7 +267,11 @@ export function report(turns: TurnStat[], warmups: WarmupStat[] = []): string {
     ["seconds to first event", spread(rounds.flatMap((r) => (r.ttft_ms === null ? [] : [r.ttft_ms]))), s1],
     ["output tokens per round", spread(rounds.map((r) => r.output)), num],
     ["tool calls per round", spread(calls), num],
-    ["tool seconds per turn", spread(timed.flatMap((t) => (t.tool_ms === null ? [] : [t.tool_ms]))), s1],
+    ["tool seconds per turn", times("tool_ms"), s1],
+    ["thinking seconds per turn", times("thinking_ms"), s1],
+    ["look-up seconds per turn", times("lookup_ms"), s1],
+    ["writing seconds per turn", times("writing_ms"), s1],
+    ["seconds to first part", times("first_part_ms"), s1],
   ];
   out.push("");
   out.push(`${turns.length} turns in ${new Set(turns.map((t) => t.design)).size} designs: ${timed.length} timed, ${turns.length - timed.length} rebuilt from older chats.`);

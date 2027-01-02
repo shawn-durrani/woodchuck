@@ -325,7 +325,7 @@ A chat app reads it to watch a long build without holding its turn.
     "state": "running",
     "title": "Woodchuck",
     "progress_tool": "woodchuck_progress",
-    "stage": "Carcass done. Now the drawers.",
+    "stage": "Writing the design, 24 parts so far",
     "steps": 48,
     "elapsed_s": 312,
     "waiting_for": null,
@@ -335,7 +335,8 @@ A chat app reads it to watch a long build without holding its turn.
     "error": "",
     "parts": 18,
     "edits": 42,
-    "answered": ""
+    "answered": "",
+    "said": "Carcass done. Now the drawers."
 } }
 ```
 
@@ -349,8 +350,16 @@ A chat app reads it to watch a long build without holding its turn.
   error that ended a failed request.
 - `progress_tool` names the tool that gives a fresh block. It takes no
   arguments and answers within a second.
-- `stage` is one plain line, from Claude's latest narration, the start of
-  its thinking or its latest step.
+- `stage` is one plain line for what Claude is doing now, in the words the
+  Woodchuck window shows, such as thinking or looking something up. It's
+  empty once the request is over or waiting. For a new design it counts the
+  parts already in the design and the ones Claude is writing, so it can run
+  ahead of `parts`. A search's words are quoted and cut short, since they
+  can come from a web page.
+- `said` holds the last line Claude said out loud while it works, such as
+  what it plans to do next. These are Claude's own words, and
+  `stage` is the app's. It's empty once the request is over or waiting, when
+  `reply` has everything Claude said.
 - `waiting_for` and `ask` say what Claude waits on, with the question or
   the preview's title.
 - `reply` holds what Claude said and did, once it's done or waiting. A

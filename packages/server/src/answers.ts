@@ -74,6 +74,8 @@ export function readyWords(report: ReadyReport): string {
 
 export interface AppState {
   busy: boolean;
+  /** What Claude is doing now, while it works. */
+  working?: { line: string } | null;
   waiting: string[];
   design: Design;
   project: { slug: string; name: string; example?: string };
@@ -131,9 +133,9 @@ export function summarise(s: AppState): string {
 }
 
 /** Whether Woodchuck's Claude is working or waiting on the woodworker. */
-function claudeLines(s: Pick<AppState, "busy" | "waiting">, sayFree: boolean): string[] {
+function claudeLines(s: Pick<AppState, "busy" | "waiting" | "working">, sayFree: boolean): string[] {
   const out: string[] = [];
-  if (s.busy) out.push("Woodchuck's Claude is working right now.");
+  if (s.busy) out.push(s.working ? `Woodchuck's Claude is working right now: ${s.working.line}.` : "Woodchuck's Claude is working right now.");
   if (s.waiting.length) out.push(`Woodchuck's Claude is waiting for an answer to a ${s.waiting.join(" and ")}.`);
   if (!out.length && sayFree) out.push("Woodchuck's Claude isn't working on anything.");
   return out;

@@ -247,6 +247,11 @@ describe("the phone's header and notes", () => {
       expect(statusPill(ready, { busy: false, waiting: [kind] }, false, true)).toEqual({ words: "Claude is waiting", tone: "warn" });
     }
     expect(statusPill(ready, { busy: false }, false, true).words).toBe("Ready to cut");
+    // An empty design has nothing to count, so it says what Claude is doing.
+    const none = { errors: 0, warnings: 0, ready_to_cut: false };
+    expect(statusPill(none, { busy: true, waiting: [] }, true, true)).toEqual({ words: "Claude is working", tone: "warn" });
+    expect(statusPill(none, { busy: false, waiting: ["question"] }, true, false)).toEqual({ words: "Claude is waiting", tone: "warn" });
+    expect(statusPill(none, { busy: false, waiting: [] }, true, true).words).toBe("Nothing to cut yet");
     // Problems still show while Claude works.
     expect(statusPill(report(2, 1), { busy: true, waiting: [] }, false, true)).toEqual({ words: "2 errors", tone: "bad" });
     // A phone's header already holds "Nothing to cut yet", so nothing on the pill runs longer.
