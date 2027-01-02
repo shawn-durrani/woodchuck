@@ -70,6 +70,14 @@ export function describe(items: Item[], stillWorking: boolean, ctx: DescribeCont
           );
         }
         break;
+      case "part":
+        if (c.status === "proposed") {
+          const part = c.part as { id?: string; name?: string } | undefined;
+          out.push(
+            `Woodchuck's Claude proposes adding ${quotedName(part?.name)} to the parts library, with the id ${String(part?.id)}. Call woodchuck_part with action use to keep it on this computer, which a plain yes means. Use action share only if the woodworker asks to publish it on GitHub.`,
+          );
+        }
+        break;
       case "example":
         out.push(`Woodchuck's Claude opened a worked example of a ${String(c.joint).replace(/_/g, " ")} joint in the Woodchuck window.`);
         break;
@@ -146,6 +154,12 @@ const STAGE_MAX = 160;
 
 const clip = (s: string, n = STAGE_MAX) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
+/**
+ * A part's name came from a web page, so another chat reads it on one line,
+ * shortened and in quotes, where it can't pass for the app's own words.
+ */
+export const quotedName = (name: unknown) => JSON.stringify(clip(String(name).replace(/[\s\p{C}]+/gu, " ").trim(), 80));
+
 /** A line of plain words: no markdown emphasis or heading marks. */
 const plain = (s: string) =>
   s
@@ -197,7 +211,10 @@ function askOf(chat: Item[], kind: WaitingFor): string {
     case "plan":
       return String((last((c) => c.kind === "plan")?.plan as { summary?: string } | undefined)?.summary ?? "");
     case "part":
-      return String((last((c) => c.kind === "part" && c.status === "proposed")?.part as { name?: string } | undefined)?.name ?? "");
+    {
+      const name = (last((c) => c.kind === "part" && c.status === "proposed")?.part as { name?: string } | undefined)?.name;
+      return name ? quotedName(name) : "";
+    }
   }
 }
 

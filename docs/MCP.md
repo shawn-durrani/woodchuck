@@ -53,6 +53,7 @@ there. The finer points of a tool go in the descriptions of its inputs.
 | `woodchuck_ask` | Sends a message to Woodchuck's own Claude, which changes the design with its woodworking tools. A quick answer comes straight back, and a build hands over within a few seconds. Sent mid-build, the message reaches Claude after its current step and redirects the build. |
 | `woodchuck_progress` | Says at once what Woodchuck's Claude is doing, its steps and time so far, whether it waits on the woodworker, and its reply once it's done. |
 | `woodchuck_reply` | Waits a few seconds for the latest request to finish, then gives what Claude said and did, or how it's going. |
+| `woodchuck_part` | Lists the parts library, uses a proposed part, publishes one on GitHub or removes one. `use` keeps it on your computer. Only `share` publishes. |
 | `woodchuck_preview` | Applies the preview Woodchuck's Claude is showing, or says not now. |
 | `woodchuck_finish` | Changes colours straight away, through the same operation as the Finish tab, mid-build too. It takes one colour, a fade through up to four, or two colours in the grain. Woodchuck's Claude is told after its current step. |
 | `woodchuck_variation` | Lists, adds, picks, renames and deletes the design's colour variations. Each is one undo step. |
@@ -90,7 +91,8 @@ Some steps can't be taken back, or cost money. Deleting a design, removing
 the room photo, restoring a version and an AI blend each wait for the
 woodworker's yes, given as `confirmed`. A second delete or removal finds
 it gone, and a second restore finds the design already as that version.
-A blend is a new one each time it's sent, so it's an exception. An
+Publishing a part on GitHub and removing one can't be
+taken back, so `woodchuck_part` wants `confirmed` for both. A blend is a new one each time it's sent, so it's an exception. An
 undo or a redo only moves the latest change, so going back further is one
 call a change, latest first. The window's own Undo and Redo name their
 change the same way, so a second click can't take another step.

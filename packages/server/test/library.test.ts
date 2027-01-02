@@ -58,10 +58,10 @@ describe("the parts library", () => {
     expect(readdirSync(path.join(dir, "data", "library-pending"))).toEqual(["acmeco-glide-450.json"]);
     const kept = JSON.parse(readFileSync(path.join(dir, "data", "library-pending", "acmeco-glide-450.json"), "utf8"));
     expect(validateLibraryPart(kept.part).approved_at).toBeTruthy();
-    expect(kept.pull_request).toEqual({ state: "waiting" });
-    // It works at once, and is marked as waiting for its pull request.
+    expect(kept).toMatchObject({ share: false, pull_request: { state: "kept" } });
+    // It works at once, and is marked as kept on this computer.
     expect(library.get("acmeco-glide-450")).toMatchObject({ id: "acmeco-glide-450", approved_at: kept.part.approved_at });
-    expect(library.list().pending).toEqual({ "acmeco-glide-450": { state: "waiting" } });
+    expect(library.list().pending).toEqual({ "acmeco-glide-450": { state: "kept" } });
   });
 
   it("won't propose a part that's already in the library", async () => {

@@ -57,7 +57,8 @@ import {
 import { currentModel, defaultClient, followUp, hasCredentials, isModel, MODEL, MODELS, Turn, userLine, type AttachmentType, type ImageType, type MessagesClient, type TurnInput } from "./agent.js";
 import { BACKUP_DEFAULTS, Backups, readBackupSettings, type BackupSettings } from "./backup.js";
 import { ghCli, GITHUB_OFF, parseRepo, repoFromEnv, type GitHub } from "./github.js";
-import { PartsLibrary, searchParts } from "./library.js";
+import { plainYes } from "./route.js";
+import { PartsLibrary, searchParts, type Proposal } from "./library.js";
 import { ghIssueLookup, syncToolRequests, type IssueLookup } from "./toolstatus.js";
 import { chromePicture, findChrome, type TakePicture } from "./picture.js";
 import { BLEND_SIZES, BlendError, openAiBlend, type Blend, type BlendSize } from "./blend.js";
@@ -73,6 +74,8 @@ import {
   READ_PARTS,
   readText,
   summarise,
+  partsText,
+  partWhere,
   type AppState,
   type ParamChange,
   type ReadPart,
@@ -108,7 +111,7 @@ import {
 import { OwnerLock, sessionFrom, sidHash } from "./lock.js";
 import { LOGIN_SURFACE, lockRoutes } from "./lockRoutes.js";
 import { changeMilestones, MilestoneError, milestoneNamed, type MilestoneChange } from "./milestones.js";
-import { isToolRequestStatus, NEW_DESIGN, Store, TOOL_REQUEST_STATUSES, type ChatItem, type Pin } from "./store.js";
+import { isToolRequestStatus, NEW_DESIGN, Store, TOOL_REQUEST_STATUSES, type ChatItem, type Pin, type Project } from "./store.js";
 import { countryOverride, DEFAULT_WORKSHOP, WorkshopError } from "./workshop.js";
 import type { Design } from "@woodchuck/core";
 
@@ -235,8 +238,19 @@ export function createApp(opts: {
     for (const ws of sockets) if (ws.readyState === ws.OPEN && !signedOut(ws)) ws.send(s);
   };
 
+  /**
+   * What Claude waits on, for a window or another chat. A part whose card has
+   * closed isn't asked about any more, though Claude's call still waits for
+   * your next message.
+   */
+  const waitingKinds = (p: Project) => {
+    const open = p.chat.some((c) => c.kind === "part" && c.status === "proposed");
+    return (p.pending?.waiting.map((w) => w.kind) ?? []).filter((k) => k !== "part" || open);
+  };
+
   function snapshot() {
     const p = store.project;
+    settleCards(p);
     const d = derive(p.design);
     return {
       project: { slug: p.slug, name: p.design.name, ...(p.example ? { example: p.example } : {}) },
@@ -250,7 +264,7 @@ export function createApp(opts: {
       // The changes undone, next to redo last, so another chat can name one.
       undone: p.redo.map((e) => ({ id: e.id, author: e.author, label: e.label, at: e.at })),
       chat: p.chat.slice(-400),
-      waiting: p.pending?.waiting.map((w) => w.kind) ?? [],
+      waiting: waitingKinds(p),
       busy: turn !== null,
       model: currentModel(p.model) ?? MODEL,
       models: MODELS,
@@ -326,7 +340,10 @@ export function createApp(opts: {
     }, 60);
   };
 
-  /** Opens an approved part's pull request. The part works whatever GitHub says. */
+  /**
+   * Opens or finishes the pull request of a part you asked to publish. The
+   * part works whatever GitHub says.
+   */
   const share = async (id: string, to: string) => {
     const opening = library.share(id, github, to);
     broadcastState();
@@ -336,6 +353,90 @@ export function createApp(opts: {
       broadcastState();
     }
   };
+
+  /**
+   * Publishes a kept part. Only for an answer that says to publish it: the
+   * share button, the parts library's publish button or woodchuck_part.
+   */
+  const publish = (id: string, to: string) => {
+    library.askToShare(id);
+    return share(id, to);
+  };
+
+  /** What happened to an approved part, in words for Claude, from what's saved now. */
+  function partNote(id: string, asked: boolean): string {
+    const pr = library.list().pending[id];
+    const saved = `Saved to the library as ${id}.`;
+    if (!pr) return `(${saved} It's in the repo's parts folder.)`;
+    if (pr.state === "kept") {
+      const off = asked && !repo ? " They asked to publish it, but GitHub is off." : "";
+      return `(${saved} It's kept on this computer only, and nothing was published on GitHub.${off})`;
+    }
+    if (pr.state === "open") return `(${saved} The woodworker asked to publish it, and its pull request is open on GitHub.)`;
+    if (pr.state === "closed") return `(${saved} Its pull request was closed without merging, so it isn't published in the repo.)`;
+    return `(${saved} The woodworker asked to publish it on GitHub. Its pull request isn't confirmed as open yet.)`;
+  }
+
+  /**
+   * Approves a proposed part, keeping it on this computer, and publishes it
+   * only when asked is true. If the library holds a different version under
+   * the same id, nothing is saved or published. Returns the words for Claude.
+   */
+  function usePart(project: Project, proposal: Proposal, asked: boolean): string {
+    const id = proposal.part.id;
+    const other = library.holdsOtherVersion(proposal.part);
+    if (other) library.decline(proposal.id);
+    else if (library.get(id)) library.close(id);
+    else library.approve(proposal.id);
+    for (const item of project.chat) {
+      if (item.kind !== "part") continue;
+      if (item.proposal === proposal.id) item.status = other ? "other_version" : "approved";
+      // The same id proposed again in this design was answered by this too, so there's no news in it.
+      else if (!other && item.status === "proposed" && item.part.id === id) item.status = library.holdsOtherVersion(item.part) ? "other_version" : "approved";
+    }
+    project.save();
+    if (!other && asked && repo && library.list().pending[id]) {
+      publish(id, repo).catch((e) => console.error(`Couldn't open a pull request for ${id}: ${(e as Error).message}`));
+    }
+    broadcastState();
+    return other ? `(Nothing was saved or published from this proposal. The library already holds a different version of ${id}.)` : partNote(id, asked);
+  }
+
+  /**
+   * The reply to approve or share sent again for a card already answered,
+   * from what's saved now, as a status and any words. Null when the saved
+   * state can't answer it.
+   */
+  function answeredAlready(card: Extract<ChatItem, { kind: "part" }>, asked: boolean): { code: 200 } | { code: 409; error: string } | null {
+    const id = card.part.id;
+    if (card.status !== "approved" || !library.get(id) || library.holdsOtherVersion(card.part)) return null;
+    const state = library.list().pending[id]?.state;
+    if (!asked || !state || state === "opening" || state === "waiting" || state === "open") return { code: 200 };
+    if (state === "closed") return { code: 409, error: `${id} is in your library, but its pull request was closed, so it isn't published.` };
+    return { code: 409, error: `${id} is kept on this computer and isn't published. ${repo ? "You can publish it from the parts library." : "GitHub is off."}` };
+  }
+
+  /**
+   * Closes each card in this design whose proposal was answered from another
+   * design or chat, so a stale card can't be answered, and tells Claude.
+   */
+  function settleCards(project: Project) {
+    const open = project.chat.flatMap((c) => (c.kind === "part" && c.status === "proposed" ? [c] : []));
+    if (!open.length) return;
+    const all = library.proposals();
+    let changed = false;
+    for (const card of open) {
+      const proposal = all.find((p) => p.id === card.proposal);
+      if (!proposal || proposal.status === "proposed") continue;
+      const id = proposal.part.id;
+      const other = library.holdsOtherVersion(proposal.part);
+      card.status = proposal.status === "changes_requested" ? "changes_requested" : other ? "other_version" : "approved";
+      const now = other ? "wasn't saved, since the library holds a different version under that id" : library.get(id) ? "is in the library" : "isn't in the library";
+      project.news.push(`the part you proposed, ${id}, was answered from another design or chat, and it ${now}`);
+      changed = true;
+    }
+    if (changed) project.save();
+  }
 
   /** Your workshop, its defaults, and the country WOODCHUCK_SEARCH_COUNTRY sets over it, if it's set. */
   const workshopState = () => ({ workshop: store.workshop(), defaults: DEFAULT_WORKSHOP, country_override: countryOverride() });
@@ -458,6 +559,7 @@ export function createApp(opts: {
         // How Claude's current or last request is going, at once, for other apps to watch.
         case "GET /api/progress": {
           const p = store.project;
+          settleCards(p);
           const open = p.openChange;
           return json(
             200,
@@ -465,7 +567,7 @@ export function createApp(opts: {
               chat: p.chat as Item[],
               job: p.job,
               busy: turn !== null,
-              waiting: p.pending?.waiting.map((w) => w.kind) ?? [],
+              waiting: waitingKinds(p),
               queued: p.queued.map((q) => ({ id: q.item, text: q.input.text })),
               now: Date.now(),
               parts: p.design.parts.length,
@@ -898,6 +1000,24 @@ export function createApp(opts: {
           const b = await body(30_000_000);
           let text = String(b.text ?? "").trim();
           if (!text) return fail(400, "Write a message first");
+          // An answer to a part names the card it was clicked on, by its proposal.
+          // Publishing must name one. An old page that only approves needn't.
+          const answer = b.part === "approve" || b.part === "share" || b.part === "changes" ? b.part : null;
+          const named = typeof b.proposal === "string" && b.proposal ? b.proposal : null;
+          settleCards(project);
+          if (answer === "approve" || answer === "share") {
+            // A second click finds its card answered, and may find Claude busy with the first.
+            const seen = named ? project.chat.findLast((c) => c.kind === "part" && c.proposal === named) : undefined;
+            const done = seen?.kind === "part" && seen.status !== "proposed" ? answeredAlready(seen, answer === "share") : null;
+            if (done) return done.code === 200 ? json(200, { ok: true, already: true }) : fail(409, done.error);
+            // Queued behind Claude's work it would lose its answer, so it isn't taken.
+            if (turn) return fail(409, "Claude is working. Wait or stop it first.");
+          }
+          const waitingCard = (c: ChatItem) => c.kind === "part" && c.status === "proposed" && (!named || c.proposal === named);
+          if (!turn && answer && ((named && !project.chat.some(waitingCard)) || (answer === "share" && !named))) {
+            broadcastState();
+            return fail(409, "This answer changed nothing. That part isn't waiting for an answer in the open design. The parts library shows what you have.");
+          }
           const selection = Array.isArray(b.selection) ? b.selection.map(String) : [];
           const raw = Array.isArray(b.images) ? (b.images as { media_type?: string; data?: string }[]) : [];
           if (raw.length > MAX_IMAGES) return fail(400, `Attach up to ${MAX_IMAGES} files at a time`);
@@ -932,22 +1052,30 @@ export function createApp(opts: {
             send({ type: "chat", item: line });
             return json(202, { ok: true, steered: true, item: line.id });
           }
-          // Approving a part keeps it for use before Claude hears about it. Its
-          // pull request opens in the background, so GitHub never holds up the chat.
-          if (b.part === "approve" || b.part === "changes") {
-            const waiting = library.waiting();
-            if (waiting) {
-              if (b.part === "approve") {
-                const saved = library.approve(waiting.id);
-                text += `\n\n(Saved to the library as ${saved.id}.)`;
-                // With GitHub off, the part stays on this computer until a repository is named.
-                if (repo) share(saved.id, repo).catch((e) => console.error(`Couldn't open a pull request for ${saved.id}: ${(e as Error).message}`));
-              } else {
-                library.decline(waiting.id);
+          // Approving a part keeps it on this computer before Claude hears about
+          // it. It's published only for "share", and its pull request opens in
+          // the background, so GitHub never holds up the chat. A plain yes to a
+          // waiting part keeps it too, and never publishes.
+          const card = project.chat.findLast(waitingCard);
+          if (card?.kind === "part") {
+            const proposal = library.proposals().find((p) => p.id === card.proposal);
+            const partWaits = !!project.pending?.waiting.some((w) => w.kind === "part");
+            const bare = !images.length && !pins.length;
+            const yes = (b.part === undefined || b.part === "changes") && partWaits && bare ? plainYes(text) : null;
+            if (!proposal && (answer === "approve" || answer === "share")) {
+              return fail(409, "The proposal for this part can't be found, so nothing was saved or published. Ask Claude to propose it again.");
+            }
+            // A message in the box still goes, and closes a card nothing can answer.
+            if (!proposal && answer === "changes") card.status = "changes_requested";
+            if (proposal && (answer === "approve" || answer === "share" || yes)) {
+              const other = library.holdsOtherVersion(proposal.part);
+              text += `\n\n${usePart(project, proposal, answer === "share")}`;
+              if (yes === "share" && !other) {
+                text += `\n\n(They mentioned publishing, but typed words never publish. ${repo ? "The publish button is in the parts library." : "GitHub is off."})`;
               }
-              for (const item of project.chat) {
-                if (item.kind === "part" && item.proposal === waiting.id) item.status = b.part === "approve" ? "approved" : "changes_requested";
-              }
+            } else if (proposal && answer === "changes") {
+              library.decline(proposal.id);
+              card.status = "changes_requested";
             }
           }
           // A preview waiting for an answer is applied only when you click Apply.
@@ -1091,16 +1219,85 @@ export function createApp(opts: {
           const id = String((await body()).id ?? "");
           const status = library.list().pending[id];
           if (!status) return fail(404, `There's no part "${id}" waiting for a pull request`);
+          // Retry finishes a publish you asked for, and never starts one.
+          if (status.state === "kept") return fail(409, repo ? `${id} is kept on this computer. Publish it from the parts library if you want it on GitHub.` : GITHUB_OFF);
           if (status.state === "open" && status.auto_merge) return json(200, { ok: true, url: status.url });
           if (!repo) return fail(409, GITHUB_OFF);
           const done = await share(id, repo);
           return done.error ? fail(502, `The pull request isn't finished: ${done.error}`) : json(200, { ok: true, url: done.url });
         }
-        // Takes a part out of the library once its pull request was closed. The designs that use it keep their own copy of its specs.
-        case "POST /api/library/remove": {
+        // Publishes a part kept on this computer, from the parts library. Sent again, it opens nothing new.
+        case "POST /api/library/share": {
           const id = String((await body()).id ?? "");
           const status = library.list().pending[id];
-          if (!status) return fail(404, `There's no part "${id}" waiting for a pull request`);
+          if (!status) return library.get(id) ? json(200, { ok: true }) : fail(404, `There's no part "${id}" in the library`);
+          if (status.state === "open" && status.auto_merge) return json(200, { ok: true, url: status.url });
+          if (!repo) return fail(409, GITHUB_OFF);
+          const done = await publish(id, repo);
+          return done.error ? fail(502, `The pull request isn't finished: ${done.error}`) : json(200, { ok: true, url: done.url });
+        }
+        // The parts library for another chat: list it, use a waiting part, publish one or remove one.
+        case "POST /api/mcp/part": {
+          const b = await body();
+          settleCards(project);
+          const { parts, pending } = library.list();
+          const proposals = library.proposals().filter((p) => p.status === "proposed");
+          const say = (said: string) => json(200, { text: said });
+          if (b.action === "list") return say(partsText(parts, pending, proposals.map((p) => p.part)));
+          if (b.action !== "use" && b.action !== "share" && b.action !== "remove") return fail(400, "action is one of list, use, share, remove");
+          const id = String(b.part ?? "");
+          const held = parts.some((p) => p.id === id);
+          const status = pending[id];
+          if (b.action === "remove") {
+            if (!held) return say(`Nothing changed. "${id}" isn't in the library.`);
+            if (!status) return say(`Nothing changed. ${id} is in the repo's parts folder, which the app never changes.`);
+            if (b.confirmed !== true) return say(`Nothing changed. Removing ${id} can't be undone. Once the woodworker says yes, send confirmed true.`);
+            try {
+              library.remove(id);
+            } catch (e) {
+              return say(`Nothing changed. ${(e as Error).message}.`);
+            }
+            broadcastState();
+            return say(`Removed ${id} from the library. Designs that use it keep their own copy of its specs.`);
+          }
+          const asked = b.action === "share";
+          const proposal = proposals.findLast((p) => p.part.id === id);
+          if (!proposal && !held) {
+            return say(`Nothing changed. There's no part "${id}" waiting or in the library. woodchuck_part with action list gives the ids.`);
+          }
+          if (!proposal) {
+            const where = `${id} is in the library already: ${partWhere(status)}.`;
+            if (!asked) return say(`Nothing changed. ${where}`);
+            if (!status || (status.state === "open" && status.auto_merge)) return say(`Nothing changed. ${where}`);
+          }
+          if (asked && !repo) return say(`Nothing changed. ${GITHUB_OFF}`);
+          if (asked && b.confirmed !== true) {
+            return say(`Nothing changed. Publishing ${id} is public and can't be fully taken back. Send confirmed true only once the woodworker has asked to publish it.`);
+          }
+          if (proposal) {
+            const here = project.chat.some((c) => c.kind === "part" && c.proposal === proposal.id && c.status === "proposed");
+            const waits = project.pending?.waiting ?? [];
+            const answers = !turn && here && waits.length > 0 && waits.every((w) => w.kind === "part");
+            const other = library.holdsOtherVersion(proposal.part);
+            const note = usePart(project, proposal, asked);
+            if (answers) void startTurn({ text: `${asked ? "Use this part, and publish it on GitHub." : "Use this part."}\n\n${note}`, selection: [], images: [], pins: [] });
+            // With no turn to carry it, Claude hears with its next message.
+            else if (here) {
+              project.news.push(`the woodworker answered your proposed part from another chat: ${note.slice(1, -1).replace(/\.$/, "")}`);
+              project.save();
+            }
+            const did = other
+              ? `Nothing was saved or published. The library holds a different version of ${id}.`
+              : `${id} is in the library: ${partWhere(library.list().pending[id])}.`;
+            return say(answers ? `${did} Woodchuck's Claude has been told and is carrying on, and woodchuck_reply gives its answer.` : did);
+          }
+          const done = await publish(id, repo!);
+          return say(done.error ? `The pull request for ${id} isn't finished: ${done.error}` : `Published ${id}. Its pull request: ${done.url}`);
+        }
+        // Takes a kept part, or one whose pull request was closed, out of the library. The designs that use it keep their own copy of its specs.
+        case "POST /api/library/remove": {
+          const id = String((await body()).id ?? "");
+          if (!library.list().pending[id]) return fail(404, `There's no part "${id}" that can be removed`);
           try {
             library.remove(id);
           } catch (e) {

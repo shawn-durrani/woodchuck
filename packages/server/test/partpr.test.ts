@@ -56,7 +56,12 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const approve = (input: unknown = slide) => library.approve(library.propose(input).id);
+/** Approved and asked to publish, which is what share() needs. */
+const approve = (input: unknown = slide) => {
+  const part = library.approve(library.propose(input).id);
+  library.askToShare(part.id);
+  return part;
+};
 const pendingFile = (id = "acmeco-glide-450") => path.join(dir, "data", "library-pending", `${id}.json`);
 
 describe("which repository the app may act in", () => {
@@ -149,7 +154,7 @@ describe("the pull request for an approved part", () => {
     expect(context!.split(/(?<=\.) /)).toHaveLength(3);
     expect(context).toContain("library/parts/acmeco-glide-450.json");
     expect(risks).toMatch(/^Risk of acting: small\. .*\. Risk of leaving it: .*\.$/s);
-    expect(prompted).toBe("What prompted it: you approved the part in the Woodchuck chat.");
+    expect(prompted).toBe("What prompted it: you approved the part and asked the app to publish it.");
     expect(heading).toBe("## Detail");
     expect(detail).toBe(
       [
@@ -503,12 +508,12 @@ describe("a pull request closed without merging", () => {
   it("only removes a part whose pull request is closed", async () => {
     const { part } = await shared();
     const waiting = approve(hinge);
-    expect(() => library.remove(part.id)).toThrow(/can only be removed once its pull request is closed/);
-    expect(() => library.remove(waiting.id)).toThrow(/can only be removed once its pull request is closed/);
-    expect(() => library.remove("nope-nope")).toThrow(/no part nope-nope waiting/);
+    expect(() => library.remove(part.id)).toThrow(/or once its pull request is closed/);
+    expect(() => library.remove(waiting.id)).toThrow(/or once its pull request is closed/);
+    expect(() => library.remove("nope-nope")).toThrow(/no part nope-nope that can be removed/);
     // A file that arrived in library/parts is never touched.
     arrive(part);
-    expect(() => library.remove(part.id)).toThrow(/no part acmeco-glide-450 waiting/);
+    expect(() => library.remove(part.id)).toThrow(/no part acmeco-glide-450 that can be removed/);
     expect(existsSync(path.join(libraryDir, "acmeco-glide-450.json"))).toBe(true);
   });
 });

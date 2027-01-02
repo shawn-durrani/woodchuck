@@ -185,7 +185,7 @@ was taken as `last_backup_at`.
 
 A snapshot holds everything Woodchuck needs to start again. That's every
 design with its chat, pictures and version history, your workshop, tool
-requests, approved parts waiting to merge and the owner lock's password
+requests, approved parts that aren't in `library/parts` and the owner lock's password
 and passkeys. It leaves out the backups themselves, the service log and
 any half-written temporary file. The log can hold the recovery secret.
 Sign-ins are left out too, so after a restore every browser on your
@@ -245,15 +245,23 @@ Once you're happy with the restore, delete `data-before-restore`.
 
 ## Approved parts
 
-An approved part is kept in `data/library-pending` until its pull request
+An approved part is kept in `data/library-pending`, where every design can
+use it. It stays on your computer unless you publish it.
+
+To publish one later, open it in the parts library and press "Publish on
+GitHub for anyone to see". The parts library is on the All designs and parts
+page, in the design menu. The button shows once a repository is named in
+`WOODCHUCK_REPO`.
+
+A published part stays in `data/library-pending` until its pull request
 merges and Woodchuck is updated. Then the file is in `library/parts`, and
 the copy in `data/` is dropped when the app next starts or lists its parts.
-With no repository named in `WOODCHUCK_REPO`, the part stays in
-`data/library-pending`, where every design can use it.
+
+"Remove from library" takes a kept part out, such as one with a wrong
+number. A design that used it keeps its own copy of the specs and the model.
 
 If GitHub couldn't be reached, the parts library says the pull request is
-waiting and offers a Retry button. It's on the All designs and parts page,
-in the design menu.
+waiting and offers a Retry button.
 
 The app asks GitHub about each open pull request when it starts and every
 five minutes after. If you close one without merging it, the part is marked

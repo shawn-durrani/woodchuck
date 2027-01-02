@@ -30,12 +30,14 @@ import {
   whatOpens,
   type DerivedPart,
   type Design,
+  type LibraryPart,
   type Op,
   type ParamUnit,
   type ReadyReport,
 } from "@woodchuck/core";
-import type { Item } from "./progress.js";
+import { quotedName, type Item } from "./progress.js";
 import type { EditSummary } from "./tools.js";
+import type { PullRequestStatus } from "./partpr.js";
 import { READ_PARTS, type ReadPart } from "./reads.js";
 
 export { READ_PARTS, type ReadPart };
@@ -558,4 +560,30 @@ export function colourCards(): string {
       `${p.maker} ${p.name} (${p.source.toLowerCase()}):\n` +
       p.colours.map((c) => `- ${c.number ? `${c.number} ` : ""}${c.name}${p.photographed_on && c.swatch ? ` ${c.swatch}` : ""}${c.note ? `: ${c.note}` : ""}`).join("\n"),
   ).join("\n\n");
+}
+
+/** Where a part in the library is, in a few words. */
+export function partWhere(pr: PullRequestStatus | undefined): string {
+  switch (pr?.state) {
+    case undefined:
+      return "shared in the repo";
+    case "kept":
+      return "kept on this computer, not published";
+    case "opening":
+      return "being published now";
+    case "open":
+      return `pull request open at ${pr.url}`;
+    case "closed":
+      return "pull request closed without merging";
+    default:
+      return "asked to publish, pull request not open yet";
+  }
+}
+
+/** The parts library in short lines, with the ids woodchuck_part takes. */
+export function partsText(parts: LibraryPart[], pending: Record<string, PullRequestStatus>, waiting: LibraryPart[]): string {
+  const out: string[] = [];
+  if (waiting.length) out.push("Waiting for an answer:", ...waiting.map((p) => `- ${p.id}: ${quotedName(p.name)}`));
+  if (parts.length) out.push("In the library:", ...parts.map((p) => `- ${p.id}: ${quotedName(p.name)} (${partWhere(pending[p.id])})`));
+  return out.length ? out.join("\n") : "The parts library is empty, and no part is waiting for an answer.";
 }

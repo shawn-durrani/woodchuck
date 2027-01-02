@@ -60,7 +60,7 @@ export type ChatItem =
   /** answered_by names a message sent while Claude worked that was taken as the answer. */
   | { id: string; kind: "question"; question: string; options: string[]; answered?: string; answered_by?: string; at: string }
   | { id: string; kind: "plan"; plan: Plan; image?: string; answered?: string; answered_by?: string; at: string }
-  | { id: string; kind: "part"; proposal: string; part: LibraryPart; status: "proposed" | "approved" | "changes_requested"; at: string }
+  | { id: string; kind: "part"; proposal: string; part: LibraryPart; status: "proposed" | "approved" | "changes_requested" | "other_version"; at: string }
   /** A change set. It's marked undone while Undo has taken it back. */
   | { id: string; kind: "change"; change: number; author: Author; label: string; edits: number; undone?: true; at: string }
   | { id: string; kind: "tool_request"; request: string; at: string }

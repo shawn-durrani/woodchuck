@@ -51,8 +51,8 @@ http://127.0.0.1:8906. That reloads the page as you change the code.
 
 ### Turn on GitHub, if you want it
 
-Woodchuck can file a missing tool as a GitHub issue and share a part you
-approve as a pull request. It stays off until you name a repository you can
+Woodchuck can file a missing tool as a GitHub issue, and publish a part as
+a pull request when you ask it to. It stays off until you name a repository you can
 write to, such as your own fork. It works through the
 [GitHub CLI](https://cli.github.com), so install that and sign in.
 

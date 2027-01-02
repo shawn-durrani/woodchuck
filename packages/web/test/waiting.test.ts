@@ -33,7 +33,7 @@ const part: ChatItem = {
   part: { id: "acmeco-glide-450", name: "Acmeco Glide 450 slide" },
 } as unknown as ChatItem;
 
-const state = (chat: ChatItem[], waiting: ServerState["waiting"], busy = false) => ({ chat, waiting, busy });
+const state = (chat: ChatItem[], waiting: ServerState["waiting"], busy = false, repo: string | null = "globex/woodchuck") => ({ chat, waiting, busy, repo });
 const labels = (m: Moment) => m.actions.map((a) => a.label);
 
 describe("which waiting kind shows which buttons", () => {
@@ -55,10 +55,17 @@ describe("which waiting kind shows which buttons", () => {
     expect(labels(m!)).toEqual(["Apply", "Not now", "See it"]);
   });
 
-  it("a part offers Approve and share, which says it opens a pull request, and Change", () => {
+  it("a part's main button only uses it, and publishing is a second button that says so", () => {
     const [m] = waitingMoments(state([part], ["part"]));
-    expect(labels(m!)).toEqual(["Approve and share (opens a pull request)", "Change"]);
+    expect(labels(m!)).toEqual(["Use this part", "Use it and publish on GitHub for anyone to see", "Change"]);
+    expect(m!.actions.map((a) => a.primary ?? false)).toEqual([true, false, false]);
+    expect(m!.actions[1]!.title).toContain("globex/woodchuck");
     expect(m!.summary).toBe("Add Acmeco Glide 450 slide to the parts library?");
+  });
+
+  it("offers no way to publish a part while GitHub is off", () => {
+    const [m] = waitingMoments(state([part], ["part"], false, null));
+    expect(labels(m!)).toEqual(["Use this part", "Change"]);
   });
 
   it("points at the card that's waiting, not an answered one", () => {
@@ -89,7 +96,7 @@ describe("the bar answers what Claude waits on", () => {
   it("Change sends the chat box's words as the change, or points at the box when it's empty", () => {
     expect(buttonReply(act("plan", [plan], "Change"), "  Make it 300 high ")).toEqual({ text: "Make it 300 high", plan: "changes" });
     expect(buttonReply(act("plan", [plan], "Change"), "  ")).toBeNull();
-    expect(buttonReply(act("part", [part], "Change"), "The load rating is 45 kg")).toEqual({ text: "The load rating is 45 kg", part: "changes" });
+    expect(buttonReply(act("part", [part], "Change"), "The load rating is 45 kg")).toEqual({ text: "The load rating is 45 kg", part: "changes", proposal: "pp_2" });
   });
 
   it("an option answers the question with its words", () => {
@@ -104,16 +111,18 @@ describe("the bar answers what Claude waits on", () => {
     expect(buttonReply(see, "anything")).toBeNull();
   });
 
-  it("Approve and share approves the part", () => {
-    expect(buttonReply(act("part", [part], "Approve and share (opens a pull request)"), "")).toEqual({
-      text: "Approved. Add it to the library.",
-      part: "approve",
+  it("Use this part keeps it, and only the publish button sends share", () => {
+    expect(buttonReply(act("part", [part], "Use this part"), "")).toEqual({ text: "Use this part.", part: "approve", proposal: "pp_2" });
+    expect(buttonReply(act("part", [part], "Use it and publish on GitHub for anyone to see"), "")).toEqual({
+      text: "Use this part, and publish it on GitHub.",
+      part: "share",
+      proposal: "pp_2",
     });
   });
 
   it("typing in the chat box answers too, as the change for a plan or a part", () => {
     expect(boxReply("Make it taller", waitingMoments(state([plan], ["plan"])))).toEqual({ text: "Make it taller", plan: "changes" });
-    expect(boxReply("Check the load", waitingMoments(state([part], ["part"])))).toEqual({ text: "Check the load", part: "changes" });
+    expect(boxReply("Check the load", waitingMoments(state([part], ["part"])))).toEqual({ text: "Check the load", part: "changes", proposal: "pp_2" });
     expect(boxReply("Keep 19 mm", waitingMoments(state([question], ["question"])))).toEqual({ text: "Keep 19 mm" });
     expect(boxReply("Make it oak", waitingMoments(state([preview], ["preview"])))).toEqual({ text: "Make it oak" });
     expect(boxReply("A stool", [])).toEqual({ text: "A stool" });

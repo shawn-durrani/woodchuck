@@ -561,7 +561,9 @@ export function ChatPanel({
                   ) : c.status === "approved" ? (
                     <ApprovedPartStatus library={state.library} id={c.part.id} repo={state.repo} />
                   ) : (
-                    <div className="muted small">{c.status === "changes_requested" ? "You asked for changes." : ""}</div>
+                    <div className="muted small">
+                      {c.status === "changes_requested" ? "You asked for changes." : c.status === "other_version" ? "Not saved. The library holds a different version of this part." : ""}
+                    </div>
                   )}
                 </PartCard>
               );

@@ -47,7 +47,7 @@ the warm-up reads it at a tenth of the input price or less. The design's
 | `WOODCHUCK_PORT` | `8905` | The port the server listens on, at 127.0.0.1 only. |
 | `WOODCHUCK_HOST` | `127.0.0.1` | The address the server listens on. It refuses to start on any other, so reach it from another device through your tailnet. |
 | `WOODCHUCK_WEB_PORT` | `8906` | The port of the development web server that `npm run dev` starts. |
-| `WOODCHUCK_DATA_DIR` | `data` | The folder for designs, chats, pictures, history and approved parts waiting to merge, relative to the app's folder. |
+| `WOODCHUCK_DATA_DIR` | `data` | The folder for designs, chats, pictures, history and approved parts kept on this computer or waiting to merge, relative to the app's folder. |
 | `WOODCHUCK_LIBRARY_DIR` | `library/parts` | The folder of merged parts, shared through the repo. The app only reads it. |
 | `WOODCHUCK_CHROME` | the usual install | The Chrome or Chromium the server draws pictures with for other apps. It looks in the usual places on macOS and at `/usr/bin/google-chrome` and `/usr/bin/chromium` on Linux. |
 
@@ -67,16 +67,16 @@ to restore one.
 ## GitHub
 
 Woodchuck can file a missing tool's spec as a GitHub issue, and open a
-pull request that shares a part you approve. It stays off until you name a
-repository in `WOODCHUCK_REPO`, and missing tools and approved parts stay
-in the app until then. The issues and pull requests it creates are public
+pull request that publishes an approved part when you ask. It stays off
+until you name a repository in `WOODCHUCK_REPO`, and missing tools and
+approved parts stay in the app until then. The issues and pull requests it creates are public
 whenever the repository is. It acts through the
 [GitHub CLI](https://cli.github.com), `gh`, which has to be installed and
 signed in with an account that can write to the repository.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `WOODCHUCK_REPO` | none | The GitHub repository, written owner/name. Missing-tool issues are filed in it, and pull requests for approved parts open against its `main` branch. Without it, the app never calls GitHub. |
+| `WOODCHUCK_REPO` | none | The GitHub repository, written owner/name. Missing-tool issues are filed in it, and pull requests for parts you publish open against its `main` branch. Without it, the app never calls GitHub. |
 
 ## Your tailnet and the owner lock
 
