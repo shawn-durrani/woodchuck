@@ -82,6 +82,25 @@ const APPROVING = words(`
   not now no leave as skip love
 `);
 
+/** Saying not to publish, which a yes can carry. */
+const NOT_PUBLISH = "(?:don't|do not) (?:share|publish)(?: it| this| that)?|without (?:sharing|publishing)(?: it)?";
+/** Asking to publish in words. It keeps the part, and only a button publishes. */
+const PUBLISH = "(?:share|publish)(?: it| this| that)?(?: too| as well)?(?: (?:on|to) github)?(?: (?:for|to) (?:everyone|anyone|all)(?: to see)?)?";
+const YES = `yes|yep|yeah|yup|ok|okay|sure|approve|approved|lgtm|go ahead|do it|(?:use|add|keep) (?:it|that|this)(?: part)?(?: (?:to|in) the library| here| local| private| on this computer)?|looks (?:good|right)|sounds good|${PUBLISH}`;
+/** Words that can sit beside a yes. */
+const BESIDE = `please|thanks|thank you|great|perfect|then|just|but|and|${NOT_PUBLISH}`;
+const PLAIN_YES = new RegExp(`^(?:(?:${BESIDE}) )*(?:${YES})(?: (?:${YES}|${BESIDE}))*$`);
+
+/**
+ * Whether a message is a plain yes to using a part, and asks for nothing
+ * else. "share" is a yes that also asks to publish it.
+ */
+export function plainYes(text: string): "use" | "share" | null {
+  const said = text.toLowerCase().replace(/\u2019/g, "'").replace(/[.,!;:]+/g, " ").replace(/\s+/g, " ").trim();
+  if (said.length > 80 || !PLAIN_YES.test(said)) return null;
+  return new RegExp(`\\b(?:${PUBLISH})\\b`).test(said.replace(new RegExp(NOT_PUBLISH, "g"), "")) ? "share" : "use";
+}
+
 /** Joints, strength and hardware: the woodworking judgement the full level is for. */
 const JUDGEMENT = new RegExp(
   "\\b(" +

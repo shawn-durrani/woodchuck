@@ -27,7 +27,7 @@ export type ChatItem =
   | { id: string; kind: "tool"; name: string; summary: string; is_error: boolean; image?: string; at: string }
   | { id: string; kind: "question"; question: string; options: string[]; answered?: string; answered_by?: string; at: string }
   | { id: string; kind: "plan"; plan: Plan; image?: string; answered?: string; answered_by?: string; at: string }
-  | { id: string; kind: "part"; proposal: string; part: LibraryPart; status: "proposed" | "approved" | "changes_requested"; at: string }
+  | { id: string; kind: "part"; proposal: string; part: LibraryPart; status: "proposed" | "approved" | "changes_requested" | "other_version"; at: string }
   /** A change set. It's marked undone while Undo has taken it back. */
   | { id: string; kind: "change"; change: number; author: Author; label: string; edits: number; undone?: true; at: string }
   | { id: string; kind: "tool_request"; request: string; at: string }
@@ -137,9 +137,9 @@ export interface ServerState {
   };
 }
 
-/** Where an approved part's pull request has got to. */
+/** Where an approved part is: "kept" on this computer, or how far its pull request has got. */
 export interface PullRequestStatus {
-  state: "opening" | "waiting" | "open" | "closed";
+  state: "kept" | "opening" | "waiting" | "open" | "closed";
   url?: string;
   number?: number;
   auto_merge?: boolean;

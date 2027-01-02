@@ -12,7 +12,10 @@ export type WaitKind = ServerState["waiting"][number];
 export interface Reply {
   text: string;
   plan?: "approve" | "changes";
-  part?: "approve" | "changes";
+  /** "approve" keeps a library part on this computer. Only "share" publishes it. */
+  part?: "approve" | "share" | "changes";
+  /** The proposal on the part's card, so the answer can't land on another one. */
+  proposal?: string;
   preview?: "apply" | "not_now";
 }
 
@@ -21,7 +24,7 @@ export type Answer =
   /** Sends a fixed reply. */
   | { send: Reply }
   /** Sends the chat box's words as the change, or points you at the box when it's empty. */
-  | { change: "plan" | "part" }
+  | { change: "plan" | "part"; proposal?: string }
   /** Flips the model between the design now and with a suggested change. */
   | { see: string };
 
@@ -36,6 +39,8 @@ export interface Moment {
   kind: WaitKind;
   /** The card in the chat that keeps the full record. */
   id: string;
+  /** A part card's proposal, which its answers name. */
+  proposal?: string;
   /** What's waiting, in a few words. */
   label: string;
   /** What Claude asks, on one line. */
@@ -43,7 +48,9 @@ export interface Moment {
   actions: Action[];
 }
 
-const PART_TIP = "Keeps the part for your designs, and opens a pull request on GitHub that adds it to the shared library";
+const USE_TIP = "Keeps the part on this computer for your designs. Nothing goes to GitHub";
+const shareTip = (repo: string) =>
+  `Keeps the part, and publishes it on GitHub in ${repo}. If that repository is public, anyone can see it, and that can't be fully taken back`;
 
 /** The card each waiting kind belongs to: the newest one still open. */
 function cardFor(kind: WaitKind, chat: ChatItem[]): { item: ChatItem; at: number } | null {
@@ -59,7 +66,8 @@ function cardFor(kind: WaitKind, chat: ChatItem[]): { item: ChatItem; at: number
   return null;
 }
 
-function moment(item: ChatItem): Moment | null {
+/** With GitHub off there's no repository, so a part offers no way to publish it. */
+function moment(item: ChatItem, repo: string | null): Moment | null {
   switch (item.kind) {
     case "plan":
       return {
@@ -96,11 +104,15 @@ function moment(item: ChatItem): Moment | null {
       return {
         kind: "part",
         id: item.id,
+        proposal: item.proposal,
         label: "Library part",
         summary: `Add ${item.part.name} to the parts library?`,
         actions: [
-          { label: "Approve and share (opens a pull request)", primary: true, title: PART_TIP, answer: { send: { text: "Approved. Add it to the library.", part: "approve" } } },
-          { label: "Change", title: "Say what's wrong in the chat box, then click Change or press Enter", answer: { change: "part" } },
+          { label: "Use this part", primary: true, title: USE_TIP, answer: { send: { text: "Use this part.", part: "approve", proposal: item.proposal } } },
+          ...(repo
+            ? [{ label: "Use it and publish on GitHub for anyone to see", title: shareTip(repo), answer: { send: { text: "Use this part, and publish it on GitHub.", part: "share" as const, proposal: item.proposal } } }]
+            : []),
+          { label: "Change", title: "Say what's wrong in the chat box, then click Change or press Enter", answer: { change: "part", proposal: item.proposal } },
         ],
       };
   }
@@ -117,13 +129,13 @@ export function keySizeLine(d: PlanDim): string {
 }
 
 /** What Claude is waiting on now, oldest card first. Nothing while Claude is working. */
-export function waitingMoments(state: Pick<ServerState, "chat" | "waiting" | "busy">): Moment[] {
+export function waitingMoments(state: Pick<ServerState, "chat" | "waiting" | "busy"> & { repo?: string | null }): Moment[] {
   if (state.busy) return [];
   const found = [...new Set(state.waiting)]
     .map((k) => cardFor(k, state.chat))
     .filter((c): c is { item: ChatItem; at: number } => c !== null)
     .sort((a, b) => a.at - b.at);
-  return found.map((c) => moment(c.item)).filter((m): m is Moment => m !== null);
+  return found.map((c) => moment(c.item, state.repo ?? null)).filter((m): m is Moment => m !== null);
 }
 
 /** The chat box's placeholder, saying what it answers. The newest moment wins. A phone's one-line box takes the short words. */
@@ -148,7 +160,8 @@ export function boxPlaceholder(moments: Moment[], short = false): string | null 
  */
 export function boxReply(text: string, moments: Moment[]): Reply {
   const kinds = new Set(moments.map((m) => m.kind));
-  return { text, ...(kinds.has("plan") ? { plan: "changes" as const } : {}), ...(kinds.has("part") ? { part: "changes" as const } : {}) };
+  const proposal = moments.find((m) => m.kind === "part")?.proposal;
+  return { text, ...(kinds.has("plan") ? { plan: "changes" as const } : {}), ...(kinds.has("part") ? { part: "changes" as const } : {}), ...(proposal ? { proposal } : {}) };
 }
 
 /**
@@ -160,7 +173,7 @@ export function buttonReply(answer: Answer, box: string): Reply | null {
   if ("send" in answer) return answer.send;
   if ("change" in answer) {
     const text = box.trim();
-    return text ? { text, [answer.change]: "changes" } : null;
+    return text ? { text, [answer.change]: "changes", ...(answer.proposal ? { proposal: answer.proposal } : {}) } : null;
   }
   return null;
 }

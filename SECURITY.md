@@ -110,9 +110,10 @@ Nothing goes out until you use a feature that needs it.
 - **A missing tool** goes to GitHub as an issue when you click to file it.
   Where it came up quotes your design, so it goes into the issue only when
   you tick the box for it. The app checks filed issues every few minutes.
-- **An approved part** goes to GitHub as a pull request. The app opens it
-  by itself when you approve the part, and turns on auto-merge. It holds one
-  file with the part's specs, sources and model.
+- **An approved part** stays on your computer. It goes to GitHub, as a pull
+  request with auto-merge on, only when you press a publish button or another
+  chat asks to publish it. It holds one file with the part's specs, sources
+  and model.
 
 Woodchuck never fetches its own updates. You choose when to pull new code.
 

@@ -1,6 +1,7 @@
-// Shares an approved part by opening a pull request that adds its file to the
-// repo's library/parts folder. The part works from the data folder meanwhile,
-// and its copy there is dropped once the file arrives with an update.
+// Publishes an approved part, when you ask to, by opening a pull request that
+// adds its file to the repo's library/parts folder. The part works from the
+// data folder meanwhile, and its copy there is dropped once the file arrives
+// with an update.
 
 import type { LibraryPart } from "@woodchuck/core";
 import { parseRepo, type GitHub } from "./github.js";
@@ -8,12 +9,14 @@ import { parseRepo, type GitHub } from "./github.js";
 /** Where a part's pull request has got to. A merged one ends in the hand-over, so it has no state here. */
 export interface PullRequestStatus {
   /**
-   * "waiting" until GitHub has the pull request, then "open". "closed" is a
+   * "kept" is on this computer only, which is where it stays until you ask to
+   * publish it. Then it's "waiting" until GitHub has the pull request, then
+   * "open". "closed" is a
    * pull request closed without merging, which the app notices later and
    * which waits for you to open a new one or remove the part. "opening" is
    * shown while a try is running, and never kept.
    */
-  state: "opening" | "waiting" | "open" | "closed";
+  state: "kept" | "opening" | "waiting" | "open" | "closed";
   url?: string;
   number?: number;
   /** Auto-merge is on, so it merges itself once its checks pass. */
@@ -47,11 +50,11 @@ export function partPullRequestText(part: LibraryPart): { title: string; body: s
     return `  - ${label.join(", ")}`;
   });
   const body = [
-    `You approved ${code(part.name)} in Woodchuck, so the app opened this pull request to share it. It adds the one file ${code(partFilePath(part.id))} and changes nothing else. Once it's merged and Woodchuck is updated, the copy kept in the app's data folder is dropped.`,
+    `You asked to publish ${code(part.name)} from Woodchuck, so the app opened this pull request. It adds the one file ${code(partFilePath(part.id))} and changes nothing else. Once it's merged and Woodchuck is updated, the copy kept in the app's data folder is dropped.`,
     "",
     "Risk of acting: small. It adds one data file that a test checks, and no design uses a part until someone places it. Risk of leaving it: the part stays only on the computer that approved it, and nothing else can use it.",
     "",
-    "What prompted it: you approved the part in the Woodchuck chat.",
+    "What prompted it: you approved the part and asked the app to publish it.",
     "",
     "## Detail",
     "",

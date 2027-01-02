@@ -2,8 +2,8 @@
 // GitHub is off because no repository is named.
 
 import { describe, expect, it } from "vitest";
-import { PART_KEPT } from "../src/github.js";
-import { canRemove, pullRequestBadge, pullRequestNote, retryLabel } from "../src/partShare.js";
+import { PART_HERE, PART_KEPT } from "../src/github.js";
+import { canPublish, canRemove, pullRequestBadge, pullRequestNote, retryLabel } from "../src/partShare.js";
 
 const REPO = "globex/woodchuck";
 
@@ -74,11 +74,32 @@ describe("a part whose pull request was closed without merging", () => {
   });
 });
 
+describe("a part kept on this computer", () => {
+  const kept = { state: "kept" } as const;
+
+  it("can be removed", () => {
+    expect(canRemove(kept)).toBe(true);
+  });
+
+  it("is a settled state, with no badge and no retry", () => {
+    expect(pullRequestNote(kept, REPO)).toEqual({ text: PART_HERE, retry: false });
+    expect(pullRequestBadge(kept, REPO)).toBeNull();
+    expect(pullRequestBadge(kept, null)).toBeNull();
+  });
+
+  it("can be published later, unless GitHub is off", () => {
+    expect(canPublish(kept, REPO)).toBe(true);
+    expect(canPublish(kept, null)).toBe(false);
+    expect(pullRequestNote(kept, null)).toEqual({ text: PART_KEPT, retry: false });
+    expect(canPublish({ state: "waiting" }, REPO)).toBe(false);
+  });
+});
+
 describe("a part while GitHub is off", () => {
   it("says it's kept on this computer, how to turn GitHub on, and offers no retry", () => {
     expect(pullRequestNote({ state: "waiting" }, null)).toEqual({ text: PART_KEPT, retry: false });
     expect(PART_KEPT).toBe(
-      "Kept on this computer, where it works in your designs. Sharing it as a pull request is off. To turn it on, add WOODCHUCK_REPO=owner/name to the .env file in the Woodchuck folder, then restart Woodchuck.",
+      "Kept on this computer, where it works in your designs. Publishing it on GitHub is off. To turn it on, add WOODCHUCK_REPO=owner/name to the .env file in the Woodchuck folder, then restart Woodchuck.",
     );
     expect(pullRequestBadge({ state: "waiting" }, null)).toBe("kept on this computer");
   });

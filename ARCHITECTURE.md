@@ -16,8 +16,8 @@ packages/server   Node on 127.0.0.1:8905: the API and WebSocket, the
                   history, pictures, the AI blend and the MCP server
 packages/web      React and three.js: the 3D view, the chat and the panels
 data/             designs, chats, pictures and history, and approved parts
-                  waiting to merge, which git ignores
-library/parts     real parts you've approved, shared in the repo once
+                  that aren't in library/parts, which git ignores
+library/parts     real parts someone published, shared in the repo once
                   their pull request merges
 ```
 
@@ -40,20 +40,29 @@ Code as an issue. The spec's example comes from the design, so the issue
 leaves it out unless the woodworker ticks a box for it. The app checks
 those issues and tells the design once the tool is built.
 
-## A part you approve works at once and shares itself
+## A part you approve stays here until you publish it
 
 The app never writes into its own checkout, because a `git pull` can trip
 over a file nobody committed. An approved part is kept in the data folder,
-where every design can use it, and the app opens a pull request that adds
-its file to `library/parts` with auto-merge on. Once that merges and
-Woodchuck is updated, the copy in the data folder is dropped. If GitHub can't be reached, the part
-still works and the pull request waits for a retry. A pull request closed
-without merging leaves the part marked closed, with a button to open a new
-one and another to remove the part. The repository comes from
-`WOODCHUCK_REPO`, and the app refuses any value that isn't owner/name.
-There's no default. With none named, GitHub stays off and the part stays in
-the data folder, since an issue or a pull request on someone else's
-repository would publish details of your design there.
+where every design can use it. That's a settled state, and nothing goes to
+GitHub.
+
+Publishing is a separate choice, because a public pull request can't be
+fully taken back. It takes the chat's publish button, the parts library's
+button or `woodchuck_part` with `share`. A plain yes never does it. The part's
+saved file records that you asked, and only a part with that mark can reach
+the code that opens a pull request.
+
+The pull request adds the part's file to `library/parts` with auto-merge
+on. Once that merges and Woodchuck is updated, the copy in the data folder
+is dropped. If GitHub can't be reached, the part still works and the pull
+request waits for a retry. A pull request closed without merging leaves the
+part marked closed, with a button to open a new one and another to remove
+the part. A part you've only kept can be removed too, and designs that use
+it keep their own copy of its specs. The repository comes from `WOODCHUCK_REPO`, and the app refuses
+any value that isn't owner/name. There's no default. With none named, GitHub
+stays off, since an issue or a pull request on someone else's repository
+would publish details of your design there.
 
 ## Your workshop is a setting, and the prompt caches around it
 

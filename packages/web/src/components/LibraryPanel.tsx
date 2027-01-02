@@ -1,13 +1,13 @@
 // The parts library, on the All designs and parts page: every part you've
 // approved, searchable by name, kind and maker, with its specs, its sources
-// and the designs that use it. A part still waiting for its pull request
-// shows where that has got to.
+// and the designs that use it. A part kept on this computer can be published
+// from here, and one being published shows where that has got to.
 
 import { useEffect, useState } from "react";
 import { PART_KINDS, type LibraryPart } from "@woodchuck/core";
 import { post, type PullRequestStatus, type ServerState } from "../api";
 import { WAIT_FOR_CLAUDE } from "../toolbar";
-import { canRemove, pullRequestBadge, pullRequestNote, retryLabel } from "../partShare";
+import { canPublish, canRemove, PUBLISH_LABEL, pullRequestBadge, pullRequestNote, retryLabel } from "../partShare";
 import { PartCard } from "./PartCard";
 
 interface Listed {
@@ -16,16 +16,20 @@ interface Listed {
   used_by: { slug: string; name: string }[];
 }
 
-/** Where a part's pull request has got to, with a link to it and a way to try again. A closed one can also be removed. */
-export function PullRequestNote({ id, pr, repo }: { id: string; pr: PullRequestStatus; repo: string | null }) {
+/**
+ * Where a part is, with a link to its pull request and a way to try again. A
+ * closed one can also be removed. With publish set, a kept part has the
+ * button that puts it on GitHub.
+ */
+export function PullRequestNote({ id, pr, repo, publish = false }: { id: string; pr: PullRequestStatus; repo: string | null; publish?: boolean }) {
   const note = pullRequestNote(pr, repo);
-  const [busy, setBusy] = useState<"retry" | "remove" | null>(null);
+  const [busy, setBusy] = useState<"retry" | "remove" | "share" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const ask = async (what: "retry" | "remove") => {
+  const ask = async (what: "retry" | "remove" | "share") => {
     setBusy(what);
     const r = await post(`/api/library/${what}`, { id });
     setBusy(null);
-    setError(r.ok ? null : (r.error ?? (what === "retry" ? "Couldn't try again" : "Couldn't remove it")));
+    setError(r.ok ? null : (r.error ?? { retry: "Couldn't try again", remove: "Couldn't remove it", share: "Couldn't publish it" }[what]));
   };
   return (
     <div className={`pr-note small ${note.retry ? "waiting" : ""} ${pr.state === "closed" ? "closed" : ""}`}>
@@ -36,6 +40,11 @@ export function PullRequestNote({ id, pr, repo }: { id: string; pr: PullRequestS
         </a>
       )}{" "}
       <span className="pr-actions">
+        {publish && canPublish(pr, repo) && (
+          <button disabled={busy !== null} title={`Opens a pull request in ${repo}. That can't be fully taken back`} onClick={() => ask("share")}>
+            {busy === "share" ? "Publishing…" : PUBLISH_LABEL}
+          </button>
+        )}
         {note.retry && (
           <button disabled={busy !== null} onClick={() => ask("retry")}>
             {busy === "retry" ? "Trying…" : retryLabel(pr)}
@@ -61,7 +70,14 @@ export function PullRequestNote({ id, pr, repo }: { id: string; pr: PullRequestS
 /** What the chat's part card says once a part is approved. */
 export function ApprovedPartStatus({ library, id, repo }: { library: ServerState["library"]; id: string; repo: string | null }) {
   const pr = library.pending[id];
-  if (pr) return <PullRequestNote id={id} pr={pr} repo={repo} />;
+  if (pr) {
+    return (
+      <>
+        <PullRequestNote id={id} pr={pr} repo={repo} />
+        {canPublish(pr, repo) && <div className="muted small">You can publish it later from the parts library.</div>}
+      </>
+    );
+  }
   if (library.parts.some((p) => p.id === id)) return <div className="muted small">In the library, and shared in the repo.</div>;
   return <div className="muted small">Removed from the library.</div>;
 }
@@ -101,8 +117,8 @@ export function LibraryPanel({ state }: { state: ServerState }) {
   return (
     <div className="library-panel">
       <p className="muted small">
-        Real parts Claude has researched and you've approved. An approved part works in every design at once, and the app opens a pull request that adds it
-        to library/parts, so it's shared. To add one, tell Claude the part, paste a link, or attach its spec sheet.
+        Real parts Claude has researched and you've approved. An approved part stays on this computer and works in every design. Publishing it on GitHub is
+        up to you. To add one, tell Claude the part, paste a link, or attach its spec sheet.
       </p>
       {broken.map((b) => (
         <div key={`${b.pending ? "pending" : "library"}/${b.file}`} className="issue error">
@@ -137,12 +153,12 @@ export function LibraryPanel({ state }: { state: ServerState }) {
               <button className="library-row" aria-expanded={open === part.id} onClick={() => setOpen(open === part.id ? null : part.id)}>
                 <span className="library-name">{part.name}</span>
                 <span className="muted small">{[part.kind.replace(/_/g, " "), part.maker].filter(Boolean).join(" · ")}</span>
-                {pr && <span className="badge warn">{pullRequestBadge(pr, state.repo)}</span>}
+                {pr && pullRequestBadge(pr, state.repo) && <span className="badge warn">{pullRequestBadge(pr, state.repo)}</span>}
                 {used_by.length > 0 && <span className="badge">{`in ${used_by.length} design${used_by.length === 1 ? "" : "s"}`}</span>}
               </button>
               {open === part.id && (
                 <PartCard part={part}>
-                  {pr && <PullRequestNote id={part.id} pr={pr} repo={state.repo} />}
+                  {pr && <PullRequestNote id={part.id} pr={pr} repo={state.repo} publish />}
                   <div className="card-sub">Designs that use it</div>
                   {used_by.length === 0 ? (
                     <p className="small muted">None yet. Ask Claude to fit it by its id, {part.id}.</p>
