@@ -9,13 +9,16 @@ import {
   cutListCsv,
   cutList,
   derive,
+  drillingList,
   emptyDesign,
   fixingsList,
   heldPairs,
   pairKey,
+  partSheetTexts,
   recordConsoleOps,
   slidePositions,
   textWidth_mm,
+  workStages,
   workshopDrawings,
   type Axis,
   type Box,
@@ -185,14 +188,33 @@ describe("the order to put a piece together", () => {
     expect(how("top")).toContain("Don't glue Oak top to Front rail or Back rail. Slot the screw holes across its grain, so the solid timber can move.");
   });
 
+  it("leaves a hole that waits for the glue to the build that makes its part's last joint, and asks once", () => {
+    const leg = (n: number, x: number, z: number) => panel(`leg${n}`, `Leg ${n}`, "oak", "x", "y", [x, x + 40], [0, 700], [z, z + 40]);
+    const rail = (id: string, legs: number[], ...span: [Axis, Axis, Span, Span, Span]) => [panel(id, id, "ply18", ...span), ...legs.map((n) => joint("mortise_tenon", `leg${n}`, id))];
+    const table = build(
+      sheetGood("ply18", 18),
+      { op: "define_material", id: "oak", name: "Oak", kind: "solid", thickness_mm: 40, grained: true } as unknown as Op,
+      ...[leg(1, 0, 0), leg(2, 760, 0), leg(3, 0, 560), leg(4, 760, 560)],
+      ...rail("short_l", [1, 3], "x", "z", [11, 29], [600, 700], [40, 560]),
+      ...rail("short_r", [2, 4], "x", "z", [771, 789], [600, 700], [40, 560]),
+      ...rail("long_b", [1, 2], "z", "x", [40, 760], [600, 700], [11, 29]),
+      ...rail("long_f", [3, 4], "z", "x", [40, 760], [600, 700], [571, 589]),
+      { op: "set_cutout", id: "leg2", cut: "peg", shape: "circle", centre: { y: { at: "660" }, z: { at: "20" } }, diameter: "8", depth: "30", side: "left", after_glue: true } as unknown as Op,
+    );
+    const builds = order(table).builds;
+    expect(builds.length).toBeGreaterThan(1);
+    const asks = builds.flatMap((b, i) => b.steps.filter((s) => s.text === "Once the glue is dry, drill Leg 2.").map(() => i));
+    expect(asks).toEqual([builds.length - 1]);
+  });
+
   it("says so when no order is safe, rather than printing a wrong one", () => {
     const [only, ...more] = order(locked).builds;
     expect(more).toEqual([]);
     expect(only!.steps).toEqual([]);
     expect(only!.problem).toMatch(/^No safe order was found for this\./);
     const sheets = workshopDrawings(locked, derive(locked), { only: ["assembly"] });
-    expect(sheets.map((s) => s.title)).toEqual(["Exploded view", "Order to put it together"]);
-    const written = texts(sheets[1]!).join(" ");
+    expect(sheets.map((s) => s.title)).toEqual(["Before you glue", "Exploded view", "Order to put it together"]);
+    const written = texts(sheets[2]!).join(" ");
     expect(written).toContain("No safe order");
     expect(written).not.toContain("no part goes in after one that blocks it");
   });
@@ -659,7 +681,7 @@ describe("where the drawer slides go", () => {
     expect(holesOf(two, "sl")).toEqual([]);
   });
 
-  it("gives no hole on a side with cuts, or while a drawer side isn't joined to its box", () => {
+  it("gives no hole on a side cut through or cut where they go, or while a drawer side isn't joined to its box", () => {
     const cut = applyOps(withHoles(line), [{ op: "set_cutout", id: "side_l", cut: "slot", shape: "rect", z: { start: { at: "400" }, size: "50" }, y: { start: { at: "140" }, size: "30" } } as unknown as Op]);
     expect(holesOf(cut, "sl")).toEqual([]);
     const thin = applyOps(withHoles(line), [{ op: "set_cutout", id: "side_l", cut: "slot", shape: "rect", depth: "12", side: "right", z: { start: { at: "400" }, size: "50" }, y: { start: { at: "140" }, size: "30" } } as unknown as Op]);
@@ -669,6 +691,73 @@ describe("where the drawer slides go", () => {
     const whole = withHoles(line);
     const alone = applyOps({ ...whole, joints: whole.joints.filter((j) => !JSON.stringify(j).includes('"dl"')) }, [slide("sl", ["side_l", "dl"], "side_l.right + 3", "120", "29", { spec: line, shape: [{ name: "slide", min_mm: [0, 0, 0], max_mm: [450, 45, 10] }] })]);
     expect(holesOf(alone, "sl").filter(([id]) => String(id).startsWith("dl"))).toEqual([]);
+  });
+
+  const pin = (id: string, side: string, cut: string, y: string, z: string): Op => ({ op: "set_cutout", id, cut, shape: "circle", centre: { y: { at: y }, z: { at: z } }, diameter: "5", depth: "10", side, note: "Shelf pins" }) as unknown as Op;
+
+  it("keeps the holes beside a recess that's clear of them, and drops them where a screw would meet one", () => {
+    const up = (...ops: Op[]) => holesOf(applyOps(withHoles(line), ops), "sl").length;
+    expect(up()).toBe(1);
+    expect(up(pin("side_l", "right", "clear", "700", "250"))).toBe(1);
+    // On the line of holes, 157 up and 58 back, whichever face it's cut from: 18 mm ply leaves 8.
+    expect(up(pin("side_l", "right", "on", "157", "442"))).toBe(0);
+    expect(up(pin("side_l", "left", "behind", "157", "442"))).toBe(0);
+  });
+
+  it("puts the slides' screw holes on the sheet of the side they go in, and on the drilling list", () => {
+    const design = withHoles(line);
+    const d = derive(design);
+    const notes = partSheetTexts(design, d).filter((t) => t.parts.some((p) => p.startsWith("side_"))).flatMap((t) => t.notes).filter((n) => n.includes("screw holes"));
+    expect(notes).toHaveLength(2);
+    for (const n of notes) expect(n).toMatch(/9 screw holes in the (right|left) face for .+, centres 157, 392 and 627 along, 58, 90 and 282 from the face edge\. With chipboard screws, 6 more at 157, 392 and 627 along, 40 and 264 from the face edge\./);
+    const rows = drillingList(design, d).filter((r) => r.holes.includes("slide screw holes"));
+    expect(rows.filter((r) => r.holes === "slide screw holes").reduce((n, r) => n + r.count * r.qty, 0)).toBe(18);
+    expect(rows.every((r) => r.diameter_mm === null && r.depth_mm === null)).toBe(true);
+    const sides = workStages(d, cutList(design, d))!.flat.filter((r) => r.parts.some((p) => p.startsWith("side_")));
+    expect(sides.flatMap((r) => r.jobs)).toContain("9 screw holes for the drawer slides");
+  });
+
+  it("names the edge a part's holes are measured from when its row draws one that stands another way", () => {
+    // One plain drawer bay facing the front, and the same bay turned to face the right.
+    const bay = (n: string, turned: boolean): Op[] => {
+      const at = (x: Span, y: Span, z: Span): [Span, Span, Span] => (turned ? [[z[0] + 1000, z[1] + 1000], y, x] : [x, y, z]);
+      const [thick, deep] = turned ? (["z", "x"] as const) : (["x", "z"] as const);
+      const put = (id: string, mat: string, t: Axis, g: Axis, x: Span, y: Span, z: Span) => panel(`${id}${n}`, `${id}${n}`, mat, t, g, ...at(x, y, z));
+      const rail = (id: string, connects: string[], off: string): Op => ({ ...slide(`${id}${n}`, connects.map((c) => c + n), off, "120", "29", { spec: line }), place: turned ? { x: "1029", y: "120", z: off, length_axis: "x" } : { x: off, y: "120", z: "29", length_axis: "z" } }) as unknown as Op;
+      return [
+        put("sl", "ply18", thick, "y", [0, 18], [0, 800], [0, 500]),
+        put("sr", "ply18", thick, "y", [482, 500], [0, 800], [0, 500]),
+        put("base", "ply18", "y", thick, [18, 482], [40, 58], [0, 500]),
+        ...["sl", "sr"].map((h) => joint("butt", h + n, `base${n}`)),
+        put("dl", "ply12", thick, deep, [31, 43], [80, 260], [30, 482]),
+        put("dr", "ply12", thick, deep, [457, 469], [80, 260], [30, 482]),
+        put("df", "ply12", deep, thick, [43, 457], [80, 260], [470, 482]),
+        put("db", "ply12", deep, thick, [43, 457], [80, 260], [30, 42]),
+        ...["dl", "dr"].flatMap((a) => ["df", "db"].map((e) => joint("dado", a + n, e + n, { depth: "5" }))),
+        rail("rl", ["sl", "dl"], "18"),
+        rail("rr", ["sr", "dr"], "469"),
+      ];
+    };
+    const design = build(sheetGood("ply18", 18), sheetGood("ply12", 12), ...bay("1", false), ...bay("2", true));
+    const d = derive(design);
+    const row = cutList(design, d).rows.find((r) => r.parts.includes("sl1"))!;
+    expect(row.parts).toEqual(["sl1", "sr1", "sl2", "sr2"]);
+    const notes = partSheetTexts(design, d).find((t) => t.parts.includes("sl1"))!.notes;
+    // The sheet draws one that faces the front, so the turned pair can't say "face edge". Each hole is 58, 90 or 282 back from the right.
+    for (const id of ["sl1", "sr1"]) expect(notes.find((t) => t.includes(`On ${id} only`))).toContain("157 along, 58, 90 and 282 from the face edge");
+    for (const id of ["sl2", "sr2"]) expect(notes.find((t) => t.includes(`On ${id} only`))).toContain("157 along from its bottom end, 218, 410 and 442 from its left edge");
+    const centres = (id: string) => drillingList(design, d).find((r) => r.part.includes(id) && r.holes === "slide screw holes")!.centres[0];
+    expect(centres("sl1")).toBe("157 along, 58 from the face edge");
+    expect(centres("sl2")).toBe("157 along from its bottom end, 442 from its left edge");
+  });
+
+  it("does the fixed parts first and leaves the drawers until the openings are measured", () => {
+    const s = workStages(derive(stack), cutList(stack, derive(stack)))!;
+    const ids = (rows: { parts: string[] }[]) => rows.flatMap((r) => r.parts);
+    expect(ids(s.flat)).toEqual(expect.arrayContaining(["side_l", "side_r"]));
+    expect(ids(s.measured)).toContain("dl");
+    expect(ids(s.flat)).not.toContain("dl");
+    expect([...ids(s.flat), ...ids(s.measured)].sort()).toEqual(derive(stack).parts.map((p) => p.id).sort());
   });
 
   it("names a slide that's off its side when another sits against that side", () => {
@@ -742,7 +831,7 @@ describe("the sheets to build from", () => {
   });
 
   it("names every part in the exploded view, with the step it goes in at", () => {
-    const view = workshopDrawings(cupboard, derive(cupboard), { only: ["assembly"] })[0]!;
+    const view = workshopDrawings(cupboard, derive(cupboard), { only: ["assembly"] }).find((s) => s.title === "Exploded view")!;
     const steps = order(cupboard).builds.flatMap((b) => b.steps);
     for (const p of derive(cupboard).parts) expect(texts(view)).toContain(`${p.name}, step ${steps.find((s) => s.parts.includes(p.id))!.n}`);
   });
@@ -779,7 +868,7 @@ describe("long tables and names", () => {
 
   it("shorten a long part's name in the exploded view, and keep its step", () => {
     const design = slats(3, (i) => `A very long name for an upright divider that goes on and on, number ${i + 1}`);
-    const view = workshopDrawings(design, derive(design), { only: ["assembly"] })[0]!;
+    const view = workshopDrawings(design, derive(design), { only: ["assembly"] }).find((s) => s.title === "Exploded view")!;
     expect(texts(view).filter((t) => /^A very long name.*…, step \d+$/.test(t))).toHaveLength(3);
   });
 

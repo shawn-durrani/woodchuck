@@ -1258,6 +1258,16 @@ A build whose parts carry slides
 starts by marking them out, while the parts are flat. The slides go on once
 the cabinet stands, since a fitted slide could block a part going in.
 
+`packages/core/src/stages.ts` sorts the cutting and drilling by when it's
+safe to do. Fixed parts are worked while they're flat. A part that opens or
+only rests in the piece waits until the rest is together dry and its opening
+has been measured. A recess marked `after_glue` waits for the glue.
+
+A hole for bought hardware is a round recess with a note of what it's for, so
+it's drawn, checked and listed like any other cut. Slides are the exception.
+Their holes come from the maker's figures in the slide's spec, so moving the
+slide moves them.
+
 A drawer slide's place is measured from its model to the edges of the part
 it's fixed to, in `packages/core/src/slidePositions.ts`. A slide with no model, or
 one that isn't against a part, has no place to give. The sheet then says so

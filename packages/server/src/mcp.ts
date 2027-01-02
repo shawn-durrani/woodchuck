@@ -841,7 +841,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
     {
       title: "Woodchuck's workshop drawings",
       description:
-        "List the open design's workshop drawings by sheet: the general arrangement, a sheet for each part, the cut list, cutting plan, drilling and hardware lists, then the exploded view, the order to put it together and where the drawer slides go. only picks some of those, numbered as they'd print. Give sheet, by its number, to get that sheet as a picture to look at, which a chat that shows a tool's pictures shows the woodworker too. A part sheet leaves its machining notes off unless notes is true. woodchuck_read gives the part sheets in words. It also links to a PDF of what was asked for, to print at 100%, and to the cut list as a spreadsheet file. It only reads, so calling again is safe.",
+        "List the open design's workshop drawings by sheet: the general arrangement, a sheet for each part, the cut list, cutting plan, drilling and hardware lists, what to do before gluing, then the exploded view, the order to put it together and where the drawer slides go. only picks some of those, numbered as they'd print. Give sheet, by its number, to get that sheet as a picture to look at, which a chat that shows a tool's pictures shows the woodworker too. A part sheet leaves its machining notes off unless notes is true. woodchuck_read gives the part sheets in words. It also links to a PDF of what was asked for, to print at 100%, and to the cut list as a spreadsheet file. It only reads, so calling again is safe.",
       inputSchema: {
         paper: z.enum(["A4", "A3"]).optional().describe("The paper the drawings are laid out on. A4 when left out"),
         sheet: z.number().int().min(1).optional().describe("A sheet's number, from the list, to get that sheet as a picture"),
@@ -850,7 +850,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
           .array(z.enum(DRAWING_PARTS))
           .min(1)
           .optional()
-          .describe("Print only some of the set, as the Print window's ticks do: plan is the cutting plan, parts the plans of the whole piece and each part's sheet, lists the cut, drilling, Domino and hardware lists, assembly the exploded view, the order to put it together and the drawer slide positions. All of it when left out"),
+          .describe("Print only some of the set, as the Print window's ticks do: plan is the cutting plan, parts the plans of the whole piece and each part's sheet, lists the cut, drilling, Domino and hardware lists, assembly what to do before gluing, the exploded view, the order to put it together and the drawer slide positions. All of it when left out"),
       },
     },
     async ({ paper, sheet, notes, only }) => {

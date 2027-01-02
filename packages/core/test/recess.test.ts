@@ -5,6 +5,9 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  assemblyOrder,
+  drillingList,
+  workStages,
   applyOp,
   applyOps,
   cutLayout,
@@ -172,6 +175,74 @@ describe("the pictures of a recess", () => {
     };
     expect(iso("front")).toBe(true);
     expect(iso("back")).toBe(false);
+  });
+});
+
+/** A side with pin holes and a hook hole that waits for the glue, on a joint so there's an order to work in. */
+const hole = (cut: string, x: string, y: string, over: Partial<CutoutOp> = {}): Op =>
+  ({ op: "set_cutout", id: "door", cut, shape: "circle", centre: { x: { at: x }, y: { at: y } }, diameter: "5", depth: "10", side: "back", note: "shelf pins", ...over }) as Op;
+const post: Op = { op: "add_panel", id: "post", name: "Post", material: "ply18", thickness_axis: "x", grain_axis: "y", x: { start: { at: "400" } }, y: { start: { at: "0" }, size: "700" }, z: { start: { at: "0" }, size: "200" } } as Op;
+const screwed: Op = { op: "add_joint", id: "j", type: "butt", host: "post", guest: "door" } as unknown as Op;
+const drilled = design(hole("p1", "50", "300"), hole("p2", "350", "300"), hole("p3", "50", "400"), hole("p4", "350", "400"), hole("late", "200", "600", { diameter: "6", note: "Hook", after_glue: true }), post, screwed);
+
+describe("holes to drill", () => {
+  const notes = partSheetTexts(drilled, derive(drilled)).find((t) => t.parts.includes("door"))!.notes;
+
+  it("share one note where they match, with every centre, what they're for and whether they wait", () => {
+    expect(notes).toContain("4 × Ø5 hole, 10 deep in the back face, centres 300 and 400 along, 50 and 350 from the face edge. Shelf pins.");
+    expect(notes).toContain("Ø6 hole, 10 deep in the back face, centre 600 along, 200 from the face edge. Hook. Drill it once the glue is dry.");
+  });
+
+  it("are on the drilling list, and a hinge cup isn't", () => {
+    const d = design(top, hole("p1", "50", "300"));
+    expect(drillingList(d, derive(d))).toEqual([
+      { row: 1, part: "Cupboard door", qty: 1, holes: "holes", with: "Shelf pins", count: 1, diameter_mm: 5, depth_mm: 10, through: false, face: "back face", centres: ["300 along, 50 from the face edge"] },
+    ]);
+  });
+
+  it("keep after_glue on a recess, and refuse it on a cut that goes right through or as anything but true or false", () => {
+    const cuts = drilled.parts.find((p) => p.id === "door")!.cuts!;
+    expect(cuts.find((c) => c.id === "late")).toMatchObject({ after_glue: true });
+    expect(cuts.find((c) => c.id === "p1")).not.toHaveProperty("after_glue");
+    expect(refused(hole("x", "50", "50", { depth: undefined, side: undefined, after_glue: true }))).toMatch(/goes right through, and after_glue is only for a recess/);
+    expect(refused(hole("x", "50", "50", { after_glue: "yes" as unknown as boolean }))).toMatch(/after_glue must be true or false/);
+  });
+
+  it("keep parts apart on the cut list when one's hole waits, or is for something else", () => {
+    const rows = (over: Partial<CutoutOp>) => {
+      const d = design(door("twin", "1000"), hole("p", "50", "300"), hole("p", "1050", "300", { id: "twin", ...over }));
+      return cutList(d, derive(d)).rows.length;
+    };
+    expect(rows({})).toBe(1);
+    expect(rows({ after_glue: true })).toBe(2);
+    expect(rows({ note: "hook" })).toBe(2);
+  });
+
+  it("print a note whole, without what a page can't show", () => {
+    const d = design(hole("p", "50", "300", { note: "pins | upper\u0007 row" }), post, screwed);
+    expect(partSheetTexts(d, derive(d)).find((t) => t.parts.includes("door"))!.notes[0]).toMatch(/Pins \| upper row\.$/);
+    expect(workStages(derive(d), cutList(d, derive(d)))!.flat.flatMap((r) => r.jobs)).toContain("1 Ø5 hole, 10 deep, pins | upper row");
+  });
+
+  it("still warn when a hole that waits for the glue would meet a screw", () => {
+    const at = (after_glue: boolean) => {
+      const plain = design(post, { ...screwed, type: "screws" } as unknown as Op);
+      const s = derive(plain).joints[0]!.features.find((f) => f.kind === "fastener" && f.from && f.to)!;
+      const mid = [0, 1, 2].map((i) => (s.from![i]! + s.to![i]!) / 2);
+      const host = mid[0]! < 400 ? "door" : "post";
+      const d = applyOps(plain, [hole("x", String(Math.min(390, mid[0]!)), String(mid[1]), { after_glue, depth: "15" })]);
+      return [host, problems(d).filter((p) => p.includes("recess_joint")).join()] as const;
+    };
+    expect(at(false)[1]).toContain("fasteners");
+    expect(at(true)[1]).toMatch(/takes wood from joint j: \d of its \d fasteners?\./);
+  });
+
+  it("wait for the glue in the order to work in, and in the last step", () => {
+    const s = workStages(derive(drilled), cutList(drilled, derive(drilled)))!;
+    expect(s.flat.find((r) => r.parts.includes("door"))!.jobs).toEqual(["4 Ø5 holes, 10 deep, shelf pins"]);
+    expect(s.measured).toEqual([]);
+    expect(s.glued.map((r) => [r.parts, r.jobs])).toEqual([[["door"], ["1 Ø6 hole, 10 deep. Hook."]]]);
+    expect(assemblyOrder(drilled, derive(drilled))!.builds.at(-1)!.steps.at(-1)!.text).toBe("Once the glue is dry, drill Cupboard door.");
   });
 });
 

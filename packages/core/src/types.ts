@@ -130,6 +130,8 @@ export interface Cutout {
   depth?: string;
   /** The broad face a recess is cut from, on the thickness axis. It comes with a depth, and never without one. */
   side?: Face;
+  /** For a recess that waits until the glue is dry, such as a hole drilled through a finished joint. */
+  after_glue?: boolean;
   note?: string;
 }
 

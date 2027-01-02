@@ -326,8 +326,8 @@ function checkBound(d: Design, partId: string, axis: Axis, b: unknown, what: str
 
 const CUT_FIELDS = {
   edge: ["id", "kind", "edge", "start", "end", "start_along", "end_along", "note"],
-  rect: ["id", "kind", "shape", "x", "y", "z", "radius", "depth", "side", "note"],
-  circle: ["id", "kind", "shape", "centre", "diameter", "depth", "side", "note"],
+  rect: ["id", "kind", "shape", "x", "y", "z", "radius", "depth", "side", "after_glue", "note"],
+  circle: ["id", "kind", "shape", "centre", "diameter", "depth", "side", "after_glue", "note"],
   bevel: ["id", "kind", "edge", "side", "across", "down", "note"],
 };
 
@@ -475,6 +475,11 @@ function checkCut(d: Design, p: Pick<Panel, "id" | "thickness_axis">, raw: unkno
     }
     cut.depth = checkCutExpr(d, p.id, c.depth, `${what} depth`);
     cut.side = side;
+  }
+  if (given(c.after_glue) && c.after_glue !== false) {
+    if (c.after_glue !== true) throw new OpError(`${what} after_glue must be true or false`);
+    if (cut.depth === undefined) throw new OpError(`${what} goes right through, and after_glue is only for a recess. Give it a depth and a side, or leave after_glue out`);
+    cut.after_glue = true;
   }
   if (given(c.note)) cut.note = String(c.note);
   return cut;

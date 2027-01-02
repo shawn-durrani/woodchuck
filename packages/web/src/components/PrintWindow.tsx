@@ -12,7 +12,7 @@ export const PRINT_CHOICES: { id: DrawingPart; label: string; about: string }[] 
   { id: "plan", label: "Cutting plan", about: "Every board and sheet to cut, with each part placed on it." },
   { id: "parts", label: "Part drawings", about: "Plans of the whole piece, then a sheet for each part." },
   { id: "lists", label: "Cut, drilling and hardware lists", about: "What to cut, where to drill and what to buy." },
-  { id: "assembly", label: "Assembly and slides", about: "The piece pulled apart, the order to put it together, and where the drawer slides go." },
+  { id: "assembly", label: "Assembly and slides", about: "What to cut and drill before you glue, the piece pulled apart, the order to put it together, and where the drawer slides go." },
 ];
 
 const NOTHING_YET = "Nothing to draw yet. Ask Claude to build something first.";

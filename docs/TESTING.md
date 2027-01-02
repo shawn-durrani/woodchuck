@@ -622,7 +622,11 @@ Dominos and tenons count even when they're dry. Every fixed part has to be held 
 screws or in grooves on opposite edges. Slide positions are held to sizes worked out by hand, on left and
 right sides and on each arrayed drawer. A slide with no model has to say its
 position isn't set. Its screw holes are held the same way, and figures that can't be read give
-none. The screws and dowels on the lists have to match the
+none. They print on the sheet of the side they go in and on the drilling list, and
+a pin hole nearby keeps them unless a screw would meet it. What to do before
+the glue goes on has to name every part once, with the drawers left until the
+openings are measured and a hole marked `after_glue` left until last. The
+screws and dowels on the lists have to match the
 fixings the joints place, and every cut's depth has to print with the notes
 off.
 

@@ -753,7 +753,7 @@ describe("woodchuck_drawings, woodchuck_photo and woodchuck_history", () => {
     expect(lists).toContain("cutlist.csv");
     expect((await tool("woodchuck_drawings", { only: ["lists"] })).text).toBe(lists);
     const assembly = (await tool("woodchuck_drawings", { only: ["assembly"] })).text;
-    expect(assembly).toContain("- Sheet 1: Exploded view\n- Sheet 2: Order to put it together");
+    expect(assembly).toContain("- Sheet 1: Before you glue\n- Sheet 2: Exploded view\n- Sheet 3: Order to put it together");
     expect(assembly).toContain("/api/drawings.pdf?paper=A4&only=assembly");
     expect((await tool("woodchuck_drawings", { only: ["assembly"] })).text).toBe(assembly);
     const plan = (await tool("woodchuck_drawings", { only: ["plan"] })).text;

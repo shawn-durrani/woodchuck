@@ -31,9 +31,10 @@ import { bevelAngle, bevelledBody, bevelReach, type SolvedBevel } from "./bevel.
 import { explodeOffsets, explodePiece, hardwareOffset } from "./explode.js";
 import { fixingsList, listed, type FixingsList } from "./fixings.js";
 import { whatOpens } from "./open.js";
-import { slidePositions, type SlidePart, type SlidePlace } from "./slidePositions.js";
+import { slidePositions, type SlidePart, type SlidePlace, type SlidePositions } from "./slidePositions.js";
 import { cutOutline, keepsOutline } from "./profile.js";
 import type { SolvedRecess } from "./recess.js";
+import { groupsOf, isDrilled, noteSentence, workStages } from "./stages.js";
 import { pointInLoop, segmentDistance, signedArea, sliceIntervals, type Loop, type Pt } from "./shape.js";
 import { AXES, AXIS_FACES, FACE_AXIS, FACE_IS_MAX, type Axis, type Design, type Face } from "./types.js";
 import { HARDWARE_MATERIAL, hardwareParts, paintOrder, partFaces, projectPoint, type ViewName } from "./views.js";
@@ -99,7 +100,7 @@ export interface SheetDim {
 }
 
 export interface Sheet {
-  kind: "arrangement" | "part" | "cut list" | "cutting plan" | "drilling" | "domino" | "hardware" | "assembly" | "slides";
+  kind: "arrangement" | "part" | "cut list" | "cutting plan" | "drilling" | "domino" | "hardware" | "before glue" | "assembly" | "slides";
   title: string;
   paper: Paper;
   width_mm: number;
@@ -141,12 +142,13 @@ export interface DrillRow {
   /** How many of the part to make. */
   qty: number;
   holes: string;
-  /** The other part in the joint. */
+  /** The other part in the joint, or what the holes are for. */
   with: string;
   /** Holes in each part. */
   count: number;
-  diameter_mm: number;
-  depth_mm: number;
+  /** Null when the screw sets it, as for a drawer slide. */
+  diameter_mm: number | null;
+  depth_mm: number | null;
   /** True when the hole runs right through the part. */
   through: boolean;
   /** The side it's drilled into, as the part sits in the piece, such as "top face" or "left end". */
@@ -1370,23 +1372,115 @@ function recessesInFrame(f: Frame): FrameRecess[] {
   });
 }
 
-/** What to cut for each recess, in the drawing's words, with where its balloon points. */
-function recessNotes(f: Frame, recesses: FrameRecess[]): { text: string; at: P }[] {
-  return recesses.map((h) => {
+/** One note on a part's shape, and each place its number points to. */
+interface ShapeNote {
+  text: string;
+  at: P;
+  /** The other places the same note is for. */
+  more?: P[];
+}
+
+/** What's left to say of a recess: what it's for, and whether it waits. */
+const recessWhy = (r: SolvedRecess) => [noteSentence(r.note), r.after_glue ? "Drill it once the glue is dry." : ""].filter(Boolean).map((t) => ` ${t}`).join("");
+
+/** What to cut for each recess, in the drawing's words, with where its balloon points. Drilled holes that are the same but for their places share a note. */
+function recessNotes(f: Frame, recesses: FrameRecess[]): ShapeNote[] {
+  const sets = groupsOf(recesses, (h) => (isDrilled(h.recess) ? JSON.stringify([h.recess.side, roundCut(h.recess.depth_mm), roundCut(h.circle!.diameter_mm), recessWhy(h.recess)]) : h.recess.id));
+  return sets.map((set) => {
+    const h = set[0]!;
     const into = `${num(h.recess.depth_mm)} deep in the ${sideName(f.part, h.recess.side)}`;
+    if (isDrilled(h.recess)) {
+      const at = set.map((x) => x.circle!.centre).sort((a, b) => a[0] - b[0] || fromEdge(f, a[1]) - fromEdge(f, b[1]));
+      const many = at.length > 1;
+      const why = many ? recessWhy(h.recess).replace("Drill it once", "Drill them once") : recessWhy(h.recess);
+      return { text: `${many ? `${at.length} × ` : ""}Ø${num(h.circle!.diameter_mm)} hole, ${into}, ${many ? "centres" : "centre"} ${gridText(f, at)}.${why}`, at: at[0]!, ...(many ? { more: at.slice(1) } : {}) };
+    }
     if (h.circle) {
       const [x, y] = h.circle.centre;
-      return { text: `Ø${num(h.circle.diameter_mm)} recess, ${into}, centre ${num(x)} along, ${num(fromEdge(f, y))} from the face edge.`, at: [x, y] };
+      return { text: `Ø${num(h.circle.diameter_mm)} recess, ${into}, centre ${num(x)} along, ${num(fromEdge(f, y))} from the face edge.${recessWhy(h.recess)}`, at: [x, y] };
     }
     const [x0, x1] = extent(h.pts, 0);
     const [y0, y1] = extent(h.pts, 1);
     const r = cornerRadius(h);
     const corners = r > 0.05 ? `, corners rounded to ${num(r)}` : "";
     return {
-      text: `${num(x1 - x0)} × ${num(y1 - y0)} recess, ${into}${corners}, at ${span2(x0, x1)} along, ${span2(fromEdge(f, y0), fromEdge(f, y1))} from the face edge, centre ${num((x0 + x1) / 2)} along, ${num(fromEdge(f, (y0 + y1) / 2))} from it.`,
+      text: `${num(x1 - x0)} × ${num(y1 - y0)} recess, ${into}${corners}, at ${span2(x0, x1)} along, ${span2(fromEdge(f, y0), fromEdge(f, y1))} from the face edge, centre ${num((x0 + x1) / 2)} along, ${num(fromEdge(f, (y0 + y1) / 2))} from it.${recessWhy(h.recess)}`,
       at: [(x0 + x1) / 2, (y0 + y1) / 2],
     };
   });
+}
+
+/** Centres in words, each place along once with every place across it: "55 and 87 along, 20 from the face edge". */
+function gridText(f: Frame, at: P[]): string {
+  const across = groupsOf(at, (q) => num(q[0]));
+  const lines = groupsOf(across.map((qs) => ({ x: num(qs[0]![0]), ys: listed([...new Set(qs.map((q) => roundCut(fromEdge(f, q[1]))))].sort((a, b) => a - b).map(num)) })), (r) => r.ys);
+  return lines.map((rows) => `${listed(rows.map((r) => r.x))} along, ${rows[0]!.ys} from the face edge`).join("; ");
+}
+
+/** The screw holes of the drawer slides on a part, where the maker's figures give them. */
+interface SlideScrews {
+  /** One for each slide. */
+  slides: { slide: string; face: Face; holes: P[]; more: P[]; when: string }[];
+  notes: ShapeNote[];
+  /** On this part only, or not drawn because the row's other parts have theirs elsewhere. */
+  drawn: boolean;
+}
+
+const slidesOf = new WeakMap<DeriveResult, SlidePositions | null>();
+
+function slideHoles(f: Frame, d: DeriveResult): SlideScrews["slides"] {
+  if (!slidesOf.has(d)) slidesOf.set(d, slidePositions(d));
+  const b = f.part.box;
+  return (slidesOf.get(d)?.parts ?? [])
+    .filter((p) => p.part === f.part.id)
+    .flatMap((p) =>
+      p.places.flatMap((s) => {
+        if (!s.holes) return [];
+        const along = FACE_AXIS[p.front];
+        const spot = (back: number): P => {
+          const q: Vec3 = [...b.min];
+          q[1] = b.min[1] + s.holes!.up_mm;
+          q[AXIS_INDEX[along]] = FACE_IS_MAX[p.front] ? b.max[AXIS_INDEX[along]] - back : b.min[AXIS_INDEX[along]] + back;
+          const [x, y] = inFrame(f, q);
+          return [x, y];
+        };
+        return [{ slide: s.slide, face: p.face, holes: s.holes.back_mm.map(spot), more: (s.holes.more?.back_mm ?? []).map(spot), when: s.holes.more?.when ?? "" }];
+      }),
+    );
+}
+
+/** Words measured from a part's own face edge, naming that edge and the end it's along from, for a part whose row draws another that stands differently. */
+function ownEdges(f: Frame, words: string): string {
+  return words.replaceAll("from the face edge", `from its ${sideName(f.part, f.ref.edge)}`).replaceAll(" along", ` along from its ${sideName(f.part, frameFace(f, 0, false))}`);
+}
+/** Whether a part is measured from the same edge and end as the one its row's sheet draws. */
+const measuredAlike = (a: Frame, b: Frame) => a.ref.edge === b.ref.edge && a.L === b.L;
+
+/** A row's slide screw holes. Two sides on one row are cut alike, yet carry their slides on opposite faces, so those are told apart by name. */
+function slideScrews(row: CutRow, d: DeriveResult): SlideScrews {
+  const notesFor = (id: string): { slides: SlideScrews["slides"]; notes: ShapeNote[] } => {
+    const f = frameOf(d.byId.get(id)!, d);
+    const same = measuredAlike(f, frameOf(d.byId.get(row.parts[0]!)!, d));
+    const slides = slideHoles(f, d);
+    const notes = groupsOf(slides, (s) => JSON.stringify([s.face, s.slide.replace(/,? (left|right)\b/gi, "").split(", ").slice(0, 2), s.when, !!s.more.length])).map((set): ShapeNote => {
+      const all = set.flatMap((s) => s.holes);
+      const more = set.flatMap((s) => s.more);
+      const names = [...new Set(set.map((s) => s.slide))];
+      const what = names.length > 1 ? `the ${set.length} drawer slides here` : names[0]!;
+      const text = (t: string) => (same ? t : ownEdges(f, t));
+      return {
+        text: text(`${all.length} screw holes in the ${sideName(f.part, set[0]!.face)} for ${what}, centres ${gridText(f, all)}.${more.length ? ` ${set[0]!.when[0]!.toUpperCase()}${set[0]!.when.slice(1)}, ${more.length} more at ${gridText(f, more)}.` : ""} The maker's screw sets their size.`),
+        at: set[0]!.holes[0]!,
+        more: set.slice(1).map((s) => s.holes[0]!),
+      };
+    });
+    return { slides, notes };
+  };
+  const all = row.parts.map((id) => ({ id, ...notesFor(id) }));
+  const sets = groupsOf(all, (x) => JSON.stringify(x.notes.map((n) => n.text)));
+  if (sets.length <= 1) return { slides: all[0]?.slides ?? [], notes: all[0]?.notes ?? [], drawn: true };
+  const names = (set: typeof all) => listed(set.map((x) => x.id));
+  return { slides: [], drawn: false, notes: sets.flatMap((set) => set[0]!.notes.map((n) => ({ ...n, more: [], text: `On ${names(set)} only: ${n.text} They're drawn on the slide positions sheet.` }))) };
 }
 
 /** A rectangular hole's corner radius, from the straight run along its longer side. */
@@ -1520,7 +1614,7 @@ function sheetWords(row: CutRow, d: DeriveResult, sheet: number): PartSheetText 
     cut: `Cut to ${fmt(row.length_mm)} long × ${fmt(row.width_mm)} wide × ${fmt(row.thickness_mm)} thick`,
     material: `${row.material_name}${row.grain ? ", grain along the length" : ""}`,
     views: { face: sideName(part, looks.face), edge: sideName(part, looks.edge), end: sideName(part, looks.end) },
-    notes: [...numbered(f, d).map((g) => noteText(f, g, d)), ...(shape ? shapeNotes(f, shape).map((x) => x.text) : []), ...recessNotes(f, recessesInFrame(f)).map((x) => x.text), ...(bevels ? bevelNotes(f, bevels.all).map((x) => x.text) : [])],
+    notes: [...numbered(f, d).map((g) => noteText(f, g, d)), ...(shape ? shapeNotes(f, shape).map((x) => x.text) : []), ...recessNotes(f, recessesInFrame(f)).map((x) => x.text), ...slideScrews(row, d).notes.map((x) => x.text), ...(bevels ? bevelNotes(f, bevels.all).map((x) => x.text) : [])],
     reference: referenceText(f),
     positions: positionsText(f),
   };
@@ -1755,9 +1849,10 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, notesAt: NotesAt 
   const shape = shapeInFrame(f);
   const recesses = recessesInFrame(f);
   // No view shows how deep a recess goes in figures, so its sheet always has its notes.
-  if (recesses.length && !withNotes) return partSheet(row, d, paper, "under");
+  const screws = slideScrews(row, d);
+  if ((recesses.length || screws.notes.length) && !withNotes) return partSheet(row, d, paper, "under");
   const bevels = bevelsInFrame(f);
-  const shaped = [...(shape ? shapeNotes(f, shape) : []), ...recessNotes(f, recesses), ...(bevels ? bevelNotes(f, bevels.all) : [])];
+  const shaped = [...(shape ? shapeNotes(f, shape) : []), ...recessNotes(f, recesses), ...screws.notes, ...(bevels ? bevelNotes(f, bevels.all) : [])] as ShapeNote[];
   // They're left off unless asked, which leaves their room to the details. A part with nothing to cut still says so.
   const notes = notesAt === "under" || notesAt === "beside" ? words.notes : [];
   const plain = !words.notes.length;
@@ -2040,6 +2135,18 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, notesAt: NotesAt 
     pen.rect(...rectOf(edge(x0, h.z[0]), edge(x1, h.z[1])), { stroke_mm: FINE, dashed: true });
     pen.rect(...rectOf(end(h.z[0], y0), end(h.z[1], y1)), { stroke_mm: FINE, dashed: true });
   }
+  // A slide's screw holes, a cross through a dot, or an open one for its extras. Dashed when they're in the far face.
+  for (const sl of screws.slides) {
+    const shows = sl.face === looks.face;
+    for (const [q, extra] of [...sl.holes.map((q) => [q, false] as const), ...sl.more.map((q) => [q, true] as const)]) {
+      const [x, y] = face(q[0], q[1]);
+      pen.circle(x, y, 0.6, shows ? { stroke_mm: THIN, fill: extra ? "#ffffff" : "#000000" } : { stroke_mm: FINE, dashed: true });
+      if (!extra) {
+        pen.line(x - 1.3, y, x + 1.3, y, FINE);
+        pen.line(x, y - 1.3, x, y + 1.3, FINE);
+      }
+    }
+  }
   for (const h of holes) {
     const r = Math.max(0.6, h.m.diameter_mm ?? 4) / 2 / s;
     const shows = h.m.face === (h.drill === 2 ? looks.face : h.drill === 1 ? looks.edge : looks.end);
@@ -2070,7 +2177,8 @@ function partSheet(row: CutRow, d: DeriveResult, paper: Paper, notesAt: NotesAt 
         return { n: k + 1, at: face(...(first ? ([first[0], first[1]] as P) : centreOnFace(boxInFrame(f, m.region)))) };
       }),
     ),
-    ...shaped.map((x, k) => ({ n: groups.length + k + 1, at: face(x.at[0], x.at[1]) })),
+    // A note for holes on the row's other parts points nowhere on this drawing.
+    ...shaped.flatMap((x, k) => (!screws.drawn && screws.notes.includes(x) ? [] : [x.at, ...(x.more ?? [])].map((q) => ({ n: groups.length + k + 1, at: face(q[0], q[1]) })))),
   ];
 
   // Overall sizes, then the machining chains nearer the views.
@@ -2472,7 +2580,7 @@ function cutListSheets(list: CutList, d: DeriveResult, paper: Paper, sheetOf: Ma
     const part = d.byId.get(r.parts[0]!);
     for (const m of part?.machining ?? []) counts.set(m.label, (counts.get(m.label) ?? 0) + 1);
     for (const _ of part?.profile?.bevels ?? []) counts.set("bevel", (counts.get("bevel") ?? 0) + 1);
-    for (const _ of part?.profile?.recesses ?? []) counts.set("recess", (counts.get("recess") ?? 0) + 1);
+    for (const c of part?.profile?.recesses ?? []) ((k) => counts.set(k, (counts.get(k) ?? 0) + 1))(isDrilled(c) ? "drilled hole" : "recess");
     return [...counts].map(([label, n]) => (n > 1 ? `${label} ×${n}` : label)).join(", ");
   };
   const parts = list.rows.reduce((s, r) => s + r.qty, 0);
@@ -2561,6 +2669,41 @@ export function drillingList(design: Design, d: DeriveResult, list: CutList = cu
       };
       byKind.set(key, r);
       out.push(r);
+    }
+    for (const set of groupsOf(
+      recessesInFrame(f).filter((h) => isDrilled(h.recess)),
+      (h) => JSON.stringify([h.recess.side, roundCut(h.recess.depth_mm), roundCut(h.circle!.diameter_mm), h.recess.note ?? "", !!h.recess.after_glue]),
+    )) {
+      const r = set[0]!.recess;
+      out.push({
+        row: row.row,
+        part: row.name,
+        qty: row.qty,
+        holes: r.after_glue ? "holes, once the glue is dry" : "holes",
+        with: noteSentence(r.note).replace(/\.$/, ""),
+        count: set.length,
+        diameter_mm: roundCut(set[0]!.circle!.diameter_mm),
+        depth_mm: roundCut(r.depth_mm),
+        through: false,
+        face: sideName(part, r.side),
+        centres: set.map((h) => h.circle!.centre).sort((a, b) => a[0] - b[0] || fromEdge(f, a[1]) - fromEdge(f, b[1])).map((c) => centreText(f, 2, [c[0], c[1], 0])),
+      });
+    }
+    // Sides cut alike share a row but not their slides, so each part that differs has its own line.
+    const screws = groupsOf(
+      row.parts.map((id) => ({ id, f: frameOf(d.byId.get(id)!, d) })).map((x) => ({ ...x, slides: slideHoles(x.f, d) })).filter((x) => x.slides.length),
+      (x) => JSON.stringify([x.slides, x.f.ref.edge, x.f.L]),
+    );
+    for (const same of screws) {
+      const { f: on, slides } = same[0]!;
+      const alike = measuredAlike(on, f);
+      for (const bySlide of groupsOf(slides, (s) => JSON.stringify([s.slide, s.face]))) {
+        const push = (at: P[], holes: string) =>
+          at.length &&
+          out.push({ row: row.row, part: same.length < row.parts.length ? `${row.name} (${same.map((x) => x.id).join(", ")})` : row.name, qty: same.length, holes, with: bySlide[0]!.slide, count: at.length, diameter_mm: null, depth_mm: null, through: false, face: sideName(on.part, bySlide[0]!.face), centres: at.map((c) => centreText(on, 2, [c[0], c[1], 0])).map((t) => (alike ? t : ownEdges(on, t))) });
+        push(bySlide.flatMap((s) => s.holes), "slide screw holes");
+        push(bySlide.flatMap((s) => s.more), `extra slide screw holes, ${bySlide[0]!.when}`);
+      }
     }
   }
   return out;
@@ -2657,12 +2800,12 @@ function dominoSheets(rows: DominoRow[], paper: Paper, sheetOf: Map<number, numb
 
 function drillingSheets(rows: DrillRow[], paper: Paper, sheetOf: Map<number, number>): Sheet[] {
   if (!rows.length) return [];
-  const depth = (r: DrillRow) => (r.through ? "through" : r.holes === "pocket holes" ? "set by jig" : num(r.depth_mm));
+  const depth = (r: DrillRow) => (r.through ? "through" : r.holes === "pocket holes" ? "set by jig" : r.depth_mm === null ? "to suit screw" : num(r.depth_mm));
   return tableSheets(
     "drilling",
     "Drilling list",
     [
-      "Every screw, dowel and pocket hole, from each part's machining. Sizes are in mm, to 0.1 mm as in the cut list.",
+      "Every blind hole up to 15 mm across, and every screw, dowel and pocket hole. A Domino's mortises are on a list of their own. Sizes are in mm, to 0.1 mm as in the cut list.",
       sheetOf.size ? "Centres are measured as on each part's sheet: along from the end it names, and from its face edge and face side." : "Centres are measured along, and from each part's face edge and face side. The part drawings show which end along is from.",
     ],
     [
@@ -2686,7 +2829,7 @@ function drillingSheets(rows: DrillRow[], paper: Paper, sheetOf: Map<number, num
       r.with,
       String(r.count),
       String(r.count * r.qty),
-      num(r.diameter_mm),
+      r.diameter_mm === null ? "" : num(r.diameter_mm),
       depth(r),
       r.face,
       r.centres.join("; "),
@@ -2855,6 +2998,35 @@ function assemblySheets(design: Design, d: DeriveResult, paper: Paper, alone: bo
       true,
     ),
   ];
+}
+
+/** What to cut and drill while the parts are flat, and what waits for the dry fit or for the glue. */
+function stageSheets(d: DeriveResult, list: CutList, paper: Paper, sheetOf: Map<number, number>): Sheet[] {
+  const all = workStages(d, list);
+  if (!all) return [];
+  const rows = (when: string, set: typeof all.flat) => set.map((r, i) => [i ? "" : when, `${r.row}. ${r.name}${r.qty > 1 ? ` × ${r.qty}` : ""}`, String(sheetOf.get(r.row) ?? ""), r.jobs.length ? `${r.jobs.join(". ")}${/[.!?…]$/.test(r.jobs.at(-1)!) ? "" : "."}` : "Cut to size. Nothing to machine."]);
+  return tableSheets(
+    "before glue",
+    "Before you glue",
+    [
+      `Do the work in this order. ${sheetOf.size ? "Each part's own sheet has the sizes." : "The part drawings have the sizes."}`,
+      "Measure each material's real thickness first. If it isn't what the design says, change it there and print again, since sizes and slots follow from it.",
+    ],
+    [
+      { head: "When", weight: 30 },
+      { head: "Part", weight: 38 },
+      { head: "Sheet", weight: 7, align: "end" },
+      { head: "Cut and drill", weight: 100 },
+    ],
+    [
+      ...rows("1. While they're flat", all.flat),
+      ["2. Together, dry", "All of those", "", `Put them together with no glue, and check it's square.${all.measured.length ? " Measure each opening. If one isn't the size in the design, change the design before you cut the parts that go in it." : ""}`],
+      ...rows("3. Once you've measured", all.measured),
+      ...(all.glued.length ? rows(`${all.measured.length ? 4 : 3}. Once the glue is dry`, all.glued) : []),
+    ],
+    paper,
+    true,
+  );
 }
 
 /** What's said of each slide, once for all those it's the same for, with their names. */
@@ -3455,7 +3627,7 @@ export function workshopDrawings(design: Design, d: DeriveResult, opts: DrawingO
     ...(lists ? cutListSheets(list, d, paper, sheetOf, layout) : []),
     ...plan,
     ...(lists ? [...drillingSheets(drillingList(design, d, list), paper, sheetOf), ...dominoSheets(dominoList(design, d, list), paper, sheetOf), ...hardwareSheets(list, fixingsList(design, d), paper)] : []),
-    ...(has("assembly") ? [...assemblySheets(design, d, paper, !has("parts") && !lists && !plan.length), ...slideSheets(d, paper)] : []),
+    ...(has("assembly") ? [...stageSheets(d, list, paper, sheetOf), ...assemblySheets(design, d, paper, !has("parts") && !lists && !plan.length), ...slideSheets(d, paper)] : []),
   ];
   sheets.forEach((s, i) => frame(s, design.name, date, i + 1, sheets.length));
   return sheets;

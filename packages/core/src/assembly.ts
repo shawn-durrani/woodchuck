@@ -69,6 +69,15 @@ const STARTS = 12;
 const FROM: Record<string, string> = { "x+": "right", "x-": "left", "y+": "above", "y-": "below", "z+": "front", "z-": "back" };
 const fromSide = (w: Way) => ((s) => (w.axis === "y" ? `from ${s}` : `from the ${s}`))(FROM[wayKey(w)]!);
 
+/** Parts that only rest in the piece, such as a shelf on pins: no joint or fixing holds them. */
+export function looseParts(d: DeriveResult): string[] {
+  const held = new Set([
+    ...d.joints.flatMap((j) => [j.host, j.guest]),
+    ...d.hardware.filter((h) => !RESTS_ON.test(`${h.kind} ${h.name}`.replace(/_/g, " "))).flatMap((h) => (new Set(h.connects).size > 1 ? h.connects : [])),
+  ]);
+  return d.parts.filter((p) => !p.broken && !p.decor && !held.has(p.id) && !isRunner(p)).map((p) => p.id);
+}
+
 const hull = (boxes: Box[]): Box => ({
   min: [0, 1, 2].map((k) => Math.min(...boxes.map((b) => b.min[k]!))) as Vec3,
   max: [0, 1, 2].map((k) => Math.max(...boxes.map((b) => b.max[k]!))) as Vec3,
@@ -400,6 +409,15 @@ export function assemblyOrder(design: Design, d: DeriveResult): Assembly | null 
       steps.push({ text: `Add ${u.name}${from}.`, how, parts: u.parts.map((p) => p.id) });
       kinds.push(kind);
     }
+    // Holes that wait for the glue, in the build that makes the part's last joint.
+    const joinedIn = (p: DerivedPart, among: DerivedPart[]) =>
+      d.joints
+        .flatMap((j) => (j.host === p.id ? [j.guest] : j.guest === p.id ? [j.host] : []))
+        .every((id) => among.some((q) => q.id === id) || (d.byId.get(id)?.broken ?? true));
+    const here = units.flatMap((u) => u.parts);
+    const due = units.flatMap((u) => u.parts.filter((p) => p.profile?.recesses?.some((r) => r.after_glue) && joinedIn(p, here) && !(u.parts.length > 1 && joinedIn(p, u.parts))));
+    const last = [...new Set(due.map(nameOf))];
+    if (last.length) steps.push({ text: `Once the glue is dry, drill ${listed(last)}.`, how: [`${last.length > 1 ? "Their sheets say" : "Its sheet says"} which holes wait for the glue.`], parts: [] });
     builds.push({ name, make: 1, parts, steps: steps.map((s) => ({ n: 0, ...s })), key: key(steps.map((s) => [s.text, s.how])) });
   };
 

@@ -111,7 +111,7 @@ describe("the cut tools", () => {
     expect(tool("set_edge_cut").description).toMatch(/^Slope, taper or chamfer an edge of a panel/);
     expect(Object.keys(tool("set_edge_cut").input_schema.properties!)).toEqual(["id", "cut", "edge", "start", "end", "start_along", "end_along", "note"]);
     expect(tool("set_edge_cut").input_schema.required).toEqual(["id", "cut", "edge", "start", "end"]);
-    expect(Object.keys(tool("set_cutout").input_schema.properties!)).toEqual(["id", "cut", "shape", "x", "y", "z", "radius", "centre", "diameter", "depth", "side", "note"]);
+    expect(Object.keys(tool("set_cutout").input_schema.properties!)).toEqual(["id", "cut", "shape", "x", "y", "z", "radius", "centre", "diameter", "depth", "side", "after_glue", "note"]);
     expect(tool("set_cutout").input_schema.required).toEqual(["id", "cut", "shape"]);
     expect(tool("set_edge_bevel").description).toMatch(/^Bevel an edge of a panel/);
     expect(Object.keys(tool("set_edge_bevel").input_schema.properties!)).toEqual(["id", "cut", "edge", "side", "across", "down", "note"]);
