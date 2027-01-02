@@ -434,12 +434,14 @@ export function App() {
   // Claude drives the screen you'd use: the same tabs, picks and camera you
   // would, until you touch anything.
   const follow = useFollow(state, { selection, faces }, {
-    openTab: (t, make) => {
+    openTab: (t, make, live) => {
+      if (live && !full) shell.followMoves();
       setTab(t);
       setAllPage(null);
       if (make) setMakeView(make);
       if (!full) setRightOpen(true);
     },
+    ended: (played) => shell.followEnded(played),
     pick: (ids) => {
       setFaces([]);
       setSelection(ids);
@@ -452,6 +454,11 @@ export function App() {
     frame: (box) => !(photoOn === "on" && state?.backdrop) && setFrame((f) => ({ box, key: (f?.key ?? 0) + 1 })),
     note,
   });
+  /** Claude opened a tab itself while you follow it, so the phone goes back to where its sheet was. */
+  const claudeOpens = useRef(() => {});
+  claudeOpens.current = () => {
+    if (follow.isLive() && !full) shell.followMoves();
+  };
 
   // Another chat can ask to see the window. Each request gets its pictures, or none, so it never waits long.
   useEffect(() => {
@@ -554,6 +561,11 @@ export function App() {
         setAllPage(null);
       }
       if (routed.panel) setRightOpen(true);
+      // A tab another chat opens stays open on a phone. One Claude opens in its own turn, as for Print, is part of following it, so the phone goes back after.
+      if (routed.tab || routed.panel) {
+        if (!(v.from === "Claude" && stateRef.current?.busy)) shell.followForget();
+        else claudeOpens.current();
+      }
       if (effects.print) setPrinting(effects.print === "close" ? null : [...effects.print]);
       if (routed.ghost) setGhostPref(routed.ghost);
       if (routed.drawer === "close") setSlots(NO_SLOTS);

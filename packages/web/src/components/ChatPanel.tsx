@@ -16,6 +16,7 @@ import type { Drawer } from "./PreviewDrawer";
 import { showInChat, WaitingBar } from "./WaitingBar";
 import { JOINT_LIBRARY } from "@woodchuck/core";
 import { RichText } from "../richText";
+import { replyId, SETTLE_MS, SHOW_REPLY } from "../phone";
 import { partNamer, pinsLine, selectionLine } from "../names";
 import { changeLine, isUndone } from "../signals";
 import { duringNote, foldLine, foldTurns, joinYourEdits, latestStep, notYetRead, turnTime, type Folded, type Row } from "../fold";
@@ -274,6 +275,39 @@ export function ChatPanel({
     return () => keep.disconnect();
   }, []);
 
+  // A phone coming back to the chat once Claude has finished shows where its last reply starts.
+  const chatNow = useRef(state.chat);
+  chatNow.current = state.chat;
+  useEffect(() => {
+    let settled: ReturnType<typeof setTimeout> | undefined;
+    const el = log.current;
+    // A scroll of your own, before the jump, keeps the chat where you put it.
+    const HANDS = ["pointerdown", "wheel", "touchmove"] as const;
+    const yours = () => clearTimeout(settled);
+    for (const type of HANDS) el?.addEventListener(type, yours, { passive: true });
+    const show = () => {
+      // Growing the log mustn't drag it to the end first.
+      atEnd.current = false;
+      clearTimeout(settled);
+      settled = setTimeout(() => {
+        if (!el) return;
+        const id = replyId(chatNow.current);
+        const reply = id ? document.getElementById(`chat-${id}`) : null;
+        // The list of earlier previews stays at the top of the log, over what's under it.
+        const over = el.querySelector<HTMLElement>(".preview-jump")?.offsetHeight ?? 0;
+        if (reply) el.scrollTop += reply.getBoundingClientRect().top - el.getBoundingClientRect().top - over - 8;
+        else el.scrollTop = el.scrollHeight;
+        atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+      }, SETTLE_MS);
+    };
+    window.addEventListener(SHOW_REPLY, show);
+    return () => {
+      window.removeEventListener(SHOW_REPLY, show);
+      for (const type of HANDS) el?.removeEventListener(type, yours);
+      clearTimeout(settled);
+    };
+  }, []);
+
   /** Sends a reply. Only words from the chat box clear it, so a button never throws away what you were typing. */
   const send = async (reply: Reply, fromBox: boolean) => {
     setError(null);
@@ -513,7 +547,7 @@ export function ChatPanel({
               return renderSaid(c);
             case "assistant":
               return (
-                <div key={c.id} className="msg assistant">
+                <div key={c.id} id={`chat-${c.id}`} className="msg assistant">
                   <RichText text={c.text} />
                   {c.streaming && <span className="cursor">▍</span>}
                 </div>

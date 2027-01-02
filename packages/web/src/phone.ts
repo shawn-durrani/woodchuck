@@ -8,6 +8,7 @@
 // the tests can hold it.
 
 import type { ReadyReport } from "@woodchuck/core";
+import type { ChatItem } from "./api";
 import { claudeWords, type ClaudeNow } from "./ready";
 import type { Tab } from "./tabs";
 
@@ -143,6 +144,53 @@ export function stripBottom(s: Sheet, peek: number, screen: number, head: number
 export const toolbarShown = (s: Sheet): boolean => s.mode === "peek" || (s.mode === "panels" && !s.tall);
 
 /**
+ * The sheet once following Claude has played out, having moved it, or null
+ * to leave it. It goes back to the chat, where the answer is. from is the
+ * sheet as it was before following's first move, and putDown says you'd
+ * put it down yourself, so it goes down again. A sheet that no longer
+ * shows the panels has moved since, and stays as it is.
+ */
+export function afterFollowing(from: Sheet, now: Sheet, putDown: boolean): Sheet | null {
+  if (now.mode !== "panels") return null;
+  if (from.mode === "peek" && putDown) return PEEK;
+  return { mode: "chat", tall: from.mode === "chat" && from.tall };
+}
+
+/**
+ * What a phone remembers while following Claude drives the sheet: the sheet
+ * as it was before the first move, and whether you'd put it down. forget
+ * is for a move that isn't following's, such as a tab another chat opens.
+ * ended gives the sheet to go to, or null to leave it.
+ */
+export function followMemory() {
+  let from: Sheet | null = null;
+  let putDown = false;
+  return {
+    /** Following is about to move the screen. */
+    moves: (now: Sheet): void => void (from ??= now),
+    /** You moved the sheet yourself. */
+    yours: (s: Sheet): void => void (putDown = s.mode === "peek"),
+    forget: (): void => void (from = null),
+    ended(played: boolean, now: Sheet): Sheet | null {
+      const was = from;
+      from = null;
+      return played && was ? afterFollowing(was, now, putDown) : null;
+    },
+  };
+}
+
+/** The chat line where Claude's last reply starts: the last thing it wrote since your message began the turn. Null if it wrote nothing, or an error came after it, so the chat goes to its end. */
+export function replyId(chat: ChatItem[]): string | null {
+  for (let i = chat.length - 1; i >= 0; i--) {
+    const c = chat[i]!;
+    if (c.kind === "assistant") return c.id;
+    if (c.kind === "error") return null;
+    if (c.kind === "user" && (!c.during || c.taken === "turn")) return null;
+  }
+  return null;
+}
+
+/**
  * The words on the status pill, and its colour. A phone has room for the
  * worst count only, and Check says the rest. It's never green while Claude
  * is working or waiting for an answer, since either can change the design.
@@ -183,6 +231,12 @@ export function undoNote(was: UndoSeen | null, now: UndoSeen): { undone: string 
   if (now.redo < was.redo || now.history > was.history) return "clear";
   return null;
 }
+
+/** The event that asks the chat to show the start of Claude's last reply, once the sheet has settled. */
+export const SHOW_REPLY = "woodchuck:show-reply";
+
+/** How long the sheet's height takes to settle, a little over its transition in styles.css. */
+export const SETTLE_MS = 320;
 
 /** The event "show in chat" sends, so a phone opens the chat sheet before the card scrolls into view. */
 export const SHOW_IN_CHAT = "woodchuck:show-in-chat";

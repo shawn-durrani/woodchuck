@@ -10,13 +10,16 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
+  afterFollowing,
   follow,
+  followMemory,
   layoutFor,
   MIN_BODY,
   openFor,
   PEEK,
   PHONE_MAX,
   PHONE_QUERY,
+  replyId,
   SHARES,
   sheetHeight,
   snapAt,
@@ -33,6 +36,7 @@ import {
   type Sheet,
   type Watched,
 } from "../src/phone.js";
+import { endTurn, IDLE, movesFor, push, startLive, tick, touch, type Follow } from "../src/following.js";
 import { NO_TOUCH_BOX, touchBox, type FingerEvent, type TouchBox } from "../src/select.js";
 import { compactToolbar, type ToolbarState } from "../src/toolbar.js";
 import { Toolbar, type ToolbarActions } from "../src/components/Toolbar.js";
@@ -452,6 +456,146 @@ describe("a phone's controls are a finger's size", () => {
 
   it("keeps the page from scrolling sideways", () => {
     expect(block).toMatch(/html,\s*body \{\s*overflow-x: hidden;/);
+  });
+});
+
+describe("the sheet once Claude has finished", () => {
+  const PANELS: Sheet = { mode: "panels", tall: false };
+  const CHAT: Sheet = { mode: "chat", tall: false };
+
+  it("goes back to the chat at the height it was", () => {
+    expect(afterFollowing(CHAT, PANELS, false)).toEqual(CHAT);
+    expect(afterFollowing({ mode: "chat", tall: true }, PANELS, false)).toEqual({ mode: "chat", tall: true });
+    // Make opens tall, and the chat still comes back at its own height.
+    expect(afterFollowing(CHAT, { mode: "panels", tall: true }, false)).toEqual(CHAT);
+    // You answered from the tabs, or never opened the sheet at all.
+    expect(afterFollowing(PANELS, PANELS, false)).toEqual(CHAT);
+    expect(afterFollowing(PEEK, PANELS, false)).toEqual(CHAT);
+  });
+
+  it("goes down again if you'd put it down", () => {
+    expect(afterFollowing(PEEK, PANELS, true)).toEqual(PEEK);
+  });
+
+  it("leaves a sheet that has moved since", () => {
+    expect(afterFollowing(CHAT, CHAT, false)).toBeNull();
+    expect(afterFollowing(CHAT, PEEK, false)).toBeNull();
+  });
+
+  it("finds where Claude's last reply starts, in this turn only", () => {
+    const you = (id: string, more: object = {}) => ({ id, kind: "user" as const, text: "Lower the seat", selection: [], ...more });
+    const said = (id: string) => ({ id, kind: "assistant" as const, text: "Done." });
+    const tool = { id: "t1", kind: "tool" as const, name: "set_params", summary: "Set Seat height", is_error: false };
+    expect(replyId([you("u1"), said("a1"), tool, said("a2")])).toBe("a2");
+    // A message sent while Claude worked is part of the turn.
+    expect(replyId([you("u1"), said("a1"), you("u2", { during: true, taken: "step" }), tool])).toBe("a1");
+    expect(replyId([you("u1"), said("a1"), you("u2"), tool])).toBeNull();
+    expect(replyId([])).toBeNull();
+    // An error after the reply is at the chat's end, which is where to go.
+    expect(replyId([you("u1"), said("a1"), { id: "e1", kind: "error" as const, text: "Something went wrong.", at: "" }])).toBeNull();
+  });
+});
+
+describe("a whole turn followed on a phone", () => {
+  const CHAT: Sheet = { mode: "chat", tall: false };
+  const step = { tool: "set_param", area: "sizes" as const, param: "seat_height" };
+
+  /** Runs a turn the way useFollow and the phone shell do, with what happens between its last step and its end. */
+  function turn(start: Sheet, between: (m: ReturnType<typeof followMemory>, f: Follow) => Follow = (_, f) => f) {
+    const memory = followMemory();
+    memory.yours(start);
+    let sheet = start;
+    let f = push(startLive(IDLE), step, 0);
+    const moves = movesFor(f, null)!;
+    memory.moves(sheet);
+    const watched: Watched = { chat: sheet.mode === "chat", panels: false, tab: "edit", picked: "", page: false };
+    sheet = follow(sheet, watched, { ...watched, chat: false, panels: true, tab: moves.tab });
+    expect(sheet.mode).toBe("panels");
+    f = between(memory, endTurn(f, 1000));
+    f = tick(f, 1_000_000);
+    expect(f.on).toBe(false);
+    return memory.ended(!!f.played, sheet);
+  }
+
+  it("goes back to the chat once following has played out", () => {
+    expect(turn(CHAT)).toEqual(CHAT);
+  });
+
+  it("stays put after a touch, or once another chat has opened a tab", () => {
+    expect(turn(CHAT, (_, f) => touch(f))).toBeNull();
+    expect(turn(CHAT, (m, f) => (m.forget(), f))).toBeNull();
+  });
+
+  it("goes down again from a sheet you'd put down", () => {
+    expect(turn(PEEK)).toEqual(PEEK);
+  });
+
+  it("gives nothing back twice, or for a turn that moved nothing", () => {
+    const memory = followMemory();
+    const panels: Sheet = { mode: "panels", tall: false };
+    expect(memory.ended(true, panels)).toBeNull();
+    memory.moves(CHAT);
+    expect(memory.ended(true, panels)).toEqual(CHAT);
+    expect(memory.ended(true, panels)).toBeNull();
+  });
+});
+
+// The tests run without a page, so these read that each part is still plugged into the next.
+describe("following's wiring to the phone's sheet", () => {
+  const app = read("../src/App.tsx");
+  const chat = read("../src/components/ChatPanel.tsx");
+  const hook = read("../src/useFollow.ts");
+  const shell = read("../src/components/PhoneShell.tsx");
+
+  it("tells the sheet when following moves the screen, and when it ends", () => {
+    expect(app).toMatch(/if \(live && !full\) shell\.followMoves\(\);/);
+    expect(app).toMatch(/ended: \(played\) => shell\.followEnded\(played\),/);
+    expect(app).toMatch(/if \(!\(v\.from === "Claude" && stateRef\.current\?\.busy\)\) shell\.followForget\(\);\s+else claudeOpens\.current\(\);/);
+    expect(app).toMatch(/if \(follow\.isLive\(\) && !full\) shell\.followMoves\(\);/);
+    expect(shell).toMatch(/setSheet\(back\);\s+if \(back\.mode === "chat"\) dispatchEvent/);
+    expect(hook).toMatch(/movesRef\.current\.openTab\(m\.tab, m\.make, fRef\.current\.mode === "live"\)/);
+    expect(hook).toMatch(/movesRef\.current\.ended\(!!f\.played\)/);
+    expect(shell).toMatch(/memory\.ended\(played, now\.current\)/);
+  });
+
+  it("has the chat show where the reply starts, unless you scroll first", () => {
+    expect(shell).toMatch(/dispatchEvent\(new Event\(SHOW_REPLY\)\)/);
+    expect(chat).toMatch(/window\.addEventListener\(SHOW_REPLY, show\)/);
+    expect(chat).toMatch(/replyId\(chatNow\.current\)/);
+    expect(chat).toMatch(/\["pointerdown", "wheel", "touchmove"\]/);
+  });
+
+  it("counts a dialog taking the focus as no touch, and keeps one steady clock", () => {
+    expect(hook).toMatch(/e\.type === "focusin" && t\?\.closest\('dialog, \[role="dialog"\]'\)\) return;/);
+    expect(hook).not.toMatch(/Date\.now/);
+  });
+});
+
+describe("a waiting question on a phone", () => {
+  const css = read("../src/styles.css");
+  const rule = css.match(/\.app\.phone \.waiting-summary \{([^}]*)\}/)![1]!;
+
+  it("is never cut to two lines, and a long one scrolls over its buttons", () => {
+    expect(rule).not.toMatch(/line-clamp/);
+    expect(rule).toMatch(/overflow-y: auto;/);
+    // Short enough on a 568 px phone to leave two buttons in the bar's half of the screen.
+    expect(rule).toMatch(/max-height: clamp\(88px, 100dvh - 580px - var\(--phone-kb\), 240px\);/);
+  });
+
+  it("gives way to the keyboard, so the chat box stays above it", () => {
+    const bar = css.match(/\.app\.phone \.waiting-bar \{([^}]*)\}/)![1]!;
+    expect(bar).toMatch(/flex-shrink: 1;/);
+    expect(bar).toMatch(/min-height: 0;/);
+  });
+
+  it("gives more than two options more of the room, and keeps three lines of the question", () => {
+    const many = css.match(/\.wait-question:has\(\.waiting-actions > :nth-child\(3\)\) \.waiting-summary \{\s*max-height: clamp\((\d+)px/)!;
+    // Three lines of 15 px type at 1.3.
+    expect(Number(many[1])).toBeGreaterThanOrEqual(3 * 15 * 1.3);
+  });
+
+  it("keeps a suggested change's buttons in sight under its lists", () => {
+    expect(css).toMatch(/\.app\.phone \.wait-preview \.waiting-actions \{[^}]*position: sticky;/);
   });
 });
 

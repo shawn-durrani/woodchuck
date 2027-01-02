@@ -286,6 +286,14 @@ describe("following tab by tab", () => {
     expect(f.shown!.moved).toEqual(["seat", "leg_fl"]);
   });
 
+  it("says whether it played out or you stopped it", () => {
+    const done = endTurn(push(startLive(IDLE), setSeat, 0), 5000);
+    expect(tick(done, 5000 + LINGER_MS).played).toBe(true);
+    expect(touch(done).played).toBeUndefined();
+    // The next turn starts afresh.
+    expect(startLive(tick(done, 5000 + LINGER_MS)).played).toBeUndefined();
+  });
+
   it("lingers on the last stop after Claude's turn, then lets go", () => {
     let f = push(startLive(IDLE), setSeat, 0);
     expect(chipFor(f)).toBe("live");

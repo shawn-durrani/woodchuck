@@ -34,8 +34,10 @@ import type { MakeView, Tab } from "./tabs";
 
 /** How following moves the screen: the same calls the app's own controls make. */
 export interface FollowMoves {
-  /** Opens a side panel tab, with Make's switch, as a click on the tab does, and opens the panel. */
-  openTab: (tab: Tab, make?: MakeView) => void;
+  /** Opens a side panel tab, with Make's switch, as a click on the tab does, and opens the panel. live is set while following Claude's own turn. */
+  openTab: (tab: Tab, make?: MakeView, live?: boolean) => void;
+  /** Following Claude's turn has ended: played out, or stopped. */
+  ended: (played: boolean) => void;
   /** Picks parts, as a click on them does. */
   pick: (ids: string[]) => void;
   /** Gives back the parts and faces you had picked before following picked its own. */
@@ -154,7 +156,7 @@ export function useFollow(state: ServerState | null, picked: Picked, moves: Foll
       if (was) setF((g) => touch(g));
       return;
     }
-    const now = Date.now();
+    const now = performance.now();
     const fresh = lines.filter((c) => !handled.current.has(c.id));
     for (const c of fresh) handled.current.add(c.id);
     // A turn begins with your message, or when the server says Claude is busy, whichever this window sees first.
@@ -196,7 +198,7 @@ export function useFollow(state: ServerState | null, picked: Picked, moves: Foll
   useEffect(() => {
     const at = nextAt(f);
     if (at === null) return;
-    const t = setTimeout(() => setF((g) => tick(g, Date.now())), Math.max(0, at - Date.now()) + 10);
+    const t = setTimeout(() => setF((g) => tick(g, performance.now())), Math.max(0, at - performance.now()) + 10);
     return () => clearTimeout(t);
   }, [f]);
 
@@ -220,6 +222,8 @@ export function useFollow(state: ServerState | null, picked: Picked, moves: Foll
       const t = e.target instanceof Element ? e.target : null;
       if (t?.closest("[data-follow-stop]")) return;
       if (e instanceof KeyboardEvent && MODIFIERS.has(e.key)) return;
+      // A dialog Claude opened, such as Print, takes the focus by itself.
+      if (e.type === "focusin" && t?.closest('dialog, [role="dialog"]')) return;
       if (e.type === "focusin" && t && t === away) {
         away = null;
         return;
@@ -249,8 +253,16 @@ export function useFollow(state: ServerState | null, picked: Picked, moves: Foll
   useEffect(() => {
     const m = movesFor(fRef.current, applied.current);
     applied.current = shownN;
-    if (m) movesRef.current.openTab(m.tab, m.make);
+    if (m) movesRef.current.openTab(m.tab, m.make, fRef.current.mode === "live");
   }, [shownN]);
+
+  // Following Claude's turn ends when its last stop has had its time, or when something stops it.
+  const wasLive = useRef(false);
+  useEffect(() => {
+    const was = wasLive.current;
+    wasLive.current = f.on && f.mode === "live";
+    if (was && !f.on) movesRef.current.ended(!!f.played);
+  }, [f]);
 
   // The parts Claude worked on are picked, as a click on them picks them.
   const pickKey = view ? view.pick.join("\n") : "";
@@ -308,12 +320,14 @@ export function useFollow(state: ServerState | null, picked: Picked, moves: Foll
     chip: chipFor(f),
     /** The stop on screen: its caption, what's lit, picked and framed. */
     view,
+    /** Whether Claude's own turn is being followed right now, and you haven't taken over. */
+    isLive: useCallback(() => fRef.current.on && fRef.current.mode === "live", []),
     /** The chip's stop. */
     stop: useCallback(() => stop(), [stop]),
     /** Show me how: plays a past turn's steps, slowly, tab by tab. */
-    replay: useCallback((places: Place[]) => setF((g) => startReplay(g, places.map(remembered), Date.now())), [remembered]),
+    replay: useCallback((places: Place[]) => setF((g) => startReplay(g, places.map(remembered), performance.now())), [remembered]),
     /** A step's link: opens its tab and lights its control. */
-    showStep: useCallback((place: Place) => setF((g) => showStep(g, remembered(place), Date.now())), [remembered]),
+    showStep: useCallback((place: Place) => setF((g) => showStep(g, remembered(place), performance.now())), [remembered]),
     /** Where a chat line shows, with what this window saw a finish do. */
     placeOf: useCallback((line: ToolLine) => {
       const p = placeOf(line);

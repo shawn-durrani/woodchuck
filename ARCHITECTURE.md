@@ -1141,6 +1141,13 @@ one sheet that slides up from the bottom. The sheet follows the same tab
 and panel state as a wider window. Anything that opens a tab, Claude
 included, opens the sheet there.
 
+When following Claude has moved the sheet and played out, the sheet goes
+back to the chat, at the start of Claude's last reply. If you touched
+anything, or another chat opens a tab, it stays where it is. If you'd put
+it down, it goes down again.
+A waiting question shows in full on a phone, and a long one scrolls over
+its answer buttons.
+
 Between 640 and 1000 px the window keeps the desktop layout, with the
 toolbar folded and the chat starting folded. Tests hold every control on a
 phone to at least 44 px and every field to at least 16 px, and nothing

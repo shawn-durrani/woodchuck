@@ -10,13 +10,16 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ServerState } from "../api";
 import {
   follow,
+  followMemory,
   layoutFor,
   openFor,
   PEEK,
   PHONE_QUERY,
   sameSheet,
+  SETTLE_MS,
   sheetHeight,
   SHOW_IN_CHAT,
+  SHOW_REPLY,
   snapAt,
   stripBottom,
   switched,
@@ -57,12 +60,15 @@ export interface PhoneShell {
   className: string;
   toggle: () => void;
   switchTo: (to: "chat" | "panels") => void;
+  /** Following Claude is about to move the screen. */
+  followMoves: () => void;
+  /** Something else moved the screen, so following has nothing to give back. */
+  followForget: () => void;
+  /** Following has ended, having played out or been stopped. A phone it moved goes back to the chat. */
+  followEnded: (played: boolean) => void;
   /** The handle's drag, in the screen's y. */
   drag: { start: (y: number) => void; move: (y: number) => void; end: () => void; cancel: () => void };
 }
-
-/** How long the sheet's height takes to settle, a little over its transition in styles.css. */
-const SETTLE_MS = 320;
 
 const setVar = (name: string, value: string) => {
   const style = document.documentElement.style;
@@ -98,6 +104,10 @@ export function usePhoneShell(o: {
   const peek = useRef(140);
   const strip = useRef<number | null>(null);
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** What following Claude has to give back. */
+  const [memory] = useState(followMemory);
+  /** Measures the sheet again, once something has watched it. */
+  const remeasure = useRef(() => {});
   const dragging = useRef<{ y: number; from: number; h: number; moved: boolean } | null>(null);
 
   const setSheet = useCallback((s: Sheet) => {
@@ -142,6 +152,15 @@ export function usePhoneShell(o: {
     setVar("--phone-strip", `${target}px`);
   }, []);
 
+  /** Your own move of the sheet. */
+  const move = useCallback(
+    (s: Sheet) => {
+      memory.yours(s);
+      setSheet(s);
+    },
+    [memory, setSheet],
+  );
+
   /** Sets the sheet's height for a sheet, and lets it settle. */
   const placeSheet = useCallback(
     (s: Sheet) => {
@@ -150,6 +169,8 @@ export function usePhoneShell(o: {
       clearTimeout(settling.current);
       settling.current = setTimeout(() => {
         settling.current = undefined;
+        // A waiting bar that came or went as the sheet moved is measured now.
+        remeasure.current();
         placeStrip(true);
       }, SETTLE_MS);
       placeStrip();
@@ -178,10 +199,15 @@ export function usePhoneShell(o: {
         setVar("--phone-panels-bottom", `${Math.round(innerHeight - lr.bottom)}px`);
       }
       if (!dragging.current && !settling.current) {
-        peek.current = Math.round(left.offsetHeight - logH);
-        placeStrip();
+        const h = Math.round(left.offsetHeight - logH);
+        const changed = h !== peek.current;
+        peek.current = h;
+        // A taller waiting bar makes an open sheet taller, so the chat keeps its room over it.
+        if (changed && now.current.mode !== "peek") placeSheet(now.current);
+        else placeStrip();
       }
     };
+    remeasure.current = measure;
     const watch = new ResizeObserver(measure);
     watch.observe(left);
     const log = left.querySelector(".chat-log");
@@ -286,7 +312,7 @@ export function usePhoneShell(o: {
         if (!d) return;
         const s = now.current;
         const next = d.moved ? snapAt({ from: d.from, to: d.h }, s.mode === "panels" ? "panels" : "chat", innerHeight, headBottom(), peek.current) : toggled(s);
-        setSheet(next);
+        move(next);
         // A drag that comes back to where it was still needs its height put back.
         placeSheet(next);
       },
@@ -297,14 +323,28 @@ export function usePhoneShell(o: {
         if (d) placeSheet(now.current);
       },
     }),
-    [placeSheet, setSheet],
+    [placeSheet, move],
   );
 
   return {
     sheet,
     className: `phone sheet-${sheet.mode}${sheet.tall ? " sheet-tall" : ""}${toolbarShown(sheet) ? "" : " toolbar-away"}`,
-    toggle: () => setSheet(toggled(now.current)),
-    switchTo: (to) => setSheet(switched(now.current, to, o.tab)),
+    toggle: () => move(toggled(now.current)),
+    switchTo: (to) => move(switched(now.current, to, o.tab)),
+    followMoves: () => {
+      if (phone) memory.moves(now.current);
+    },
+    followForget: memory.forget,
+    followEnded: (played) => {
+      const back = memory.ended(played, now.current);
+      if (!phone || !back) return;
+      // The panels are about to hide, which would drop the keyboard's place to the page.
+      if (back.mode === "chat" && document.activeElement?.closest(".app > aside.right")) {
+        document.querySelector<HTMLElement>(".sheet-switch button")?.focus({ preventScroll: true });
+      }
+      setSheet(back);
+      if (back.mode === "chat") dispatchEvent(new Event(SHOW_REPLY));
+    },
     drag,
   };
 }
