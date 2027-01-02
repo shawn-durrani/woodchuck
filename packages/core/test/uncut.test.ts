@@ -160,6 +160,9 @@ const checkedDesign = (name: string): Design => {
 describe("checks on designs with no cuts", () => {
   it.each(Object.keys(CHECKS_BEFORE_CUTS))("report the %s example exactly as before cuts reached the checks", (name) => {
     const d = checkedDesign(name);
-    expect(sha(runChecks(d, derive(d)))).toBe(CHECKS_BEFORE_CUTS[name]);
+    // What a comparison needs came later: how far out a problem is, and what it's about, which is in hardware's key too.
+    // The digests leave those out and hold everything else.
+    const report = runChecks(d, derive(d));
+    expect(sha({ ...report, issues: report.issues.map(({ off_by: _off, gauge: _gauge, sizes: _sizes, names: _names, of, ...i }) => ({ ...i, key: of && i.code !== "rule_failed" ? i.key.replace(`:${of}`, ":") : i.key })) })).toBe(CHECKS_BEFORE_CUTS[name]);
   });
 });

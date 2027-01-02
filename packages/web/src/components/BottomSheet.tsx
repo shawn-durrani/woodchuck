@@ -43,8 +43,8 @@ export function SheetBar({ shell }: { shell: PhoneShell }) {
   );
 }
 
-/** "Undone: what it was", with Redo, since a phone's header has room for Undo only. */
-export function UndoneNote({ undone, canRedo, onRedo, onDismiss }: { undone: string; canRedo: boolean; onRedo: () => void; onDismiss: () => void }) {
+/** "Undone: what it was", with Redo, since a phone's header has room for Undo only. Just after a step its buttons rest, so a second click does nothing. */
+export function UndoneNote({ undone, canRedo, resting, onRedo, onDismiss }: { undone: string; canRedo: boolean; resting: boolean; onRedo: () => void; onDismiss: () => void }) {
   return (
     <div className="undone-note" role="status">
       <span className="undone-text" title={undone}>
@@ -53,7 +53,7 @@ export function UndoneNote({ undone, canRedo, onRedo, onDismiss }: { undone: str
       <button
         type="button"
         className="link"
-        disabled={!canRedo}
+        disabled={resting || !canRedo}
         onClick={() => {
           onRedo();
           onDismiss();
@@ -61,7 +61,7 @@ export function UndoneNote({ undone, canRedo, onRedo, onDismiss }: { undone: str
       >
         Redo
       </button>
-      <button type="button" className="link undone-close" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}>
+      <button type="button" className="link undone-close" aria-label="Dismiss" title="Dismiss" disabled={resting} onClick={onDismiss}>
         ×
       </button>
     </div>

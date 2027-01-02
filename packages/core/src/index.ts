@@ -8,6 +8,7 @@ export * from "./recess.js";
 export * from "./outline.js";
 export * from "./mesh.js";
 export * from "./checks.js";
+export * from "./compare.js";
 export * from "./cutlist.js";
 export * from "./layout.js";
 export * from "./ops.js";

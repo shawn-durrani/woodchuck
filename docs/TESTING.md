@@ -560,6 +560,21 @@ The print tool tests hold `open_print` to the sheets asked for, to saying
 so when no window is open, and to never claiming a PDF. They also check
 that nothing Claude is given can make a file.
 
+### What a change did to the problems
+
+The core tests hold what a change did to the problems to real overlaps,
+rules and boards that are too big. A table gives every check an old figure
+and a new one, and holds what the note says for it. A check with no row
+fails. A rule's edits say nothing about the piece, and a part that can't be worked out fixes nothing. A
+hardware name with hostile words in it stays quoted, on one line. The
+server tests hold the note to two changes landing together, to a value
+stepped and taken back, and to an undo. Undo and Redo show only when they'd
+clear the news. They also hold it to an edit in the
+middle of Claude's turn and to a switch of design. Going back to a version
+makes a note when you do it and none when Claude does. They count the checks
+too, at one run a change. The MCP tests hold each reply to the same words,
+and to saying nothing new the second time.
+
 ### The Blender file
 
 The Blender file's tests read the GLB back. They hold every part to its

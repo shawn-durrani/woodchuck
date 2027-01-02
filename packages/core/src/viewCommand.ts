@@ -104,6 +104,8 @@ export interface ViewCommand {
   tab?: SideTab;
   /** Open the Print window with these parts ticked, or close it. */
   print?: DrawingPart[] | "close";
+  /** Put away the note that says what the last changes broke, made worse or fixed. */
+  changeNote?: "close";
   /** Who asked, for the note in the window, such as "Crossband". */
   from?: string;
   /** What to say in the window instead of describing the view change. */
@@ -242,10 +244,12 @@ export function readViewCommand(input: unknown): ViewCommand {
     else if (ticked.length && (o.print as unknown[]).every((p) => (DRAWING_PARTS as readonly unknown[]).includes(p))) c.print = [...ticked];
     else throw new Error(`print must be "close" or a list of what to tick, from ${DRAWING_PARTS.join(", ")}`);
   }
+  const changeNote = oneOf(o.changeNote, ["close"] as const, "changeNote");
+  if (changeNote) c.changeNote = changeNote;
   if (typeof o.from === "string" && o.from.trim()) c.from = o.from.trim().slice(0, 40);
   if (typeof o.note === "string" && o.note.trim()) c.note = o.note.trim().slice(0, 160);
   if (Object.keys(c).filter((k) => k !== "from").length === 0) {
-    throw new Error("Say what to change: mode, look, lighting, stands, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, version, spacingMm, photo, photoLens, photoShadow, blend, fill, select, drawer, tab, print or render");
+    throw new Error("Say what to change: mode, look, lighting, stands, view, fit, turn, zoom, orbit, seeThrough, explode, focusJoint, open, openParts, compare, compareVersions, version, spacingMm, photo, photoLens, photoShadow, blend, fill, select, drawer, tab, print, changeNote or render");
   }
   return c;
 }
@@ -290,6 +294,7 @@ export function describeView(c: ViewCommand, nameOf: (id: string) => string = (i
   if (c.tab) parts.push(`the ${TAB_LABELS[c.tab]} tab open`);
   if (c.print === "close") parts.push("the Print window closed");
   else if (c.print) parts.push("the Print window open");
+  if (c.changeNote) parts.push("the note about the last change put away");
   const said = parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
   if (c.render) return said ? `${said}, then a picture saved` : "a picture saved";
   return said;

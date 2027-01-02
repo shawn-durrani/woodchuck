@@ -195,6 +195,19 @@ export interface DeriveIssue {
   message: string;
   parts: string[];
   trace?: string;
+  /**
+   * How far out it is, for the checks that can say, so a change that makes
+   * it worse shows. In mm, except for a rule, which is in what it compares.
+   */
+  off_by?: number;
+  /** What off_by measures, where a check can measure more than one thing. Two figures compare only when this is the same. */
+  gauge?: string;
+  /** Two plain boxes' overlap along x, y and z, in mm, since it can spread without getting deeper. */
+  sizes?: number[];
+  /** The id of the rule, hardware or size it's about, where its parts don't say. */
+  of?: string;
+  /** Hardware names in the message. They can come from a web page, so a reply to another chat quotes them. */
+  names?: string[];
 }
 
 export interface Derived {
@@ -1284,7 +1297,7 @@ export function derive(design: Design): DeriveResult {
       params[p.name] = { value: v.value, text: v.text };
     } catch (e) {
       params[p.name] = { error: (e as Error).message };
-      issues.push({ severity: "error", code: "param_error", message: `Parameter ${p.name}: ${(e as Error).message}`, parts: [] });
+      issues.push({ severity: "error", code: "param_error", message: `Parameter ${p.name}: ${(e as Error).message}`, parts: [], of: p.name });
     }
   }
 
@@ -1705,7 +1718,7 @@ export function derive(design: Design): DeriveResult {
       try {
         origin = [h.place.x, h.place.y, h.place.z].map((e) => evaluateNumber(e, r.value).value) as Vec3;
       } catch (e) {
-        issues.push({ severity: "error", code: "hardware_error", message: `Hardware ${h.id}: ${(e as Error).message}`, parts: [] });
+        issues.push({ severity: "error", code: "hardware_error", message: `Hardware ${h.id}: ${(e as Error).message}`, parts: [], of: h.id });
       }
     }
     const arr = h.connects.map((id) => r.arrayOf(id)).find((a): a is ArrayPattern => !!a);

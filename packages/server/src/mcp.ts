@@ -148,6 +148,9 @@ async function ask(path: string, body?: Record<string, unknown>): Promise<{ text
   return { text: j.text, ...(j.plan ? { plan: true } : {}) };
 }
 
+/** What a change did to the design's problems, in the app's own words, after what this server says. */
+const withEffect = (said: string, j: { effect?: string }) => text(j.effect ? `${said}\n${j.effect}` : said);
+
 /** Woodchuck's reason for refusing, as one sentence after "Nothing changed." */
 const refusal = (r: { status: number; error?: string }) => text(`Nothing changed. ${String(r.error ?? `Woodchuck answered ${r.status}`).replace(/\.?$/, ".")}`);
 
@@ -157,13 +160,13 @@ const refusal = (r: { status: number; error?: string }) => text(`Nothing changed
  */
 async function historyStep(which: "undo" | "redo", change: number) {
   const r = await fetch(`${BASE}/api/${which}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ change }) });
-  const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean; entry?: { id: number; label: string } | null };
+  const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean; entry?: { id: number; label: string } | null; effect?: string };
   if (!r.ok) return refusal({ status: r.status, ...(j.error ? { error: j.error } : {}) });
   const label = quotedName(j.entry?.label ?? "");
   if (j.already) return text(`Change ${change}, ${label}, is ${which === "undo" ? "undone" : "in the design"} already, so nothing changed.`);
   return which === "undo"
-    ? text(`Undid change ${change}, ${label}. woodchuck_redo with change ${change} puts it back.`)
-    : text(`Redid change ${change}, ${label}. woodchuck_undo with change ${change} takes it out again.`);
+    ? withEffect(`Undid change ${change}, ${label}. woodchuck_redo with change ${change} puts it back.`, j)
+    : withEffect(`Redid change ${change}, ${label}. woodchuck_undo with change ${change} takes it out again.`, j);
 }
 
 export interface DesignRequest {
@@ -524,6 +527,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
           .union([z.literal("close"), z.array(z.enum(DRAWING_PARTS)).min(1)])
           .optional()
           .describe('Open the Print window with these ticked, from plan (the cutting plan), parts (the part drawings), lists (cut, drilling and hardware lists) and assembly (the order to put it together and where the drawer slides go), or "close" to close it. woodchuck_drawings gives the PDF itself'),
+        change_note: z.literal("close").optional().describe("Put away the note over the model that says what the woodworker's last changes broke, made worse or fixed"),
         tab: z
           .enum(SIDE_TABS)
           .optional()
@@ -566,6 +570,7 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
         else if (a.close_drawer) view.drawer = "close";
         if (a.tab) view.tab = a.tab;
         if (a.print) view.print = a.print;
+        if (a.change_note) view.changeNote = a.change_note;
         const r = await fetch(`${BASE}/api/view`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(view) });
         const j = (await r.json()) as { windows?: number; shown?: string; error?: string };
         if (!r.ok) return text(`Woodchuck refused that: ${j.error ?? r.status}`);
@@ -1005,10 +1010,10 @@ export function buildServer(o: { askWaitMs?: number; replyWaitMs?: number } = {}
           return text(`Nothing changed yet. Restoring ${shortSha(v.sha)}, ${quotedName(v.message)}, replaces the whole design with it, as one change the woodworker can undo. Ask them, then call again with confirmed true.`);
         }
         const r = await fetch(`${BASE}/api/versions/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sha: v.sha }) });
-        const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean };
+        const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean; effect?: string };
         if (!r.ok) return refusal({ status: r.status, ...(j.error ? { error: j.error } : {}) });
         if (j.already) return text(`The design is already as version ${shortSha(v.sha)}, so nothing changed.`);
-        return text(`Restored version ${shortSha(v.sha)}, ${quotedName(v.message)}. It's one change the woodworker can undo.`);
+        return withEffect(`Restored version ${shortSha(v.sha)}, ${quotedName(v.message)}. It's one change the woodworker can undo.`, j);
       } catch (e) {
         return unreachable(e);
       }

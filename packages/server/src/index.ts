@@ -40,7 +40,6 @@ import {
   readViewCommand,
   recordConsoleOps,
   renderView,
-  runChecks,
   sheetSvg,
   toPlain,
   VIEW_NAMES,
@@ -86,6 +85,7 @@ import { drawingsPdf, onlyOf, paperOf } from "./pdf.js";
 import { blenderFile, blenderSays, openAsked } from "./blender.js";
 import { doingLine, progress, type Item, quotedName } from "./progress.js";
 import { scriptFromFile } from "./scripted.js";
+import { checked, effectText } from "./effect.js";
 import { editSummary } from "./tools.js";
 import { Summaries } from "./summaries.js";
 import { Warmer, type WarmerOptions } from "./warm.js";
@@ -264,13 +264,15 @@ export function createApp(opts: {
   function snapshot() {
     const p = store.project;
     settleCards(p);
-    const d = derive(p.design);
+    const { derived: d, report } = checked(p.design);
     return {
       project: { slug: p.slug, name: p.design.name, ...(p.example ? { example: p.example } : {}) },
       projects: store.list(),
       design: p.design,
       derived: toPlain(d),
-      report: runChecks(p.design, d),
+      report,
+      // What your last changes broke, made worse or fixed.
+      effect: p.effectNote,
       cutlist: cutList(p.design, d),
       history: p.history.map((e) => ({ id: e.id, author: e.author, label: e.label, at: e.at })),
       redo: p.redo.length,
@@ -507,6 +509,9 @@ export function createApp(opts: {
     return { name, atStart: name.charAt(0).toUpperCase() + name.slice(1) };
   }
 
+  /** What a change did to the problems, on lines of its own after the rest of a reply. */
+  const did = (before: Design) => effectText(before, store.project.design).replace(/^(?=.)/, "\n");
+
   /** Sends a change of view to every open window, and says how many there are. */
   function showInWindows(view: ViewCommand): number {
     const windows = [...sockets].filter((ws) => ws.readyState === ws.OPEN && !renderSockets.has(ws));
@@ -703,6 +708,7 @@ export function createApp(opts: {
           if ((action === "add" && there(name!)) || (action === "rename" && !there(variation!) && there(name!)) || (action === "delete" && !there(variation!))) {
             return json(200, { text: `That's already so, and nothing changed. ${list()}` });
           }
+          const before = project.design;
           const op: Op = { op: "set_variation", action, ...(variation ? { variation } : {}), ...(name ? { name } : {}) };
           try {
             if (applyOp(project.design, op) === project.design) return json(200, { text: `That's already so, and nothing changed. ${list()}` });
@@ -713,7 +719,7 @@ export function createApp(opts: {
             throw e;
           }
           broadcastState();
-          return json(200, { text: `Done, as one change the woodworker can undo. ${list()}${action === "add" ? " Colours from woodchuck_finish now go on the new one." : ""} woodchuck_view with compare true stands them side by side.` });
+          return json(200, { text: `Done, as one change the woodworker can undo. ${list()}${action === "add" ? " Colours from woodchuck_finish now go on the new one." : ""} woodchuck_view with compare true stands them side by side.${did(before)}` });
         }
         case "POST /api/mcp/finish": {
           const b = await body();
@@ -735,6 +741,7 @@ export function createApp(opts: {
           const except = (b.except ?? []).map(String);
           const variation = typeof b.variation === "string" && b.variation.trim() ? b.variation.replace(/\s+/g, " ").trim() : undefined;
           const on = variation ? ` on the colours "${variation}"` : "";
+          const before = project.design;
           const op: Op = { op: "set_finish", targets, finish: id, ...(except.length ? { except } : {}), ...(variation ? { variation } : {}) };
           try {
             if (!diffDesigns(project.design, applyOp(project.design, op)).length) {
@@ -760,7 +767,8 @@ export function createApp(opts: {
           return json(200, {
             text:
               `Done: ${what} now ${id === "raw" ? "bare timber" : `finished with ${finishLabel(id)}`}${on}. It's one change the woodworker can undo, and Woodchuck's Claude will be told.${faint.map((n) => ` ${n}.`).join("")}` +
-              (windows ? " The Woodchuck window shows it now." : " No Woodchuck window is open to show it; woodchuck_picture can draw it."),
+              (windows ? " The Woodchuck window shows it now." : " No Woodchuck window is open to show it; woodchuck_picture can draw it.") +
+              did(before),
           });
         }
         case "POST /api/mcp/stock": {
@@ -787,7 +795,7 @@ export function createApp(opts: {
           broadcastState();
           const windows = showInWindows(readViewCommand({ from: caller.name, tab: "make", note: `${what}.` }));
           return json(200, {
-            text: `Done: ${what}. It's one change the woodworker can undo.${windows ? " The Woodchuck window shows the Make tab." : ""} The cutting plan now:\n${plan(project.design)}`,
+            text: `Done: ${what}. It's one change the woodworker can undo.${windows ? " The Woodchuck window shows the Make tab." : ""}${did(design).replace(/(?<=.)$/, "\n") || " "}The cutting plan now:\n${plan(project.design)}`,
             plan: true,
           });
         }
@@ -893,6 +901,7 @@ export function createApp(opts: {
         case "POST /api/versions/restore": {
           if (turn) return fail(409, "Claude is working. Wait or stop it first.");
           const sha = String((await body()).sha ?? "");
+          const before = project.design;
           let back: ReturnType<typeof restoreVersion>;
           try {
             back = restoreVersion(store.versions, project, sha, "you");
@@ -903,7 +912,7 @@ export function createApp(opts: {
           if (!back) return fail(404, "There's no such version");
           if (back.already) return json(200, { ok: true, already: true });
           broadcastState();
-          return json(200, { ok: true });
+          return json(200, { ok: true, effect: effectText(before, project.design) });
         }
         // A named version's design, to draw beside the piece. The window says which design it's for, in case another has been opened since.
         case "GET /api/versions/design": {
@@ -1001,9 +1010,10 @@ export function createApp(opts: {
               return fail(409, `Change ${id} isn't the ${undo ? "latest" : "next to redo"}. ${undo ? "Undo" : "Redo"} ${first.join(", ")} first`);
             }
           }
+          const before = project.design;
           const e = undo ? project.undo() : project.redoOne();
           broadcastState();
-          return json(200, { ok: true, entry: e ? { id: e.id, label: e.label } : null });
+          return json(200, { ok: true, entry: e ? { id: e.id, label: e.label } : null, effect: effectText(before, project.design) });
         }
         case "POST /api/chat": {
           const b = await body(30_000_000);

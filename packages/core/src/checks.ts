@@ -106,10 +106,10 @@ function intersect(a: Box, b: Box): Box {
 }
 
 /** Problems that can come more than once for the same parts, so their words tell them apart. */
-const KEYED_BY_MESSAGE = new Set(["joint_check", "joint_not_touching", "rule_failed", "rule_error", "rule_reads_cut_face", "hardware_nothing_to_buy", "domino_mortise", "fastener_place", "bevel_joint", "bevel_meets_cut", "recess_joint"]);
+export const KEYED_BY_MESSAGE = new Set(["joint_check", "joint_not_touching", "rule_failed", "rule_error", "rule_reads_cut_face", "hardware_nothing_to_buy", "domino_mortise", "fastener_place", "bevel_joint", "bevel_meets_cut", "recess_joint"]);
 
 function keyOf(i: DeriveIssue): string {
-  return `${i.code}:${[...i.parts].sort().join(",")}:${KEYED_BY_MESSAGE.has(i.code) ? i.message : ""}`;
+  return `${i.code}:${[...i.parts].sort().join(",")}:${KEYED_BY_MESSAGE.has(i.code) ? i.message : (i.of ?? "")}`;
 }
 
 /** A hardware model's box as a solid, for comparing with a part's. */
@@ -117,6 +117,33 @@ const boxPrism = (b: Box): Prism => ({ u: "x", v: "y", loops: [rectLoop([b.min[0
 
 /** How far two overlapping solids run into each other along each axis, at most, as "a × b × c". */
 const overlapSize = (a: Prism, b: Prism) => AXES.map((x) => fmt(-(prismGap(a, b, x) ?? 0))).join(" × ");
+
+/** How far two overlapping boxes would have to move apart to clear each other, the shortest way. */
+const boxDepth = (a: Box, b: Box) => Math.min(...[0, 1, 2].map((i) => Math.min(a.max[i]! - b.min[i]!, b.max[i]! - a.min[i]!)));
+
+/** The same for two shaped solids: the least they run into each other along any axis. */
+const solidDepth = (a: Prism, b: Prism) => Math.min(...AXES.flatMap((x) => -(prismGap(a, b, x) ?? -Infinity)));
+
+/** How far a rule that failed is out, when it's one plain comparison, such as "gap_y(shelf, top) >= 240". */
+function ruleShort(expr: string, evaluate: DeriveResult["evaluate"]): number | undefined {
+  let depth = 0;
+  let at: { i: number; op: string } | null = null;
+  for (let i = 0; i < expr.length; i++) {
+    const c = expr[i]!;
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    if (depth) continue;
+    const op = /^(?:&&|\|\||<=|>=|==|!=|<|>|!)/.exec(expr.slice(i, i + 2))?.[0];
+    if (!op) continue;
+    if (at || !/^[<>]/.test(op)) return undefined;
+    at = { i, op };
+    i += op.length - 1;
+  }
+  if (!at) return undefined;
+  const [left, right] = [evaluate(expr.slice(0, at.i)).value, evaluate(expr.slice(at.i + at.op.length)).value];
+  if (typeof left !== "number" || typeof right !== "number") return undefined;
+  return at.op[0] === ">" ? right - left : left - right;
+}
 
 /** A face as the blank reads it, for a rule's warning. */
 const BLANK_FACE: Record<Face, string> = {
@@ -172,16 +199,23 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
       if (bevelledAway(pa, overlap) || bevelledAway(pb, overlap)) continue;
       let size = [0, 1, 2].map((i) => fmt(overlap.max[i]! - overlap.min[i]!)).join(" × ");
       let by = "by";
+      let depth = boxDepth(pa.box, pb.box);
+      let sizes: number[] | undefined = [0, 1, 2].map((i) => overlap.max[i]! - overlap.min[i]!);
       if (pa.profile || pb.profile) {
         if (!prismsOverlap(solidOf(pa), solidOf(pb), EPS)) continue;
         size = overlapSize(solidOf(pa), solidOf(pb));
         by = "by up to";
+        depth = solidDepth(solidOf(pa), solidOf(pb));
+        sizes = undefined;
       }
       out.push({
         severity: pa.decor || pb.decor ? "warning" : "error",
         code: "overlap",
         message: `${pa.id} and ${pb.id} overlap ${by} ${size} mm and no joint explains it`,
         parts: [pa.id, pb.id],
+        off_by: depth,
+        gauge: sizes ? "box" : "shape",
+        ...(sizes ? { sizes } : {}),
       });
     }
   }
@@ -198,17 +232,30 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
         if (past === null) continue;
         let size = [0, 1, 2].map((i) => fmt(overlap.max[i]! - overlap.min[i]!)).join(" × ");
         let by = "by";
-        if (past) size = `${[0, 1, 2].map((i) => fmt(past.max[i]! - past.min[i]!)).join(" × ")} mm, past the floor of recess ${recess!.id}`;
-        else if (p.profile) {
+        let depth = boxDepth(hb, p.box);
+        let gauge = "box";
+        if (past) {
+          // What counts is how far it goes past the floor of its recess.
+          depth = past.max[AXIS_INDEX[p.thickness_axis]]! - past.min[AXIS_INDEX[p.thickness_axis]]!;
+          gauge = `recess ${recess!.id}`;
+          size = `${[0, 1, 2].map((i) => fmt(past.max[i]! - past.min[i]!)).join(" × ")} mm, past the floor of recess ${recess!.id}`;
+        } else if (p.profile) {
           if (!prismsOverlap(boxPrism(hb), solidOf(p), EPS)) continue;
           size = overlapSize(boxPrism(hb), solidOf(p));
           by = "by up to";
+          depth = solidDepth(boxPrism(hb), solidOf(p));
+          gauge = "shape";
         }
         out.push({
           severity: "error",
           code: "hardware_overlap",
           message: `${h.name} (${h.id}) runs into ${p.id} ${by} ${size}${past ? "" : " mm"}. Check the gap left for it`,
           parts: [p.id],
+          off_by: depth,
+          gauge,
+          ...(gauge === "box" ? { sizes: [0, 1, 2].map((i) => overlap.max[i]! - overlap.min[i]!) } : {}),
+          of: h.id,
+          names: [h.name],
         });
       }
     }
@@ -222,6 +269,7 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
       code: "hardware_nothing_to_buy",
       message: `${h.name} (${h.id}) is on the hardware list with nothing to buy: no library part and no maker's figures. Give it library_part or spec. Wooden runners and glides are timber, so delete it and add each runner as a part tagged ${RUNNER_TAG}`,
       parts: h.connects,
+      names: [h.name],
     });
   }
 
@@ -340,6 +388,7 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
         code: "stock_too_small",
         message: `${p.id} is ${fmt(L)} mm long, but the longest ${m.name} length is ${fmt(longest)} mm. Join two lengths, or add a longer stock length`,
         parts: [p.id],
+        off_by: L - longest,
       });
     }
     if (m.board_max_width_mm !== undefined && W > m.board_max_width_mm + EPS) {
@@ -348,6 +397,7 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
         code: "glue_up",
         message: `${p.id} is ${fmt(W)} mm wide, but the widest ${m.name} board is ${fmt(m.board_max_width_mm)} mm. It needs a glue-up`,
         parts: [p.id],
+        off_by: W - m.board_max_width_mm,
       });
     }
   }
@@ -370,10 +420,11 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
     try {
       const r = d.evaluate(rule.expr);
       if (typeof r.value !== "boolean") {
-        out.push({ severity: "error", code: "rule_error", message: `Rule ${rule.id} must be true or false, but it gives a number`, parts: [], trace: r.text });
+        out.push({ severity: "error", code: "rule_error", message: `Rule ${rule.id} must be true or false, but it gives a number`, parts: [], of: rule.id, trace: r.text });
       } else if (!r.value) {
         // A rule on the whole piece names the part at each end, so the one that sticks out shows.
         const ends = overallWorking(d, rule.expr);
+        const short = ruleShort(rule.expr, d.evaluate);
         out.push({
           severity: rule.severity,
           code: "rule_failed",
@@ -381,10 +432,13 @@ export function runChecks(design: Design, d: DeriveResult): CheckReport {
           message: `${rule.message} (rule ${rule.id})`,
           parts: partsIn(rule.expr),
           trace: ends.length ? `${r.text}, where ${ends.join(" and ")}` : r.text,
+          of: rule.id,
+          gauge: rule.expr,
+          ...(short === undefined ? {} : { off_by: short }),
         });
       }
     } catch (e) {
-      out.push({ severity: "error", code: "rule_error", message: `Rule ${rule.id}: ${(e as Error).message}`, parts: [] });
+      out.push({ severity: "error", code: "rule_error", message: `Rule ${rule.id}: ${(e as Error).message}`, parts: [], of: rule.id });
     }
     out.push(...cutFacesRead(d, rule.id, rule.expr));
   }

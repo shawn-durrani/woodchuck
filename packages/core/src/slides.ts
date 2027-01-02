@@ -133,7 +133,7 @@ export function slideChecks(d: DeriveResult): DeriveIssue[] {
     const known = ends.some((p) => drawerOf.has(p.id));
     const length = figure(h.spec.length_mm) ?? figure(h.spec.nominal_length_mm);
     const name = `${h.name} (${h.id})`;
-    const flag = (message: string, part: string) => out.push({ severity: "warning", code: "slide_misfit", message, parts: [part] });
+    const flag = (message: string, part: string) => out.push({ severity: "warning", code: "slide_misfit", message, parts: [part], names: [h.name], of: h.id });
     const shortest = (ps: DerivedPart[], others: (p: DerivedPart, axis: Axis) => DerivedPart[]) =>
       ps.map((p) => ({ p, mm: reach(p, others(p, axis), axis) })).sort((x, y) => x.mm - y.mm)[0];
 
