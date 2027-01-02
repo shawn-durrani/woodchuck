@@ -221,7 +221,7 @@ describe("an edit made while Claude works", () => {
     expect(lastSent(client, 1).map((b) => b.type)).toEqual(["tool_result"]);
     expect(lastSent(client, 2)).toEqual([
       expect.objectContaining({ type: "tool_result", tool_use_id: "t2" }),
-      { type: "text", text: "(While you were working, the woodworker changed: Finish the top in Wien. Read the design again before editing those parts.)" },
+      { type: "text", text: "(While you were working, the woodworker changed: \"Finish the top in Wien\". Read the design again before editing those parts.)" },
     ]);
     const p = store.project;
     expect(p.notes).toEqual([]);

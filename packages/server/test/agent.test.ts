@@ -117,7 +117,7 @@ describe("a Claude turn", () => {
     store.project.change("you", "Set depth", [{ op: "set_param", name: "depth", expr: "300", unit: "mm" }]);
     await turn(client).run({ text: "carry on", selection: [] });
     const text = (client.sent[2]!.messages.at(-1)!.content as unknown as Block[]).at(-1)!.text;
-    expect(text).toBe('carry on\n\n(Since your last turn the woodworker undid your change "add w"; changed: Set depth. Read the design again before editing.)');
+    expect(text).toBe('carry on\n\n(Since your last turn the woodworker undid your change "add w"; changed: "Set depth". Read the design again before editing.)');
   });
 
   it("puts attached pictures before the words that refer to them", async () => {
@@ -515,7 +515,9 @@ describe("the tool list", () => {
         "get_part",
         "list_joints",
         "list_library_parts",
+        "list_versions",
         "measure",
+        "name_version",
         "open_print",
         "preview_change",
         "propose_library_part",
@@ -523,6 +525,7 @@ describe("the tool list", () => {
         "rename_design",
         "render_views",
         "request_tool",
+        "restore_version",
         "set_array",
         "set_cutout",
         "set_edge_bevel",

@@ -1107,6 +1107,20 @@ Picking a version also offers to go back to it. That's one change you can undo,
 and it waits for your yes, where picking a colour variation doesn't. Going
 back replaces the whole design.
 
+Claude can list the versions, name one and go back to one from the chat,
+through the same code as the window. Going back gives the saved design
+itself, where rebuilding it from memory could come out slightly different.
+Claude does either only when you ask, and your message is the yes. Going
+back in the middle of a turn is a change set of its own. Claude's edits
+before it are saved first, and its edits after it work on the design that
+came back. It can't go back while a question, plan or preview from the same
+reply waits for you, since you'd be answering about another design. Claude
+can't rename a version or take its name off.
+
+A saved design is worked out in full before it's put back, by the window or
+by Claude. One with part of it missing is refused, and the piece stays as it
+is.
+
 ## A finish shows while you choose it
 
 A finish shows on the model while you choose it, with no button to press,

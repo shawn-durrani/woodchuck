@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { diffDesigns, recordConsoleOps } from "@woodchuck/core";
-import { plainTime } from "../src/index.js";
+import { plainTime } from "../src/goBack.js";
 import { Store } from "../src/store.js";
 
 let dir: string;

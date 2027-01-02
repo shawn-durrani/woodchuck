@@ -4,6 +4,7 @@
 // or by position, and returns the matching lines with when they happened.
 // It only reads.
 
+import { quotedName } from "./progress.js";
 import type { ChatItem } from "./store.js";
 
 export interface RecallInput {
@@ -67,7 +68,7 @@ export function chatLines(chat: ChatItem[]): ChatLine[] {
         break;
       case "change":
         who = "Change";
-        text = `${c.author === "claude" ? "Claude" : c.author === "you" ? "the woodworker" : c.author} made ${c.edits} edit${c.edits === 1 ? "" : "s"}: ${c.label}`;
+        text = `${c.author === "claude" ? "Claude" : c.author === "you" ? "the woodworker" : c.author} ${c.restored ? "went back to a saved version" : `made ${c.edits} edit${c.edits === 1 ? "" : "s"}`}: ${quotedName(c.label)}`;
         break;
       case "example":
         who = "Joint example";

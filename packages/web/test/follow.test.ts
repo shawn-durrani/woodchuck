@@ -89,6 +89,7 @@ describe("where each tool shows", () => {
     expect(PLACES.define_material).toBe("layout");
     expect(PLACES.check_design).toBe("check");
     expect(PLACES.render_views).toBe("camera");
+    for (const t of ["name_version", "restore_version"]) expect(AREAS[PLACES[t] as "history"]).toEqual({ tab: "history", label: "History" });
     expect(PLACES.preview_change).toBe("ghost");
     for (const t of ["get_design", "recall_chat", "list_joints", "explain", "measure", "list_library_parts"]) expect(PLACES[t]).toBe("none");
     expect(AREAS.sizes).toEqual({ tab: "edit", label: "Sizes" });
@@ -107,6 +108,8 @@ describe("where each tool shows", () => {
   });
 
   it("says what Claude did in the plain names on screen", () => {
+    expect(describePlace(placeOf(line("restore_version", "restore version abc1234"))!, look).caption).toBe("Claude went back to an earlier version in History");
+    expect(describePlace(placeOf(line("name_version", 'name version "Lounge version"'))!, look).words).toBe('Named a version "Lounge version"');
     const seat = describePlace(setSeat, look);
     expect(seat.caption).toBe("Claude set Seat height in Sizes");
     expect(seat.words).toBe("Set Seat height");

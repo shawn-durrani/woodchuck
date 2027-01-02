@@ -151,6 +151,9 @@ version given by its id. `rename` and `remove_name` change only the name.
 `restore` takes a name as well as an id. Naming one that already has that
 name, or removing a name that's gone, changes nothing.
 
+Woodchuck's Claude can also list, name and restore versions itself, when the
+message you send it asks for that.
+
 `woodchuck_view` with `compare_versions` stands the named versions beside
 the piece as it is. `woodchuck_picture` takes `compare` as `colours` or
 `versions` and draws either row. `version` picks one of them by name, or

@@ -143,8 +143,8 @@ would be lost.
   and doors with the rest in view. They share every size, so a change to
   the piece shows on them all.
 - **Compare it with how it was.** Name the piece at any point, keep working,
-  and stand the named versions beside it. Pick one to open its drawers and
-  doors, or to go back to it once you say yes.
+  and stand the named versions beside it. Open any one's drawers and doors,
+  or go back to it. You can ask Claude to name one or go back too.
 - **Your room, with the piece in it.** Photo places the design in a photo
   of your room at its true size. The optional AI blend relights the piece
   to match, and labels the result as not to scale. To render it in a room

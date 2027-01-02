@@ -126,6 +126,12 @@ boxes, never code, and a test checks it before the pull request can merge.
 Text from the page goes into the pull request inside code spans, so it
 can't mention anyone or link anywhere unasked.
 
+The names of a design's versions and the labels on its changes are treated
+the same way, since another chat can write them. Woodchuck's Claude reads
+each one on a single line, cut short and in quotes. That holds for the list
+of versions, its notes on what you changed, its search of the old chat and
+any refusal that names one.
+
 ## Your data folder
 
 Designs, chats, pictures, the version history and your workshop settings
